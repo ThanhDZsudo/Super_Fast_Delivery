@@ -475,7 +475,7 @@ export function QuoteEstimatorPage() {
                   destName={destProv.name}
                   originPoint={[originProv.centerLng, originProv.centerLat]}
                   destPoint={[destProv.centerLng, destProv.centerLat]}
-                  heightClass="h-64"
+                  heightClass="h-80"
                 />
                 <p className="mt-2 text-center text-[11px] text-[#64748B]">
                   Cước cố định theo quãng đường chuẩn cặp Tỉnh ({activeQuote.standardDistanceKm} km)

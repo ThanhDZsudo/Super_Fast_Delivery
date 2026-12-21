@@ -1,5 +1,6 @@
 import {
   HOANG_SA_ISLANDS,
+  INDOCHINA_BACKDROP_POLYGON,
   PHU_QUOC_POLYGON,
   TRUONG_SA_ISLANDS,
   VIETNAM_EXPRESSWAY_BACKBONE,
@@ -61,6 +62,7 @@ export function VietnamSovereigntyLayer({
   box?: MapViewportBox;
   showBackbone?: boolean;
 }) {
+  const indochinaD = polygonToPath(INDOCHINA_BACKDROP_POLYGON, width, height, box, true);
   const mainlandD = polygonToPath(VIETNAM_MAINLAND_POLYGON, width, height, box, true);
   const phuQuocD = polygonToPath(PHU_QUOC_POLYGON, width, height, box, true);
   const backboneD = polygonToPath(
@@ -74,7 +76,10 @@ export function VietnamSovereigntyLayer({
   return (
     <g>
       {/* Ocean canvas matching CARTO Voyager sea tone */}
-      <rect width={width} height={height} fill="#E0F2FE" />
+      <rect width={width} height={height} fill="#DCEEFB" />
+
+      {/* Subtle neighboring Indochina mainland backdrop so Vietnam does not float in ocean */}
+      <path d={indochinaD} fill="#E9EDF2" stroke="#D5DCE4" strokeWidth="0.8" />
 
       {/* Subtle sea grid lines */}
       <path
@@ -82,21 +87,21 @@ export function VietnamSovereigntyLayer({
         stroke="#BAE6FD"
         strokeWidth="0.6"
         strokeDasharray="4 6"
-        opacity="0.55"
+        opacity="0.45"
       />
 
       {/* Vietnam Mainland + Phu Quoc */}
       <path
         d={mainlandD}
-        fill="#F4F6F8"
-        stroke="#CBD5E1"
+        fill="#FFFFFF"
+        stroke="#64748B"
         strokeWidth="1.5"
         strokeLinejoin="round"
       />
       <path
         d={phuQuocD}
-        fill="#F4F6F8"
-        stroke="#CBD5E1"
+        fill="#FFFFFF"
+        stroke="#64748B"
         strokeWidth="1.1"
       />
 
@@ -105,8 +110,9 @@ export function VietnamSovereigntyLayer({
         <path
           d={backboneD}
           fill="none"
-          stroke="#FFFFFF"
-          strokeWidth="2.5"
+          stroke="#CBD5E1"
+          strokeWidth="2"
+          strokeDasharray="4 3"
           strokeLinecap="round"
           strokeLinejoin="round"
         />

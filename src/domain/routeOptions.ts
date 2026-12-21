@@ -1,4 +1,5 @@
 import type { Province, RouteOption, RoutePoint } from '../types/domain';
+import { buildVietnamCorridorPolyline } from '../data/vietnamMapGeo';
 import { computeStandardDistanceKm } from './pricing';
 
 function formatDurationLabel(minutes: number): string {
@@ -70,8 +71,6 @@ export function generateAlternativeRoutes(
   }
 
   const baseKm = computeStandardDistanceKm(origin, dest);
-  const midLng = (origin.centerLng + dest.centerLng) / 2;
-  const midLat = (origin.centerLat + dest.centerLat) / 2;
 
   const isHNtoDN =
     (origin.code === 'HN' && dest.code === 'DN') ||
@@ -95,12 +94,7 @@ export function generateAlternativeRoutes(
       etaMinutes: eta1Min,
       etaLabel: formatDurationLabel(eta1Min),
       description: 'Có trạm thu phí • Đường cao tốc chuẩn xe tải chạy thẳng.',
-      polyline: [
-        oPt,
-        [midLng + 0.08, midLat + 0.18],
-        [midLng + 0.12, midLat - 0.15],
-        dPt,
-      ],
+      polyline: buildVietnamCorridorPolyline(oPt, dPt, 'CT01'),
     },
     {
       id: 'route-ql1a',
@@ -111,12 +105,7 @@ export function generateAlternativeRoutes(
       etaMinutes: eta2Min,
       etaLabel: formatDurationLabel(eta2Min),
       description: 'Đường quốc lộ truyền thống • Dễ tiếp nhiên liệu và nghỉ trạm.',
-      polyline: [
-        oPt,
-        [midLng + 0.42, midLat + 0.14],
-        [midLng + 0.45, midLat - 0.25],
-        dPt,
-      ],
+      polyline: buildVietnamCorridorPolyline(oPt, dPt, 'QL1A'),
     },
     {
       id: 'route-hcm',
@@ -127,12 +116,7 @@ export function generateAlternativeRoutes(
       etaMinutes: eta3Min,
       etaLabel: formatDurationLabel(eta3Min),
       description: 'Tránh khu dân cư đông & trạm cân quốc lộ.',
-      polyline: [
-        oPt,
-        [midLng - 0.55, midLat + 0.15],
-        [midLng - 0.48, midLat - 0.22],
-        dPt,
-      ],
+      polyline: buildVietnamCorridorPolyline(oPt, dPt, 'HCM'),
     },
   ];
 }

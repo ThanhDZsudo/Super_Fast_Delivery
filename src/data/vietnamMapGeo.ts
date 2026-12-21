@@ -123,9 +123,121 @@ export const VIETNAM_SOVEREIGNTY_LABELS: GeoLabelPoint[] = [
   { text: 'Quần đảo Trường Sa (Việt Nam)', lng: 114.2, lat: 9.6, kind: 'ARCHIPELAGO' },
 ];
 
+export const INDOCHINA_BACKDROP_POLYGON: RoutePoint[] = [
+  [99.5, 24.4],
+  [110.2, 24.4],
+  [108.05, 21.53],
+  [107.65, 21.58],
+  [107.18, 21.85],
+  [106.76, 22.02],
+  [106.66, 22.86],
+  [105.75, 23.02],
+  [105.33, 23.39],
+  [104.22, 22.79],
+  [103.95, 22.52],
+  [103.05, 22.78],
+  [102.14, 22.4],
+  [102.85, 21.45],
+  [103.85, 21.02],
+  [104.65, 20.68],
+  [104.88, 19.72],
+  [104.12, 19.25],
+  [105.12, 18.62],
+  [105.75, 17.68],
+  [106.48, 16.95],
+  [107.38, 16.18],
+  [107.56, 15.15],
+  [107.45, 13.85],
+  [107.55, 12.62],
+  [107.12, 11.95],
+  [106.12, 11.58],
+  [105.85, 10.95],
+  [105.05, 10.72],
+  [104.48, 10.38],
+  [103.4, 10.65],
+  [101.8, 12.4],
+  [100.5, 13.5],
+  [99.5, 10.5],
+  [99.5, 24.4],
+];
+
 export const VIETNAM_BOUNDS = {
   minLng: 101.2,
   maxLng: 118.2,
   minLat: 6.8,
   maxLat: 24.2,
 };
+
+/**
+ * Generates a realistic S-curve road polyline hugging Vietnam's expressway /
+ * National Route 1A / Ho Chi Minh Highway corridor instead of drawing a straight
+ * chord across Laos or Cambodia.
+ */
+export function buildVietnamCorridorPolyline(
+  originPoint: RoutePoint,
+  destPoint: RoutePoint,
+  variant: 'CT01' | 'QL1A' | 'HCM' = 'CT01',
+): RoutePoint[] {
+  const [oLng, oLat] = originPoint;
+  const [dLng, dLat] = destPoint;
+  const latSpan = Math.abs(oLat - dLat);
+  const lngSpan = Math.abs(oLng - dLng);
+
+  // Local / intra-province or nearby delta hops
+  if (latSpan < 0.55 && lngSpan < 0.75) {
+    const midLng = (oLng + dLng) / 2;
+    const midLat = (oLat + dLat) / 2;
+    const bump = variant === 'QL1A' ? 0.04 : variant === 'HCM' ? -0.04 : 0.015;
+    return [originPoint, [midLng + bump, midLat + bump * 0.4], destPoint];
+  }
+
+  // East-West Northern / Delta corridor without deep North-South backbone
+  if (latSpan < 0.85 && lngSpan >= 0.75) {
+    const isNorth = oLat > 19.5;
+    const anchor: RoutePoint = isNorth
+      ? [105.8542, 21.0285] // Hà Nội hub
+      : [106.6297, 10.8231]; // TP.HCM hub
+    const bend = variant === 'QL1A' ? 0.06 : variant === 'HCM' ? -0.08 : 0;
+    return [
+      originPoint,
+      [anchor[0] + bend, anchor[1] + bend * 0.5],
+      destPoint,
+    ];
+  }
+
+  const goingSouth = oLat >= dLat;
+  const minLat = Math.min(oLat, dLat);
+  const maxLat = Math.max(oLat, dLat);
+
+  // Filter backbone points strictly between endpoint latitudes
+  const backboneSlice = VIETNAM_EXPRESSWAY_BACKBONE.filter(
+    ([, lat]) => lat < maxLat - 0.12 && lat > minLat + 0.12,
+  );
+  const ordered = goingSouth ? backboneSlice : [...backboneSlice].reverse();
+
+  const shiftPoint = ([lng, lat]: RoutePoint): RoutePoint => {
+    if (variant === 'QL1A') {
+      return [Number((lng + 0.06).toFixed(4)), lat];
+    }
+    if (variant === 'HCM') {
+      // Shift inland into Truong Son / Central Highlands foothills, inside VN borders
+      const westShift = lat >= 11.8 && lat <= 16.5 ? -0.36 : -0.22;
+      return [Number((lng + westShift).toFixed(4)), lat];
+    }
+    return [lng, lat];
+  };
+
+  const points: RoutePoint[] = [originPoint];
+  for (const wp of ordered) {
+    const shifted = shiftPoint(wp);
+    const prev = points[points.length - 1];
+    if (
+      Math.abs(prev[0] - shifted[0]) > 0.05 ||
+      Math.abs(prev[1] - shifted[1]) > 0.05
+    ) {
+      points.push(shifted);
+    }
+  }
+  points.push(destPoint);
+  return points;
+}
