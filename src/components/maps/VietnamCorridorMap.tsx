@@ -376,12 +376,19 @@ export function VietnamCorridorMap({
         .addTo(map),
     );
 
+    const placeDestRightOfDot =
+      destPoint[0] < 107.0 && Math.abs(originPoint[1] - destPoint[1]) > 0.5;
     const destEl = document.createElement('div');
     destEl.style.cssText =
       'display:flex;align-items:center;gap:5px;pointer-events:none;';
-    destEl.innerHTML = `<span style="background:#F97316;color:#fff;padding:2px 8px;border-radius:6px;font-size:10.5px;font-weight:700;white-space:nowrap;box-shadow:0 2px 4px rgba(15,23,42,.2);">${escapeHtml(destName)}</span><div style="width:13px;height:13px;border-radius:999px;background:#F97316;border:2.5px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,.35);"></div>`;
+    destEl.innerHTML = placeDestRightOfDot
+      ? `<div style="width:13px;height:13px;border-radius:999px;background:#F97316;border:2.5px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,.35);"></div><span style="background:#F97316;color:#fff;padding:2px 8px;border-radius:6px;font-size:10.5px;font-weight:700;white-space:nowrap;box-shadow:0 2px 4px rgba(15,23,42,.2);">${escapeHtml(destName)}</span>`
+      : `<span style="background:#F97316;color:#fff;padding:2px 8px;border-radius:6px;font-size:10.5px;font-weight:700;white-space:nowrap;box-shadow:0 2px 4px rgba(15,23,42,.2);">${escapeHtml(destName)}</span><div style="width:13px;height:13px;border-radius:999px;background:#F97316;border:2.5px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,.35);"></div>`;
     dynamicMarkersRef.current.push(
-      new maplibregl.Marker({ element: destEl, anchor: 'right' })
+      new maplibregl.Marker({
+        element: destEl,
+        anchor: placeDestRightOfDot ? 'left' : 'right',
+      })
         .setLngLat(destPoint)
         .addTo(map),
     );
