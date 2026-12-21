@@ -65,7 +65,9 @@ export function VietnamHubMap({
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const sovereigntyMarkersRef = useRef<maplibregl.Marker[]>([]);
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const wasFilteringRef = useRef(false);
   const [webglReady, setWebglReady] = useState(true);
   const [mapZoom, setMapZoom] = useState(5.6);
   const [mapCenter, setMapCenter] = useState<[number, number]>([107.8, 15.8]);
@@ -76,13 +78,17 @@ export function VietnamHubMap({
     [allHubs, selectedHubId],
   );
 
-  // Supercluster index built from all active hubs
+  // Supercluster index driven cleanly by active filter subset when filtering
+  const isFiltering = filteredHubIds.size < allHubs.length;
   const clusterIndex = useMemo(() => {
     const sc = new Supercluster<HubPointProps>({
       radius: 52,
       maxZoom: 13,
     });
-    const features = allHubs.map((h) => ({
+    const sourceHubs = isFiltering
+      ? allHubs.filter((h) => filteredHubIds.has(h.id))
+      : allHubs;
+    const features = sourceHubs.map((h) => ({
       type: 'Feature' as const,
       geometry: {
         type: 'Point' as const,
@@ -95,7 +101,7 @@ export function VietnamHubMap({
     }));
     sc.load(features);
     return sc;
-  }, [allHubs, filteredHubIds]);
+  }, [allHubs, filteredHubIds, isFiltering]);
 
   // Initialize MapLibre GL + CARTO Voyager GL + Vietnam sovereignty overlays
   useEffect(() => {
@@ -237,21 +243,31 @@ export function VietnamHubMap({
           },
         });
 
-        map.addLayer({
-          id: 'vn-sovereignty-text',
-          type: 'symbol',
-          source: 'vn-sovereignty-labels',
-          filter: ['!=', ['get', 'kind'], 'ISLAND'],
-          layout: {
-            'text-field': ['get', 'label'],
-            'text-size': 12,
-            'text-font': ['Open Sans Semibold', 'Arial Unicode MS Regular'],
-          },
-          paint: {
-            'text-color': '#0F4C81',
-            'text-halo-color': '#FFFFFF',
-            'text-halo-width': 1.5,
-          },
+        // Render geo-anchored DOM markers for Vietnamese sovereignty & sea labels
+        // (avoids CARTO CDN 404 glyph requests on Vietnamese diacritics)
+        sovereigntyMarkersRef.current.forEach((m) => m.remove());
+        sovereigntyMarkersRef.current = VIETNAM_SOVEREIGNTY_LABELS.map((lbl) => {
+          const el = document.createElement('div');
+          el.style.pointerEvents = 'none';
+          el.style.userSelect = 'none';
+          el.style.whiteSpace = 'nowrap';
+          el.style.fontFamily = 'Inter, sans-serif';
+          el.style.fontWeight = lbl.kind === 'COUNTRY' ? '800' : '700';
+          el.style.fontSize =
+            lbl.kind === 'COUNTRY'
+              ? '13px'
+              : lbl.kind === 'SEA'
+                ? '11px'
+                : '11.5px';
+          el.style.fontStyle = lbl.kind === 'SEA' ? 'italic' : 'normal';
+          el.style.letterSpacing = lbl.kind === 'COUNTRY' ? '0.08em' : '0.02em';
+          el.style.color = lbl.kind === 'SEA' ? '#0369A1' : '#0F4C81';
+          el.style.textShadow =
+            '0 1px 3px rgba(255,255,255,0.95), 0 0 6px rgba(255,255,255,0.95)';
+          el.textContent = lbl.text;
+          return new maplibregl.Marker({ element: el, anchor: 'center' })
+            .setLngLat([lbl.lng, lbl.lat])
+            .addTo(map);
         });
       });
 
@@ -267,6 +283,8 @@ export function VietnamHubMap({
       mapRef.current = map;
       return () => {
         cancelled = true;
+        sovereigntyMarkersRef.current.forEach((m) => m.remove());
+        sovereigntyMarkersRef.current = [];
         map.remove();
         mapRef.current = null;
       };
@@ -278,7 +296,7 @@ export function VietnamHubMap({
     };
   }, []);
 
-  // Fly to selected hub or filtered hubs in MapLibre
+  // Fly to selected hub or fit filtered province hubs in MapLibre
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !webglReady) return;
@@ -288,10 +306,40 @@ export function VietnamHubMap({
         center: [selectedHub.lng, selectedHub.lat],
         zoom: Math.max(map.getZoom(), 12.5),
         padding: { left: leftOverlayPadding, top: 40, bottom: 40, right: 40 },
-        duration: 500,
+        duration: 250,
+      });
+      return;
+    }
+
+    if (isFiltering && filteredHubIds.size > 0) {
+      wasFilteringRef.current = true;
+      const matched = allHubs.filter((h) => filteredHubIds.has(h.id));
+      if (matched.length === 1) {
+        map.flyTo({
+          center: [matched[0].lng, matched[0].lat],
+          zoom: 12,
+          padding: { left: leftOverlayPadding, top: 40, bottom: 40, right: 40 },
+          duration: 250,
+        });
+      } else if (matched.length > 1) {
+        const bounds = new maplibregl.LngLatBounds();
+        matched.forEach((h) => bounds.extend([h.lng, h.lat]));
+        map.fitBounds(bounds, {
+          padding: { left: leftOverlayPadding + 40, top: 60, bottom: 60, right: 60 },
+          maxZoom: 12,
+          duration: 250,
+        });
+      }
+    } else if (!isFiltering && wasFilteringRef.current) {
+      wasFilteringRef.current = false;
+      map.flyTo({
+        center: [107.6, 15.8],
+        zoom: 5.5,
+        padding: { left: 0, top: 0, bottom: 0, right: 0 },
+        duration: 250,
       });
     }
-  }, [selectedHub, webglReady, leftOverlayPadding]);
+  }, [selectedHub, webglReady, leftOverlayPadding, isFiltering, filteredHubIds, allHubs]);
 
   // Render MapLibre markers driven by supercluster
   useEffect(() => {

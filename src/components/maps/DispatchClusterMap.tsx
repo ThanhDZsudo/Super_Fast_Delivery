@@ -24,17 +24,18 @@ export function DispatchClusterMap({
   }
 
   const presetPositions: Record<string, { x: number; y: number }> = {
-    'Quận Cầu Giấy': { x: 175, y: 120 },
-    'Quận Đống Đa': { x: 350, y: 155 },
-    'Quận Thanh Xuân': { x: 240, y: 235 },
-    'Quận Long Biên': { x: 480, y: 110 },
+    'Quận Cầu Giấy': { x: 135, y: 95 },
+    'Quận Đống Đa': { x: 330, y: 120 },
+    'Quận Hải Châu': { x: 475, y: 115 },
+    'Quận Thanh Xuân': { x: 220, y: 215 },
+    'Quận Long Biên': { x: 465, y: 220 },
   };
 
   const clusters: ClusterGroup[] = Array.from(buckets.entries()).map(
     ([district, legIds], idx) => {
       const pos = presetPositions[district] ?? {
-        x: 150 + ((idx * 130) % 380),
-        y: 110 + ((idx * 75) % 160),
+        x: 115 + (idx % 3) * 185,
+        y: 85 + Math.floor(idx / 3) * 105,
       };
       return {
         district,

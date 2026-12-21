@@ -224,7 +224,7 @@ export function HomePage() {
             </div>
 
             {/* Weight, Dimensions, Cargo */}
-            <div className="mt-3.5 grid grid-cols-3 gap-2.5">
+            <div className="mt-3.5 grid grid-cols-[88px_104px_minmax(0,1fr)] gap-2">
               <div>
                 <label className="mb-1 block text-xs font-medium text-[#475569]">
                   Khối lượng (kg)

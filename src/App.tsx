@@ -86,6 +86,14 @@ export function AppRoutes() {
         }
       />
       <Route
+        path="/portal/orders/:id"
+        element={
+          <ProtectedRoute allowedRoles={['CUSTOMER']}>
+            <OrdersManagePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/portal/cod-settlements"
         element={
           <ProtectedRoute allowedRoles={['CUSTOMER']}>

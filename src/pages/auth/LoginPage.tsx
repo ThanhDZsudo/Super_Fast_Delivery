@@ -77,26 +77,26 @@ export function LoginPage() {
               <span>TRỤC VẬN TẢI BẮC – TRUNG – NAM (QL1A &amp; CAO TỐC)</span>
               <span className="text-[#F97316]">● Hoạt động 24/7</span>
             </div>
-            <svg viewBox="0 0 560 110" className="mt-3 h-24 w-full">
+            <svg viewBox="0 0 560 124" className="mt-3 h-28 w-full">
               <path
-                d="M 48 64 Q 140 24 210 56 T 365 44 T 512 64"
+                d="M 56 54 Q 145 20 220 48 T 370 36 T 505 56"
                 fill="none"
                 stroke="#F97316"
                 strokeWidth="3.5"
                 strokeLinecap="round"
               />
               {[
-                { x: 48, y: 64, city: 'Hà Nội', hub: 'HUB-HN-01', dist: '764 km', dx: 128 },
-                { x: 210, y: 56, city: 'Đà Nẵng', hub: 'HUB-DN-01', dist: '958 km', dx: 290 },
-                { x: 365, y: 44, city: 'TP. Hồ Chí Minh', hub: 'HUB-HCM-01', dist: '169 km', dx: 438 },
-                { x: 512, y: 64, city: 'Cần Thơ', hub: 'HUB-CT-01', dist: '', dx: 0 },
+                { x: 56, y: 54, city: 'Hà Nội', hub: 'HUB-HN-01', dist: '764 km', dx: 138 },
+                { x: 220, y: 48, city: 'Đà Nẵng', hub: 'HUB-DN-01', dist: '958 km', dx: 295 },
+                { x: 370, y: 36, city: 'TP. Hồ Chí Minh', hub: 'HUB-HCM-01', dist: '169 km', dx: 438 },
+                { x: 505, y: 56, city: 'Cần Thơ', hub: 'HUB-CT-01', dist: '', dx: 0 },
               ].map((node) => (
                 <g key={node.hub}>
                   {node.dist && (
                     <g>
                       <rect
                         x={node.dx - 24}
-                        y={22}
+                        y={12}
                         width={48}
                         height={18}
                         rx={9}
@@ -105,7 +105,7 @@ export function LoginPage() {
                       />
                       <text
                         x={node.dx}
-                        y={34}
+                        y={24}
                         textAnchor="middle"
                         fill="#CBD5E1"
                         fontSize="9.5"
@@ -125,7 +125,7 @@ export function LoginPage() {
                   />
                   <text
                     x={node.x}
-                    y={node.y + 20}
+                    y={node.y + 24}
                     textAnchor="middle"
                     fill="#FFFFFF"
                     fontSize="11"
@@ -135,7 +135,7 @@ export function LoginPage() {
                   </text>
                   <text
                     x={node.x}
-                    y={node.y + 32}
+                    y={node.y + 38}
                     textAnchor="middle"
                     fill="#94A3B8"
                     fontSize="9"

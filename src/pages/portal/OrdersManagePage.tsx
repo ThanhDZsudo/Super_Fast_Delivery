@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Edit3, Plus, Search, Trash2 } from 'lucide-react';
+import { Edit3, Plus, Printer, Search, Trash2 } from 'lucide-react';
 import type { OrderStatus } from '../../types/domain';
 import { CustomerLayout } from '../../layouts/CustomerLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
@@ -20,7 +20,15 @@ export function OrdersManagePage() {
     routeOrderId || state.orders.find((o) => o.waybillCode === 'OLX-2612-88412')?.id || state.orders[0]?.id || '',
   );
   const [editModalOpen, setEditModalOpen] = useState(false);
+  const [printModalOpen, setPrintModalOpen] = useState(false);
+  const [paperSize, setPaperSize] = useState<'A5' | 'A6'>('A6');
   const [editName, setEditName] = useState('');
+
+  useEffect(() => {
+    if (routeOrderId) {
+      setSelectedOrderId(routeOrderId);
+    }
+  }, [routeOrderId]);
   const [editPhone, setEditPhone] = useState('');
   const [editAddr, setEditAddr] = useState('');
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -280,7 +288,7 @@ export function OrdersManagePage() {
                 order={activeOrder}
                 originProvince={originProv}
                 destProvince={destProv}
-                onPrint={() => window.print()}
+                onPrint={() => setPrintModalOpen(true)}
               />
             </div>
           )}
@@ -336,6 +344,64 @@ export function OrdersManagePage() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={printModalOpen}
+        onClose={() => setPrintModalOpen(false)}
+        title="Xem trước & In Phiếu gửi hàng chuẩn A5 / A6"
+        subtitle="Định dạng nhãn nhiệt vận tải đường bộ kèm Barcode 1D & QR tra cứu nhanh."
+      >
+        {activeOrder && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setPaperSize('A6')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                    paperSize === 'A6'
+                      ? 'bg-[#0F4C81] text-white'
+                      : 'text-[#475569]'
+                  }`}
+                >
+                  Khổ A6 nhiệt (100×150mm)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaperSize('A5')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                    paperSize === 'A5'
+                      ? 'bg-[#0F4C81] text-white'
+                      : 'text-[#475569]'
+                  }`}
+                >
+                  Khổ A5 tiêu chuẩn (148×210mm)
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#F97316] px-4 text-xs font-bold text-white hover:bg-[#EA580C]"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                In nhãn ngay (Ctrl+P)
+              </button>
+            </div>
+
+            <div
+              className={`mx-auto transition-all ${
+                paperSize === 'A6' ? 'max-w-[340px]' : 'max-w-[520px]'
+              }`}
+            >
+              <WaybillLabelCard
+                order={activeOrder}
+                originProvince={originProv}
+                destProvince={destProv}
+              />
+            </div>
+          </div>
+        )}
       </Modal>
     </CustomerLayout>
   );

@@ -23,9 +23,10 @@ describe('Customer Portal Workflows (Orders, A5/A6 Label, FR-09 Lock & Excel Imp
     render(
       <OmniLogiXStoreProvider>
         <CustomerAuthWrapper>
-          <MemoryRouter initialEntries={['/portal/orders']}>
+          <MemoryRouter initialEntries={['/portal/orders/ord-4']}>
             <Routes>
               <Route path="/portal/orders" element={<OrdersManagePage />} />
+              <Route path="/portal/orders/:id" element={<OrdersManagePage />} />
             </Routes>
           </MemoryRouter>
         </CustomerAuthWrapper>
@@ -33,10 +34,14 @@ describe('Customer Portal Workflows (Orders, A5/A6 Label, FR-09 Lock & Excel Imp
     );
 
     expect(screen.getByText(/Quản lý vận đơn Đường bộ/i)).toBeInTheDocument();
-    // Click CREATED order row OLX-2612-88501 -> Edit/Cancel enabled
-    fireEvent.click(screen.getByText('OLX-2612-88501'));
+    // Deep link /portal/orders/ord-4 loads OLX-2612-88501 (CREATED) with Edit/Cancel enabled
     expect(screen.getByRole('button', { name: /Sửa địa chỉ/i })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: /Hủy đơn/i })).not.toBeDisabled();
+
+    // Open A5/A6 label preview modal cleanly without native window.print() block
+    fireEvent.click(screen.getByRole('button', { name: /In nhãn PDF khổ A5\/A6/i }));
+    expect(screen.getByText(/Xem trước & In Phiếu gửi hàng chuẩn A5 \/ A6/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Đóng hộp thoại/i }));
 
     // Click IN_ORIGIN_HUB / LINEHAUL order OLX-2612-88412 -> Edit/Cancel disabled per FR-09
     fireEvent.click(screen.getByText('OLX-2612-88412'));

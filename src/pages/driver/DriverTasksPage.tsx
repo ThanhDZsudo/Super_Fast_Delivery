@@ -347,7 +347,7 @@ export function DriverTasksPage() {
                           <Link
                             to={`/driver/tasks/${leg.id}`}
                             onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#0F4C81] px-2.5 py-1 text-[11px] font-bold text-[#0F4C81] hover:bg-[#0F4C81] hover:text-white"
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#0F4C81] px-2.5 py-1 text-[11px] font-bold text-[#0F4C81] hover:bg-[#0F4C81] hover:text-white"
                           >
                             Chọn đường (4A)
                           </Link>

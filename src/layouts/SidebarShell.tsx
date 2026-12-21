@@ -34,12 +34,15 @@ export function SidebarShell({
   const { currentUser, logout, resetDemoData } = useOmniLogiXStore();
   const navigate = useNavigate();
 
-  const initials = (currentUser?.fullName ?? 'OL')
-    .split(' ')
-    .filter(Boolean)
-    .slice(-2)
-    .map((s) => s[0]?.toUpperCase())
-    .join('');
+  const nameWords = (currentUser?.fullName ?? 'Omni LogiX')
+    .replace(/\([^)]*\)/g, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const initials =
+    nameWords.length >= 2
+      ? `${nameWords[0][0]}${nameWords[nameWords.length - 1][0]}`.toUpperCase()
+      : (nameWords[0]?.slice(0, 2) ?? 'OL').toUpperCase();
 
   return (
     <div className="flex min-h-screen bg-[#F8FAFC]">
