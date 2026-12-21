@@ -128,12 +128,12 @@ export function VietnamCorridorMap({
         container: el,
         style: CARTO_VOYAGER_STYLE,
         center: [107.6, 15.8],
-        zoom: 4.8,
-        minZoom: 3.4,
+        zoom: 4.5,
+        minZoom: 3.2,
         maxZoom: 15,
         maxBounds: [
-          [99.5, 6.2],
-          [119.5, 24.8],
+          [96.0, 4.0],
+          [122.0, 27.0],
         ],
         attributionControl: false,
       });
@@ -406,7 +406,7 @@ export function VietnamCorridorMap({
       });
     } else {
       map.fitBounds(bounds, {
-        padding: { top: 34, bottom: 34, left: 68, right: 68 },
+        padding: { top: 46, bottom: 38, left: 48, right: 72 },
         maxZoom: 11,
         duration: 280,
       });

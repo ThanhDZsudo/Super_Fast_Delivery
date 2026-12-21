@@ -45,7 +45,7 @@ import {
 import { scoreAndCheckDriverForLegs } from '../domain/dispatch';
 import { isValidVnPhone } from '../utils/format';
 
-const STORAGE_KEY = 'omnilogix_state_v2';
+const STORAGE_KEY = 'omnilogix_state_v3';
 
 export interface ActionResult<T = void> {
   ok: boolean;
