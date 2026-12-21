@@ -1,0 +1,269 @@
+import { useMemo, useState } from 'react';
+import { Clock, LocateFixed, MapPin, Navigation, Search, X } from 'lucide-react';
+import { PublicLayout } from '../../layouts/PublicLayout';
+import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
+import {
+  extractDistrictsForProvince,
+  filterHubs,
+  isInsideVietnamBbox,
+  sortHubsByDistance,
+} from '../../components/maps/hubFilter';
+import { VietnamHubMap } from '../../components/maps/VietnamHubMap';
+
+export function HubNetworkPage() {
+  const { state } = useOmniLogiXStore();
+
+  const [query, setQuery] = useState('');
+  const [provinceId, setProvinceId] = useState<string>('ALL');
+  const [district, setDistrict] = useState<string>('ALL');
+  const [selectedHubId, setSelectedHubId] = useState<string | null>('bc-hn-cg');
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<string | null>(null);
+
+  const districts = useMemo(
+    () => extractDistrictsForProvince(state.hubs, provinceId),
+    [state.hubs, provinceId],
+  );
+
+  const filteredHubs = useMemo(() => {
+    const list = filterHubs(state.hubs, { query, provinceId, district });
+    if (userLocation) {
+      const sorted = sortHubsByDistance(
+        list,
+        userLocation.lat,
+        userLocation.lng,
+        10,
+      );
+      return sorted.map((s) => s.hub);
+    }
+    return list;
+  }, [state.hubs, query, provinceId, district, userLocation]);
+
+  const distanceLookup = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!userLocation) return map;
+    for (const item of sortHubsByDistance(
+      state.hubs,
+      userLocation.lat,
+      userLocation.lng,
+      state.hubs.length,
+    )) {
+      map.set(item.hub.id, item.distanceKm);
+    }
+    return map;
+  }, [state.hubs, userLocation]);
+
+  const filteredIdSet = useMemo(
+    () => new Set(filteredHubs.map((h) => h.id)),
+    [filteredHubs],
+  );
+
+  const selectedProvince = state.provinces.find((p) => p.id === provinceId);
+
+  const handleUseMyLocation = () => {
+    setGpsStatus(null);
+    if (!navigator.geolocation) {
+      // Clean fallback near Cầu Giấy, Hà Nội for environments without GPS API
+      setUserLocation({ lat: 21.0368, lng: 105.7824 });
+      setProvinceId('prov-hn');
+      setGpsStatus('Hiển thị 10 bưu cục gần vị trí Cầu Giấy, Hà Nội.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        if (!isInsideVietnamBbox(latitude, longitude)) {
+          setGpsStatus('Vị trí GPS ngoài phạm vi Việt Nam — hiển thị khu vực Hà Nội.');
+          setUserLocation({ lat: 21.0368, lng: 105.7824 });
+          return;
+        }
+        setUserLocation({ lat: latitude, lng: longitude });
+      },
+      () => {
+        setUserLocation({ lat: 21.0368, lng: 105.7824 });
+        setGpsStatus('Không truy cập được GPS trình duyệt — dùng tọa độ mẫu Cầu Giấy, Hà Nội.');
+      },
+      { timeout: 4000 },
+    );
+  };
+
+  const handleClearFilters = () => {
+    setQuery('');
+    setProvinceId('ALL');
+    setDistrict('ALL');
+    setUserLocation(null);
+    setGpsStatus(null);
+  };
+
+  return (
+    <PublicLayout>
+      <div className="relative h-[calc(100vh-64px)] w-full overflow-hidden">
+        {/* Full-bleed Vietnam-only GHN-style Map */}
+        <VietnamHubMap
+          allHubs={state.hubs.filter((h) => h.active)}
+          filteredHubIds={filteredIdSet}
+          selectedHubId={selectedHubId}
+          onSelectHub={setSelectedHubId}
+          userLocation={userLocation}
+          mode="ghn"
+        />
+
+        {/* Floating White 380px Search & Post Office Panel (strictly modeled after GHN) */}
+        <aside className="absolute top-4 bottom-4 left-4 z-10 flex w-[380px] flex-col overflow-hidden rounded-[12px] bg-white shadow-[0_8px_28px_rgba(16,24,40,0.16),0_2px_6px_rgba(16,24,40,0.08)]">
+          <div className="space-y-2.5 px-5 pt-5 pb-3">
+            <h1 className="text-[20px] leading-7 font-bold text-[#0F4C81]">
+              Tra cứu bưu cục
+            </h1>
+
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[#71717A]" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Tìm theo tên, địa chỉ bưu cục"
+                className="h-10 w-full rounded-lg border border-[#E4E4E7] bg-white pr-8 pl-9 text-sm text-[#18181B] placeholder:text-[#71717A] focus:border-[#0F4C81] focus:outline-hidden"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="Xóa từ khóa"
+                  className="absolute top-2.5 right-2.5 rounded p-0.5 text-[#71717A] hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                aria-label="Tỉnh/Thành phố"
+                value={provinceId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setProvinceId(val);
+                  setDistrict('ALL');
+                  if (val !== 'ALL') {
+                    const first = state.hubs.find((h) => h.provinceId === val);
+                    if (first) setSelectedHubId(first.id);
+                  }
+                }}
+                className="h-10 rounded-lg border border-[#E4E4E7] bg-white px-2.5 text-xs font-medium text-[#18181B] focus:border-[#0F4C81] focus:outline-hidden"
+              >
+                <option value="ALL">Tất cả tỉnh/thành</option>
+                {state.provinces.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Quận/Huyện"
+                disabled={provinceId === 'ALL'}
+                value={district}
+                onChange={(e) => setDistrict(e.target.value)}
+                className="h-10 rounded-lg border border-[#E4E4E7] bg-white px-2.5 text-xs font-medium text-[#18181B] disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-[#A1A1AA]"
+              >
+                <option value="ALL">Tất cả quận/huyện</option>
+                {districts.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleUseMyLocation}
+              className="flex h-9 w-full items-center justify-center gap-2 rounded-full border border-[#D4D4D8] bg-white text-xs font-semibold text-[#0F4C81] hover:bg-slate-50"
+            >
+              <LocateFixed className="h-3.5 w-3.5 text-[#F97316]" />
+              Vị trí của tôi
+            </button>
+
+            {gpsStatus && (
+              <p className="text-[11px] font-medium text-[#0F4C81]">
+                {gpsStatus}
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between border-y border-[#E4E4E7] px-5 py-2.5 text-xs">
+            <span className="font-medium text-[#52525B]">
+              {filteredHubs.length} bưu cục
+              {selectedProvince ? ` · ${selectedProvince.name}` : ''}
+            </span>
+            <button
+              type="button"
+              onClick={handleClearFilters}
+              className="font-semibold text-[#C2410C] hover:underline"
+            >
+              Xoá bộ lọc
+            </button>
+          </div>
+
+          <div className="thin-scroll flex-1 space-y-3 overflow-y-auto px-5 py-3.5">
+            {filteredHubs.length === 0 ? (
+              <div className="rounded-xl border border-[#E4E4E7] p-6 text-center text-xs text-[#71717A]">
+                Không tìm thấy bưu cục phù hợp bộ lọc hiện tại.
+              </div>
+            ) : (
+              filteredHubs.map((hub) => {
+                const active = hub.id === selectedHubId;
+                const distKm = distanceLookup.get(hub.id);
+                return (
+                  <div
+                    key={hub.id}
+                    onClick={() => setSelectedHubId(hub.id)}
+                    className={`cursor-pointer rounded-[12px] border p-3.5 transition ${
+                      active
+                        ? 'border-[#FDBA74] bg-[#FFF7F3]'
+                        : 'border-[#E4E4E7] bg-white hover:border-[#CBD5E1]'
+                    }`}
+                  >
+                    <h3 className="line-clamp-2 text-[14px] leading-snug font-bold text-[#18181B]">
+                      {hub.name}
+                    </h3>
+                    <div className="mt-1.5 flex items-start gap-1.5 text-[12.5px] leading-snug text-[#52525B]">
+                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#71717A]" />
+                      <span>{hub.address}</span>
+                    </div>
+                    <div className="mt-1 flex items-center gap-1.5 text-xs text-[#71717A]">
+                      <Clock className="h-3.5 w-3.5 shrink-0" />
+                      <span>{hub.workingHours}</span>
+                    </div>
+
+                    <div className="my-2.5 border-t border-dashed border-[#E4E4E7]" />
+
+                    <div className="flex items-center justify-between">
+                      {typeof distKm === 'number' ? (
+                        <span className="text-[11px] font-semibold text-[#52525B]">
+                          Cách {distKm} km
+                        </span>
+                      ) : (
+                        <span />
+                      )}
+                      <a
+                        href={`https://www.google.com/maps/dir/?api=1&destination=${hub.lat},${hub.lng}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[#C2410C] hover:underline"
+                      >
+                        Chỉ đường
+                        <Navigation className="h-3 w-3" />
+                      </a>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </aside>
+      </div>
+    </PublicLayout>
+  );
+}

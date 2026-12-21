@@ -1,0 +1,342 @@
+import { useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { Edit3, Plus, Search, Trash2 } from 'lucide-react';
+import type { OrderStatus } from '../../types/domain';
+import { CustomerLayout } from '../../layouts/CustomerLayout';
+import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
+import { canEditOrCancelOrder } from '../../domain/stateMachine';
+import { formatVnd } from '../../utils/format';
+import { OrderStatusBadge } from '../../components/ui/StatusBadge';
+import { WaybillLabelCard } from '../../components/portal/WaybillLabelCard';
+import { Modal } from '../../components/ui/Modal';
+
+export function OrdersManagePage() {
+  const { id: routeOrderId } = useParams();
+  const { state, updateOrderReceiver, cancelOrder } = useOmniLogiXStore();
+
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<OrderStatus | 'ALL'>('ALL');
+  const [selectedOrderId, setSelectedOrderId] = useState<string>(
+    routeOrderId || state.orders.find((o) => o.waybillCode === 'OLX-2612-88412')?.id || state.orders[0]?.id || '',
+  );
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editAddr, setEditAddr] = useState('');
+  const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  const filteredOrders = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return state.orders.filter((o) => {
+      if (statusFilter !== 'ALL' && o.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        o.waybillCode.toLowerCase().includes(q) ||
+        o.receiverName.toLowerCase().includes(q) ||
+        o.receiverPhone.includes(q)
+      );
+    });
+  }, [state.orders, query, statusFilter]);
+
+  const activeOrder =
+    state.orders.find((o) => o.id === selectedOrderId) ??
+    filteredOrders[0] ??
+    state.orders[0];
+
+  const originProv = state.provinces.find((p) => p.id === activeOrder?.originProvinceId);
+  const destProv = state.provinces.find((p) => p.id === activeOrder?.destProvinceId);
+  const activeLegs = state.shipmentLegs.filter((l) => l.orderId === activeOrder?.id);
+  const podLeg = activeLegs.find((l) => l.podImageUrl);
+  const editable = activeOrder ? canEditOrCancelOrder(activeOrder.status) : false;
+
+  const openEditModal = () => {
+    if (!activeOrder) return;
+    setEditName(activeOrder.receiverName);
+    setEditPhone(activeOrder.receiverPhone);
+    setEditAddr(activeOrder.receiverAddress);
+    setEditModalOpen(true);
+  };
+
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeOrder) return;
+    const res = updateOrderReceiver(activeOrder.id, {
+      receiverName: editName,
+      receiverPhone: editPhone,
+      receiverAddress: editAddr,
+    });
+    setFeedback({
+      ok: res.ok,
+      msg: res.ok ? 'Đã cập nhật thông tin người nhận.' : res.error || 'Lỗi',
+    });
+    if (res.ok) setEditModalOpen(false);
+  };
+
+  const handleCancelOrder = () => {
+    if (!activeOrder) return;
+    const res = cancelOrder(activeOrder.id);
+    setFeedback({
+      ok: res.ok,
+      msg: res.ok
+        ? `Đã hủy vận đơn #${activeOrder.waybillCode}.`
+        : res.error || 'Không thể hủy đơn.',
+    });
+  };
+
+  return (
+    <CustomerLayout>
+      <div className="space-y-4 p-6">
+        <header className="space-y-3 rounded-2xl border border-[#E2E8F0] bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-xl font-extrabold text-[#0F172A]">
+              Quản lý vận đơn Đường bộ
+            </h1>
+            <div className="flex items-center gap-2.5">
+              <div className="relative w-72">
+                <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-[#64748B]" />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Tìm mã vận đơn, SĐT, người nhận..."
+                  className="h-9 w-full rounded-xl border border-[#CBD5E1] pr-3 pl-9 text-xs"
+                />
+              </div>
+              <Link
+                to="/portal/orders/create"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#F97316] px-4 text-xs font-bold text-white hover:bg-[#EA580C]"
+              >
+                <Plus className="h-4 w-4" />
+                Tạo vận đơn lẻ
+              </Link>
+            </div>
+          </div>
+
+          <div className="thin-scroll flex items-center gap-1.5 overflow-x-auto pb-1">
+            {(
+              [
+                ['ALL', 'Tất cả'],
+                ['CREATED', 'Mới tạo'],
+                ['PICKUP_REQUESTED', 'Chờ lấy hàng'],
+                ['PICKED_UP', 'Đã lấy'],
+                ['IN_ORIGIN_HUB', 'Tại Kho đi'],
+                ['LINEHAUL_IN_TRANSIT', 'Xe tải liên tỉnh'],
+                ['IN_DEST_HUB', 'Tại Kho đích'],
+                ['OUT_FOR_DELIVERY', 'Đang giao'],
+                ['DELIVERED', 'Giao thành công'],
+                ['DELIVERY_FAILED', 'Giao thất bại'],
+                ['RETURNING', 'Đang hoàn'],
+                ['CANCELLED', 'Đã hủy'],
+              ] as const
+            ).map(([code, label]) => (
+              <button
+                key={code}
+                type="button"
+                onClick={() => setStatusFilter(code as OrderStatus | 'ALL')}
+                className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${
+                  statusFilter === code
+                    ? 'bg-[#0F4C81] text-white'
+                    : 'bg-slate-100 text-[#475569] hover:bg-slate-200'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </header>
+
+        {feedback && (
+          <div
+            className={`rounded-xl border px-4 py-2.5 text-xs font-semibold ${
+              feedback.ok
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border-red-200 bg-red-50 text-red-700'
+            }`}
+          >
+            {feedback.msg}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* LEFT 58% Table */}
+          <div className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xs lg:col-span-7">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#F8FAFC] text-[#475569]">
+                <tr className="border-b border-[#E2E8F0]">
+                  <th className="py-3 pl-4 pr-2">Mã vận đơn</th>
+                  <th className="px-2 py-3">Mốc Tỉnh đi → đến</th>
+                  <th className="px-2 py-3">KL &amp; COD</th>
+                  <th className="px-2 py-3">Trạng thái</th>
+                  <th className="py-3 pr-4 pl-2 text-right">Cước</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F1F5F9]">
+                {filteredOrders.map((ord) => {
+                  const oName = state.provinces.find((p) => p.id === ord.originProvinceId)?.name ?? '';
+                  const dName = state.provinces.find((p) => p.id === ord.destProvinceId)?.name ?? '';
+                  const active = ord.id === activeOrder?.id;
+                  return (
+                    <tr
+                      key={ord.id}
+                      onClick={() => setSelectedOrderId(ord.id)}
+                      className={`cursor-pointer transition ${
+                        active ? 'bg-[#EFF6FF]' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <td className="py-3 pl-4 pr-2 font-mono font-bold text-[#0F4C81]">
+                        {ord.waybillCode}
+                      </td>
+                      <td className="px-2 py-3 font-medium text-[#0F172A]">
+                        {oName} → {dName}
+                      </td>
+                      <td className="px-2 py-3">
+                        <div className="font-semibold">{ord.chargeableWeightKg} kg</div>
+                        <div className="text-[11px] text-[#64748B]">
+                          COD: {formatVnd(ord.codAmount)}
+                        </div>
+                      </td>
+                      <td className="px-2 py-3">
+                        <OrderStatusBadge status={ord.status} short />
+                      </td>
+                      <td className="py-3 pr-4 pl-2 text-right font-bold tabular-nums">
+                        {formatVnd(ord.totalShippingFee)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* RIGHT 42% Sticky Detail + A5/A6 Thermal Label */}
+          {activeOrder && (
+            <div className="space-y-4 rounded-2xl border border-[#CBD5E1] bg-white p-5 shadow-sm lg:col-span-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-extrabold text-[#0F4C81]">
+                    Chi tiết đơn #{activeOrder.waybillCode}
+                  </h2>
+                  <p className="text-[11px] text-[#64748B]">
+                    Cho phép Sửa/Hủy khi ở CREATED / PICKUP_REQUESTED (FR-09)
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!editable}
+                    onClick={openEditModal}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#0F4C81] px-2.5 text-xs font-semibold text-[#0F4C81] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                    Sửa địa chỉ
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!editable}
+                    onClick={handleCancelOrder}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-red-600 px-2.5 text-xs font-semibold text-red-600 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Hủy đơn
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#F8FAFC] p-3 text-xs text-[#334155]">
+                <div className="font-semibold text-[#0F172A]">
+                  Hành trình chặng đường bộ ({activeLegs.length} chặng)
+                </div>
+                <div className="mt-1">
+                  {originProv?.name} → {destProv?.name} • Trạng thái:{' '}
+                  <strong>{activeOrder.status}</strong>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[#E2E8F0] bg-[#F0FDF4] p-3 text-xs">
+                {podLeg?.podImageUrl ? (
+                  <div className="flex items-center gap-3">
+                    <img
+                      src={podLeg.podImageUrl}
+                      alt="e-POD"
+                      className="h-12 w-16 rounded border object-cover"
+                    />
+                    <div>
+                      <div className="font-bold text-emerald-700">
+                        Chứng từ e-POD đã lưu ✓
+                      </div>
+                      <div className="text-[11px] text-[#475569]">
+                        GPS: {podLeg.podLat?.toFixed(4)}, {podLeg.podLng?.toFixed(4)}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-[#475569]">
+                    Chứng từ e-POD: Chưa giao (hiển thị ảnh + GPS ngay khi tài xế hoàn tất giao hàng).
+                  </div>
+                )}
+              </div>
+
+              {/* A5/A6 Thermal Label Card */}
+              <WaybillLabelCard
+                order={activeOrder}
+                originProvince={originProv}
+                destProvince={destProv}
+                onPrint={() => window.print()}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      <Modal
+        open={editModalOpen}
+        onClose={() => setEditModalOpen(false)}
+        title="Chỉnh sửa thông tin người nhận (FR-09)"
+      >
+        <form onSubmit={handleSaveEdit} className="space-y-3">
+          <div>
+            <label className="mb-1 block text-xs font-medium">Tên người nhận</label>
+            <input
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              className="h-10 w-full rounded-lg border border-[#CBD5E1] px-3 text-sm"
+              required
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">Số điện thoại</label>
+            <input
+              value={editPhone}
+              onChange={(e) => setEditPhone(e.target.value)}
+              className="h-10 w-full rounded-lg border border-[#CBD5E1] px-3 text-sm"
+              required
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">Địa chỉ nhận hàng</label>
+            <input
+              value={editAddr}
+              onChange={(e) => setEditAddr(e.target.value)}
+              className="h-10 w-full rounded-lg border border-[#CBD5E1] px-3 text-sm"
+              required
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setEditModalOpen(false)}
+              className="rounded-lg border px-4 py-2 text-xs font-semibold"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#0F4C81] px-4 py-2 text-xs font-bold text-white"
+            >
+              Lưu thay đổi
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </CustomerLayout>
+  );
+}

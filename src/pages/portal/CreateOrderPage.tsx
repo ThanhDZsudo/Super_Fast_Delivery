@@ -1,0 +1,638 @@
+import { useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  CheckCircle2,
+  FileSpreadsheet,
+  Lock,
+  Printer,
+} from 'lucide-react';
+import type {
+  CargoType,
+  DeliveryModel,
+  FeePayer,
+  Order,
+  PricingModel,
+  RoadVehicleType,
+  ServiceSpeed,
+} from '../../types/domain';
+import { CustomerLayout } from '../../layouts/CustomerLayout';
+import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
+import {
+  calculatePricingQuote,
+  CARGO_LABELS,
+  SPEED_LABELS,
+  ZONE_LABELS,
+} from '../../domain/pricing';
+import { formatVnd } from '../../utils/format';
+import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
+import { Modal } from '../../components/ui/Modal';
+import { WaybillLabelCard } from '../../components/portal/WaybillLabelCard';
+import { ToneBadge } from '../../components/ui/StatusBadge';
+
+const RECEIVER_PLACES_HINTS = [
+  { label: '123 Lê Duẩn, Hải Châu, Đà Nẵng', provinceId: 'prov-dn', lat: 16.0714, lng: 108.2194 },
+  { label: '120 Lê Lợi, Bến Thành, Quận 1, TP. Hồ Chí Minh', provinceId: 'prov-hcm', lat: 10.7729, lng: 106.6989 },
+  { label: '88 Lạch Tray, Ngô Quyền, Hải Phòng', provinceId: 'prov-hp', lat: 20.8484, lng: 106.6929 },
+  { label: '15 Hòa Bình, Ninh Kiều, Cần Thơ', provinceId: 'prov-ct', lat: 10.0342, lng: 105.7864 },
+];
+
+export function CreateOrderPage() {
+  const {
+    state,
+    currentUser,
+    currentCustomerProfile,
+    createOrder,
+  } = useOmniLogiXStore();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+
+  const savedForUser = state.savedAddresses.filter(
+    (a) => a.customerId === (currentUser?.id ?? 'user-cust-shop'),
+  );
+  const defaultAddr = savedForUser.find((a) => a.isDefault) ?? savedForUser[0];
+
+  const [selectedAddrId, setSelectedAddrId] = useState(defaultAddr?.id ?? '');
+  const [originProvinceId, setOriginProvinceId] = useState(
+    searchParams.get('origin') || defaultAddr?.provinceId || 'prov-hn',
+  );
+  const [senderAddress, setSenderAddress] = useState(
+    defaultAddr?.streetAddress || '144 Xuân Thủy, Cầu Giấy, Hà Nội',
+  );
+
+  const [receiverName, setReceiverName] = useState('Trần Minh Quân');
+  const [receiverPhone, setReceiverPhone] = useState('0987654321');
+  const [destProvinceId, setDestProvinceId] = useState(
+    searchParams.get('dest') || 'prov-dn',
+  );
+  const [receiverAddress, setReceiverAddress] = useState(
+    '123 Lê Duẩn, Hải Châu, Đà Nẵng',
+  );
+  const [showPlaceDropdown, setShowPlaceDropdown] = useState(false);
+
+  const [lengthCm, setLengthCm] = useState(40);
+  const [widthCm, setWidthCm] = useState(30);
+  const [heightCm, setHeightCm] = useState(20);
+  const [actualWeightKg, setActualWeightKg] = useState(
+    Number(searchParams.get('weight')) || 5.5,
+  );
+  const [cargoType, setCargoType] = useState<CargoType>('FRAGILE');
+  const [declaredValue, setDeclaredValue] = useState(5_000_000);
+  const [codAmount, setCodAmount] = useState(1_250_000);
+
+  const [deliveryModel, setDeliveryModel] = useState<DeliveryModel>('DOOR_TO_DOOR');
+  const [serviceSpeed, setServiceSpeed] = useState<ServiceSpeed>(
+    (searchParams.get('speed') as ServiceSpeed) || 'STANDARD',
+  );
+  const [feePayer, setFeePayer] = useState<FeePayer>('SENDER');
+  const [vehicleType] = useState<RoadVehicleType>(
+    (searchParams.get('vehicle') as RoadVehicleType) || 'TRUCK_2T',
+  );
+  const [pricingModel] = useState<PricingModel>('ZONE_WEIGHT');
+
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
+
+  const customerTier = currentCustomerProfile?.tier ?? 'SHOP';
+  const canMonthlyDebt = customerTier === 'ENTERPRISE';
+
+  const quote = useMemo(
+    () =>
+      calculatePricingQuote(
+        {
+          originProvinceId,
+          destProvinceId,
+          lengthCm,
+          widthCm,
+          heightCm,
+          actualWeightKg,
+          cargoType,
+          serviceSpeed,
+          vehicleType,
+          pricingModel,
+          customerTier,
+          declaredValue,
+          codAmount,
+        },
+        state.provinces,
+        state.pricingRules,
+        state.surchargeConfigs,
+      ),
+    [
+      originProvinceId,
+      destProvinceId,
+      lengthCm,
+      widthCm,
+      heightCm,
+      actualWeightKg,
+      cargoType,
+      serviceSpeed,
+      vehicleType,
+      pricingModel,
+      customerTier,
+      declaredValue,
+      codAmount,
+      state.provinces,
+      state.pricingRules,
+      state.surchargeConfigs,
+    ],
+  );
+
+  const originProv =
+    state.provinces.find((p) => p.id === originProvinceId) ?? state.provinces[0];
+  const destProv =
+    state.provinces.find((p) => p.id === destProvinceId) ?? state.provinces[1];
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    const res = createOrder({
+      originProvinceId,
+      destProvinceId,
+      senderName: currentUser?.fullName ?? 'Shop Thời Trang Minh Anh',
+      senderPhone: currentUser?.phone ?? '0912345678',
+      senderAddress,
+      receiverName,
+      receiverPhone,
+      receiverAddress,
+      lengthCm,
+      widthCm,
+      heightCm,
+      actualWeightKg,
+      cargoType,
+      serviceSpeed,
+      deliveryModel,
+      feePayer,
+      vehicleType,
+      pricingModel,
+      declaredValue,
+      codAmount,
+    });
+    if (!res.ok || !res.data) {
+      setErrorMsg(res.error ?? 'Lỗi tạo vận đơn.');
+      return;
+    }
+    setCreatedOrder(res.data);
+  };
+
+  return (
+    <CustomerLayout>
+      <div className="space-y-5 p-6">
+        <header className="flex h-16 items-center justify-between rounded-2xl border border-[#E2E8F0] bg-white px-6">
+          <div className="text-sm font-bold text-[#0F172A]">
+            <span className="text-[#64748B]">Vận đơn /</span> Tạo vận đơn đường bộ mới
+          </div>
+          <Link
+            to="/portal/orders/import"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#CBD5E1] px-3.5 text-xs font-semibold text-[#0F4C81] hover:bg-slate-50"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            Nhập từ Excel
+          </Link>
+        </header>
+
+        {errorMsg && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
+            {errorMsg}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* LEFT 65% (8 cols) */}
+          <div className="space-y-4 lg:col-span-8">
+            {/* Card 1: Province Milestones & Address */}
+            <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
+              <h2 className="text-sm font-bold text-[#0F172A]">
+                1. Mốc Tỉnh đi – Tỉnh đến &amp; Địa chỉ giao nhận
+              </h2>
+              <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="space-y-3">
+                  <div className="text-xs font-bold text-[#0F4C81]">Người gửi</div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                      Kho lấy hàng đã lưu
+                    </label>
+                    <select
+                      value={selectedAddrId}
+                      onChange={(e) => {
+                        const a = savedForUser.find((x) => x.id === e.target.value);
+                        setSelectedAddrId(e.target.value);
+                        if (a) {
+                          setOriginProvinceId(a.provinceId);
+                          setSenderAddress(a.streetAddress);
+                        }
+                      }}
+                      className="h-10 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-xs font-medium"
+                    >
+                      {savedForUser.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                      Mốc Tỉnh/TP đi
+                    </label>
+                    <select
+                      value={originProvinceId}
+                      onChange={(e) => setOriginProvinceId(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-xs font-medium"
+                    >
+                      {state.provinces.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                      Địa chỉ chi tiết (Google Places)
+                    </label>
+                    <input
+                      value={senderAddress}
+                      onChange={(e) => setSenderAddress(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-xs"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="text-xs font-bold text-[#C2410C]">Người nhận</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                        Tên người nhận
+                      </label>
+                      <input
+                        value={receiverName}
+                        onChange={(e) => setReceiverName(e.target.value)}
+                        className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-xs"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                        Số điện thoại
+                      </label>
+                      <input
+                        value={receiverPhone}
+                        onChange={(e) => setReceiverPhone(e.target.value)}
+                        className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-xs"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                      Mốc Tỉnh/TP đến
+                    </label>
+                    <select
+                      value={destProvinceId}
+                      onChange={(e) => setDestProvinceId(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-xs font-medium"
+                    >
+                      {state.provinces.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="relative">
+                    <div className="mb-1 flex items-center justify-between text-[11px]">
+                      <span className="font-medium text-[#475569]">
+                        Địa chỉ chi tiết (Google Places)
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                        <CheckCircle2 className="h-3 w-3" />
+                        Đã xác thực GPS
+                      </span>
+                    </div>
+                    <input
+                      value={receiverAddress}
+                      onFocus={() => setShowPlaceDropdown(true)}
+                      onBlur={() => setTimeout(() => setShowPlaceDropdown(false), 180)}
+                      onChange={(e) => setReceiverAddress(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-xs"
+                      required
+                    />
+                    {showPlaceDropdown && (
+                      <div className="absolute z-20 mt-1 w-full rounded-xl border border-[#CBD5E1] bg-white py-1 shadow-lg">
+                        {RECEIVER_PLACES_HINTS.map((h) => (
+                          <button
+                            key={h.label}
+                            type="button"
+                            onMouseDown={() => {
+                              setReceiverAddress(h.label);
+                              setDestProvinceId(h.provinceId);
+                              setShowPlaceDropdown(false);
+                            }}
+                            className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs hover:bg-[#EFF6FF]"
+                          >
+                            <span>{h.label}</span>
+                            <span className="text-[10px] text-[#64748B]">Google Places</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Card 2: Package Specs & COD */}
+            <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-[#0F172A]">
+                  2. Thông số kiện hàng &amp; Thu hộ COD
+                </h2>
+                <span className="rounded-full border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-1 text-[11px] font-semibold text-[#0F4C81]">
+                  Khối lượng quy đổi: {quote.volumetricWeightKg} kg (D×R×C / 4000)
+                </span>
+              </div>
+
+              <div className="mt-3 grid grid-cols-4 gap-3">
+                {[
+                  { label: 'Dài (cm)', v: lengthCm, s: setLengthCm },
+                  { label: 'Rộng (cm)', v: widthCm, s: setWidthCm },
+                  { label: 'Cao (cm)', v: heightCm, s: setHeightCm },
+                  { label: 'KL thực (kg)', v: actualWeightKg, s: setActualWeightKg },
+                ].map((x) => (
+                  <div key={x.label}>
+                    <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                      {x.label}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="1"
+                      value={x.v}
+                      onChange={(e) => x.s(Number(e.target.value) || 1)}
+                      className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-sm font-semibold tabular-nums"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-3 grid grid-cols-3 gap-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                    Loại hàng hóa
+                  </label>
+                  <select
+                    value={cargoType}
+                    onChange={(e) => setCargoType(e.target.value as CargoType)}
+                    className="h-10 w-full rounded-lg border border-[#CBD5E1] bg-white px-2 text-xs font-medium"
+                  >
+                    {(Object.keys(CARGO_LABELS) as CargoType[]).map((c) => (
+                      <option key={c} value={c}>
+                        {CARGO_LABELS[c]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                    Giá trị khai báo (VNĐ)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="100000"
+                    value={declaredValue}
+                    onChange={(e) => setDeclaredValue(Number(e.target.value) || 0)}
+                    className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-sm font-semibold tabular-nums"
+                  />
+                  <span className="text-[10px] text-[#0F4C81]">
+                    Bắt buộc bảo hiểm khi &gt; 3.000.000 ₫
+                  </span>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                    Tiền thu hộ COD (VNĐ)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100000000"
+                    step="50000"
+                    value={codAmount}
+                    onChange={(e) => setCodAmount(Number(e.target.value) || 0)}
+                    className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-sm font-semibold tabular-nums"
+                  />
+                </div>
+              </div>
+            </section>
+
+            {/* Card 3: Delivery Model & Speed */}
+            <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
+              <h2 className="text-sm font-bold text-[#0F172A]">
+                3. Hình thức giao nhận &amp; Gói tốc độ Đường bộ
+              </h2>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                {[
+                  { id: 'DOOR_TO_DOOR', label: 'Lấy & giao tận nơi (Door-to-Door)' },
+                  { id: 'DROP_OFF_TO_DOOR', label: 'Gửi tại bưu cục (Drop-off)' },
+                  { id: 'HUB_TO_HUB', label: 'Gửi & nhận tại kho (Hub-to-Hub)' },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setDeliveryModel(m.id as DeliveryModel)}
+                    className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold ${
+                      deliveryModel === m.id
+                        ? 'border-[#0F4C81] bg-[#0F4C81] text-white'
+                        : 'border-[#CBD5E1] bg-white text-[#334155]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-3 grid grid-cols-4 gap-2.5">
+                {(['EXPRESS', 'FAST', 'STANDARD', 'ECONOMY'] as ServiceSpeed[]).map(
+                  (sp) => {
+                    const active = serviceSpeed === sp;
+                    return (
+                      <button
+                        key={sp}
+                        type="button"
+                        onClick={() => setServiceSpeed(sp)}
+                        className={`rounded-xl border p-3 text-left ${
+                          active
+                            ? 'border-[#F97316] bg-[#FFF7ED]'
+                            : 'border-[#E2E8F0] bg-white'
+                        }`}
+                      >
+                        <div className="text-xs font-bold text-[#0F172A]">
+                          {SPEED_LABELS[sp].split(' ')[0]}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[#64748B]">
+                          {sp === 'EXPRESS'
+                            ? '18–24h'
+                            : sp === 'FAST'
+                              ? '24–36h'
+                              : sp === 'STANDARD'
+                                ? '2–3 ngày'
+                                : '3–4 ngày'}
+                        </div>
+                      </button>
+                    );
+                  },
+                )}
+              </div>
+
+              <div className="mt-3.5 flex flex-wrap items-center gap-4 border-t border-[#F1F5F9] pt-3 text-xs">
+                <label className="inline-flex items-center gap-1.5 font-medium">
+                  <input
+                    type="radio"
+                    name="feePayer"
+                    checked={feePayer === 'SENDER'}
+                    onChange={() => setFeePayer('SENDER')}
+                  />
+                  Người gửi trả cước
+                </label>
+                <label className="inline-flex items-center gap-1.5 font-medium">
+                  <input
+                    type="radio"
+                    name="feePayer"
+                    checked={feePayer === 'RECEIVER'}
+                    onChange={() => setFeePayer('RECEIVER')}
+                  />
+                  Người nhận trả cước
+                </label>
+                <label
+                  className={`inline-flex items-center gap-1.5 font-medium ${
+                    !canMonthlyDebt ? 'text-slate-400' : 'text-[#0F172A]'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="feePayer"
+                    disabled={!canMonthlyDebt}
+                    checked={feePayer === 'MONTHLY_DEBT'}
+                    onChange={() => setFeePayer('MONTHLY_DEBT')}
+                  />
+                  Công nợ cuối tháng B2B
+                  {!canMonthlyDebt && (
+                    <span className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px]">
+                      <Lock className="h-2.5 w-2.5" /> Enterprise
+                    </span>
+                  )}
+                </label>
+              </div>
+            </section>
+          </div>
+
+          {/* RIGHT 35% (4 cols) Sticky Summary */}
+          <div className="lg:col-span-4">
+            <div className="sticky top-6 space-y-3 rounded-2xl border border-[#CBD5E1] bg-white p-5 shadow-sm">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-[#0F172A]">
+                  Tóm tắt cước Đường bộ
+                </h2>
+                <ToneBadge tone="navy">
+                  {ZONE_LABELS[quote.zoneType]} • {quote.standardDistanceKm} km
+                </ToneBadge>
+              </div>
+
+              <VietnamCorridorMap
+                originName={originProv.name}
+                destName={destProv.name}
+                originPoint={[originProv.centerLng, originProv.centerLat]}
+                destPoint={[destProv.centerLng, destProv.centerLat]}
+                heightClass="h-40"
+              />
+              <p className="text-center text-[11px] text-[#64748B]">
+                Cước khóa cố định theo quãng đường chuẩn cặp Tỉnh
+              </p>
+
+              <dl className="space-y-1.5 border-t border-[#F1F5F9] pt-3 text-xs">
+                <div className="flex justify-between">
+                  <dt className="text-[#475569]">Cước cơ bản ({quote.chargeableWeightKg}kg):</dt>
+                  <dd className="font-semibold tabular-nums">{formatVnd(quote.baseFreightFee)}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-[#475569]">Điều chỉnh tốc độ (×{quote.speedMultiplier}):</dt>
+                  <dd className="font-semibold tabular-nums">{formatVnd(quote.speedSurcharge)}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-[#475569]">Phụ phí hàng hóa:</dt>
+                  <dd className="font-semibold tabular-nums">{formatVnd(quote.cargoSurcharge)}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-[#475569]">Phụ phí xăng dầu (5%):</dt>
+                  <dd className="font-semibold tabular-nums">{formatVnd(quote.fuelSurcharge)}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-emerald-700">Chiết khấu Hạng {customerTier} (-{quote.discountRate}%):</dt>
+                  <dd className="font-semibold text-emerald-700 tabular-nums">
+                    -{formatVnd(quote.discountAmount)}
+                  </dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-[#475569]">Phí bảo hiểm khai giá:</dt>
+                  <dd className="font-semibold tabular-nums">{formatVnd(quote.insuranceFee)}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-[#475569]">Phí thu hộ COD:</dt>
+                  <dd className="font-semibold tabular-nums">{formatVnd(quote.codFee)}</dd>
+                </div>
+              </dl>
+
+              <div className="flex items-center justify-between border-t border-[#E2E8F0] pt-3">
+                <span className="text-sm font-bold text-[#0F172A]">Tổng cước dự kiến</span>
+                <span className="text-xl font-extrabold text-[#EA580C] tabular-nums">
+                  {formatVnd(quote.totalShippingFee)}
+                </span>
+              </div>
+
+              <button
+                type="submit"
+                className="h-11 w-full rounded-xl bg-[#F97316] text-sm font-bold text-white shadow-xs hover:bg-[#EA580C]"
+              >
+                Xác nhận tạo vận đơn
+              </button>
+              <Link
+                to="/portal/orders"
+                className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[#0F4C81] text-xs font-bold text-[#0F4C81] hover:bg-[#EFF6FF]"
+              >
+                <Printer className="h-4 w-4" />
+                Quản lý &amp; In nhãn PDF / QR
+              </Link>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <Modal
+        open={Boolean(createdOrder)}
+        onClose={() => {
+          setCreatedOrder(null);
+          navigate('/portal/orders');
+        }}
+        title={
+          createdOrder
+            ? `Đã tạo vận đơn #${createdOrder.waybillCode}`
+            : ''
+        }
+        subtitle="Đơn hàng đã phân rã chặng đường bộ & sẵn sàng in nhãn nhiệt A5/A6."
+        maxWidthClass="max-w-lg"
+      >
+        {createdOrder && (
+          <WaybillLabelCard
+            order={createdOrder}
+            originProvince={originProv}
+            destProvince={destProv}
+            onPrint={() => window.print()}
+          />
+        )}
+      </Modal>
+    </CustomerLayout>
+  );
+}
