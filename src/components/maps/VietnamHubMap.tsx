@@ -6,11 +6,8 @@ import { Navigation, Plus, Minus, X } from 'lucide-react';
 import type { Hub } from '../../types/domain';
 import {
   HOANG_SA_ISLANDS,
-  PHU_QUOC_POLYGON,
   TRUONG_SA_ISLANDS,
   VIETNAM_BOUNDS,
-  VIETNAM_EXPRESSWAY_BACKBONE,
-  VIETNAM_MAINLAND_POLYGON,
   VIETNAM_SOVEREIGNTY_LABELS,
 } from '../../data/vietnamMapGeo';
 import {
@@ -156,60 +153,20 @@ export function VietnamHubMap({
           if (
             layer.id.includes('place_country') ||
             layer.id.includes('place_continent') ||
-            layer.id.includes('water_name')
+            layer.id.includes('place_state') ||
+            layer.id.includes('water')
           ) {
-            try {
-              map.setLayoutProperty(layer.id, 'visibility', 'none');
-            } catch {
-              // ignore non-existent property
+            if (layer.type === 'symbol') {
+              try {
+                map.setLayoutProperty(layer.id, 'visibility', 'none');
+              } catch {
+                // ignore non-existent property
+              }
             }
           }
         }
 
-        // Vietnam Border & Sovereignty GeoJSON Overlays
-        map.addSource('vn-sovereignty-geo', {
-          type: 'geojson',
-          data: {
-            type: 'FeatureCollection',
-            features: [
-              {
-                type: 'Feature',
-                properties: { kind: 'border' },
-                geometry: {
-                  type: 'Polygon',
-                  coordinates: [VIETNAM_MAINLAND_POLYGON],
-                },
-              },
-              {
-                type: 'Feature',
-                properties: { kind: 'border' },
-                geometry: {
-                  type: 'Polygon',
-                  coordinates: [PHU_QUOC_POLYGON],
-                },
-              },
-              {
-                type: 'Feature',
-                properties: { kind: 'highway' },
-                geometry: {
-                  type: 'LineString',
-                  coordinates: VIETNAM_EXPRESSWAY_BACKBONE,
-                },
-              },
-            ],
-          },
-        });
-
-        map.addLayer({
-          id: 'vn-land-outline',
-          type: 'line',
-          source: 'vn-sovereignty-geo',
-          filter: ['==', ['get', 'kind'], 'border'],
-          paint: {
-            'line-color': '#94A3B8',
-            'line-width': 1.4,
-          },
-        });
+        // CARTO tiles already supply high-resolution coastlines and borders
 
         map.addSource('vn-sovereignty-labels', {
           type: 'geojson',

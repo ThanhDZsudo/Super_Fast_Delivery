@@ -18,6 +18,7 @@ import type {
 } from '../types/domain';
 import { INITIAL_HUBS } from './hubs';
 import { PROVINCES_63 } from './provinces63';
+import { buildVietnamCorridorPolyline } from './vietnamMapGeo';
 
 export interface OmniLogiXState {
   provinces: Province[];
@@ -868,15 +869,11 @@ export function createInitialSeedState(): OmniLogiXState {
       selectedRouteName: 'Cao tốc Bắc – Nam (CT01)',
       selectedDistanceKm: 764,
       selectedEtaMinutes: 800,
-      selectedPolyline: [
+      selectedPolyline: buildVietnamCorridorPolyline(
         [105.8872, 21.0504],
-        [105.9745, 20.2506],
-        [105.7852, 19.8067],
-        [105.6813, 18.6796],
-        [106.6223, 17.4689],
-        [107.5909, 16.4637],
         [108.2226, 16.0402],
-      ],
+        'CT01',
+      ),
     },
     {
       id: 'leg-88412-3',
@@ -1051,6 +1048,119 @@ export function createInitialSeedState(): OmniLogiXState {
       actorName: 'Nguyễn Văn Hùng',
       location: 'Diễn Châu, Nghệ An (Cao tốc Bắc – Nam)',
       createdAt: '2026-12-21T08:30:00+07:00',
+    },
+    // Order 2: OLX-2612-90124 (Nội thành Hà Nội -> Cầu Giấy)
+    {
+      id: 'hist-ord2-4',
+      orderId: 'ord-2',
+      status: 'OUT_FOR_DELIVERY',
+      title: 'Đang giao hàng chặng cuối (OUT_FOR_DELIVERY)',
+      description: 'Tài xế Trần Đức Thắng (Xe van 29D-412.09) đang đi theo tuyến Đường Cầu Giấy – Xuân Thủy.',
+      actorName: 'Trần Đức Thắng',
+      location: 'Quận Cầu Giấy, Hà Nội',
+      createdAt: '2026-12-21T09:15:00+07:00',
+    },
+    {
+      id: 'hist-ord2-3',
+      orderId: 'ord-2',
+      status: 'IN_ORIGIN_HUB',
+      title: 'Đã phân loại tại Kho tổng Long Biên (IN_ORIGIN_HUB)',
+      description: 'Quét mã vạch nhập kho nội thành Hà Nội & gán xe van giao nhanh.',
+      actorName: 'Phạm Minh Tuấn',
+      location: 'Kho tổng Long Biên — Hà Nội',
+      createdAt: '2026-12-21T08:35:00+07:00',
+    },
+    {
+      id: 'hist-ord2-2',
+      orderId: 'ord-2',
+      status: 'PICKED_UP',
+      title: 'Đã lấy hàng tại Hoàn Kiếm (PICKED_UP)',
+      description: 'Nhân viên lấy hàng đã nhận kiện hàng dễ vỡ từ Shop Thời Trang Minh Anh.',
+      actorName: 'Trần Đức Thắng',
+      location: '45 Hàng Bông, Hoàn Kiếm, Hà Nội',
+      createdAt: '2026-12-21T08:00:00+07:00',
+    },
+    {
+      id: 'hist-ord2-1',
+      orderId: 'ord-2',
+      status: 'CREATED',
+      title: 'Đơn hàng được khởi tạo (CREATED)',
+      description: 'Khách hàng tạo vận đơn nội thành Hà Nội gói Nhanh (Fast).',
+      actorName: 'Shop Thời Trang Minh Anh',
+      location: 'Hoàn Kiếm, Hà Nội',
+      createdAt: '2026-12-21T07:30:00+07:00',
+    },
+    // Order 3: OLX-2612-88390 (Delivered HN -> HCM)
+    {
+      id: 'hist-ord3-4',
+      orderId: 'ord-3',
+      status: 'DELIVERED',
+      title: 'Giao hàng thành công (DELIVERED • e-POD)',
+      description: 'Đã thu hộ 3.400.000 ₫ COD, chụp ảnh chứng từ e-POD & lưu tọa độ Quận 1.',
+      actorName: 'Trần Đức Thắng',
+      location: '120 Lê Lợi, Quận 1, TP. Hồ Chí Minh',
+      createdAt: '2026-12-20T14:20:00+07:00',
+    },
+    {
+      id: 'hist-ord3-3',
+      orderId: 'ord-3',
+      status: 'IN_DEST_HUB',
+      title: 'Nhập Kho tổng Tân Bình — TP. Hồ Chí Minh',
+      description: 'Xe container 29LD-551.02 cập bến TP.HCM hoàn tất chặng Bắc – Nam.',
+      actorName: 'NV Điều phối TP.HCM',
+      location: 'Kho tổng Tân Bình — TP. Hồ Chí Minh',
+      createdAt: '2026-12-20T09:10:00+07:00',
+    },
+    {
+      id: 'hist-ord3-2',
+      orderId: 'ord-3',
+      status: 'LINEHAUL_IN_TRANSIT',
+      title: 'Xuất bến liên tỉnh Hà Nội → TP.HCM',
+      description: 'Đóng bảng kê Manifest #MNF-HN-HCM-2112 vận chuyển đường bộ.',
+      actorName: 'Phạm Minh Tuấn',
+      location: 'Kho tổng Long Biên — Hà Nội',
+      createdAt: '2026-12-17T21:00:00+07:00',
+    },
+    {
+      id: 'hist-ord3-1',
+      orderId: 'ord-3',
+      status: 'CREATED',
+      title: 'Đơn hàng được khởi tạo (CREATED)',
+      description: 'Tạo đơn liên miền Hà Nội → TP. Hồ Chí Minh.',
+      actorName: 'Shop Thời Trang Minh Anh',
+      location: 'Cầu Giấy, Hà Nội',
+      createdAt: '2026-12-17T08:00:00+07:00',
+    },
+    // Order 6: OLX-2612-85210 (Delivery failed)
+    {
+      id: 'hist-ord6-3',
+      orderId: 'ord-6',
+      status: 'DELIVERY_FAILED',
+      title: 'Giao thất bại lần 2/3 — Khách không nghe máy',
+      description: 'Tài xế đã chụp ảnh hiện trường cửa hàng đóng và chuyển về Điều phối hẹn giao lại.',
+      actorName: 'Phạm Văn Nam',
+      location: '48 Bạch Đằng, Hải Châu, Đà Nẵng',
+      createdAt: '2026-12-21T09:40:00+07:00',
+    },
+    {
+      id: 'hist-ord6-2',
+      orderId: 'ord-6',
+      status: 'IN_DEST_HUB',
+      title: 'Đến Kho tổng Đà Nẵng — Hải Châu',
+      description: 'Phân loại vào rổ giao chặng cuối Quận Hải Châu.',
+      actorName: 'NV Kho Đà Nẵng',
+      location: 'Kho tổng Đà Nẵng — Hải Châu',
+      createdAt: '2026-12-20T13:20:00+07:00',
+    },
+    {
+      id: 'hist-ord6-1',
+      orderId: 'ord-6',
+      status: 'CREATED',
+      title: 'Đơn hàng được khởi tạo (CREATED)',
+      description: 'Tạo vận đơn Hà Nội → Đà Nẵng gói Nhanh (Fast).',
+      actorName: 'Shop Thời Trang Minh Anh',
+      location: 'Cầu Giấy, Hà Nội',
+      createdAt: '2026-12-19T10:00:00+07:00',
     },
   ];
 

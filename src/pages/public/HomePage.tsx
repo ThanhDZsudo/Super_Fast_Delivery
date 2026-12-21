@@ -401,10 +401,10 @@ export function HomePage() {
                 destPoint={[trackedDest.centerLng, trackedDest.centerLat]}
                 activePolyline={driverChosenLeg?.selectedPolyline}
                 truckMarker={{
-                  point: [105.6813, 18.6796],
-                  label: 'Nghệ An (Đang đi qua)',
+                  point: [105.545, 18.97],
+                  label: 'Diễn Châu, Nghệ An (CT01)',
                 }}
-                heightClass="h-64"
+                heightClass="h-72"
               />
               {driverChosenLeg?.selectedRouteName && (
                 <div className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white/95 px-3 py-1.5 text-xs font-semibold text-[#0F172A] shadow-sm">

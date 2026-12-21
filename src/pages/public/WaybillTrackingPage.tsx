@@ -49,9 +49,52 @@ export function WaybillTrackingPage() {
     legs.find((l) => l.selectedRouteName);
   const epodLeg = legs.find((l) => l.podImageUrl);
 
-  const histories = state.statusHistories.filter(
-    (h) => h.orderId === activeOrder.id,
-  );
+  const isLocalOrder = originProv.id === destProv.id;
+  const poly = driverChosenLeg?.selectedPolyline;
+  const mapOriginPoint: [number, number] =
+    poly && poly.length >= 2
+      ? poly[0]
+      : [originProv.centerLng, originProv.centerLat];
+  const mapDestPoint: [number, number] =
+    poly && poly.length >= 2
+      ? poly[poly.length - 1]
+      : isLocalOrder
+        ? [activeOrder.receiverLng, activeOrder.receiverLat]
+        : [destProv.centerLng, destProv.centerLat];
+
+  const mapOriginName = isLocalOrder
+    ? (driverChosenLeg?.fromLabel.split('—')[0].trim() || `Điểm gửi (${originProv.name})`)
+    : originProv.name;
+  const mapDestName = isLocalOrder
+    ? (driverChosenLeg?.district || activeOrder.receiverAddress.split(',').slice(-2, -1)[0]?.trim() || destProv.name)
+    : destProv.name;
+
+  const localMidPoint =
+    poly && poly.length >= 2
+      ? poly[Math.floor(poly.length / 2)]
+      : null;
+
+  const histories = useMemo(() => {
+    const list = state.statusHistories
+      .filter((h) => h.orderId === activeOrder.id)
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+    if (list.length > 0) return list;
+    return [
+      {
+        id: `synth-${activeOrder.id}`,
+        orderId: activeOrder.id,
+        status: activeOrder.status,
+        title: `Trạng thái hiện tại: ${activeOrder.status}`,
+        description: `${originProv.name} → ${destProv.name} • ${activeOrder.etaLabel}`,
+        actorName: 'Hệ thống OmniLogiX',
+        location: destProv.name,
+        createdAt: activeOrder.updatedAt || activeOrder.createdAt,
+      },
+    ];
+  }, [state.statusHistories, activeOrder, originProv.name, destProv.name]);
 
   const canViewPrivate = Boolean(currentUser);
 
@@ -222,15 +265,17 @@ export function WaybillTrackingPage() {
             </div>
 
             <VietnamCorridorMap
-              originName={originProv.name}
-              destName={destProv.name}
-              originPoint={[originProv.centerLng, originProv.centerLat]}
-              destPoint={[destProv.centerLng, destProv.centerLat]}
+              originName={mapOriginName}
+              destName={mapDestName}
+              originPoint={mapOriginPoint}
+              destPoint={mapDestPoint}
               activePolyline={driverChosenLeg?.selectedPolyline}
               truckMarker={
                 activeOrder.status === 'LINEHAUL_IN_TRANSIT'
-                  ? { point: [105.6813, 18.6796], label: 'Diễn Châu, Nghệ An (CT01)' }
-                  : null
+                  ? { point: [105.545, 18.97], label: 'Diễn Châu, Nghệ An (CT01)' }
+                  : activeOrder.status === 'OUT_FOR_DELIVERY' && localMidPoint
+                    ? { point: localMidPoint, label: `Đang giao (${driverChosenLeg?.district || destProv.name})` }
+                    : null
               }
               heightClass="h-[340px]"
             />

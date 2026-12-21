@@ -50,6 +50,12 @@ describe('Public Portal & GHN-Style Vietnam Map Pages', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/098\*\*\*4321/)).toBeInTheDocument();
     expect(screen.getAllByText(/Cao tốc Bắc – Nam/i).length).toBeGreaterThanOrEqual(1);
+
+    // Clicking local waybill OLX-2612-90124 shows populated timeline & distinct start/end pins
+    fireEvent.click(screen.getByRole('button', { name: 'OLX-2612-90124' }));
+    expect(screen.getByText(/Đang giao hàng chặng cuối/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Kho tổng Long Biên/i).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText(/Quận Cầu Giấy/i).length).toBeGreaterThanOrEqual(1);
   });
 
   it('switches all 3 road pricing strategies on /uoc-tinh-cuoc and blocks MOTORBIKE for BULKY', () => {

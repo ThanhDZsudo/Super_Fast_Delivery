@@ -212,10 +212,26 @@ export function DriverRouteSelectPage() {
             </div>
             <div className="flex-1">
               <VietnamCorridorMap
-                originName={originProv.name}
-                destName={destProv.name}
-                originPoint={[originProv.centerLng, originProv.centerLat]}
-                destPoint={[destProv.centerLng, destProv.centerLat]}
+                originName={
+                  originProv.id === destProv.id
+                    ? leg.fromLabel.split('—')[0].trim()
+                    : originProv.name
+                }
+                destName={
+                  originProv.id === destProv.id
+                    ? leg.district || destProv.name
+                    : destProv.name
+                }
+                originPoint={
+                  originProv.id === destProv.id && chosenRoute?.polyline.length
+                    ? chosenRoute.polyline[0]
+                    : [originProv.centerLng, originProv.centerLat]
+                }
+                destPoint={
+                  originProv.id === destProv.id && chosenRoute?.polyline.length
+                    ? chosenRoute.polyline[chosenRoute.polyline.length - 1]
+                    : [destProv.centerLng, destProv.centerLat]
+                }
                 routes={routes}
                 selectedRouteId={selectedRouteId}
                 onSelectRoute={setSelectedRouteId}

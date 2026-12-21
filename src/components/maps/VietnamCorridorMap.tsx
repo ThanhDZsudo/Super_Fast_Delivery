@@ -5,10 +5,7 @@ import type { RouteOption, RoutePoint } from '../../types/domain';
 import {
   buildVietnamCorridorPolyline,
   HOANG_SA_ISLANDS,
-  PHU_QUOC_POLYGON,
   TRUONG_SA_ISLANDS,
-  VIETNAM_BOUNDS,
-  VIETNAM_MAINLAND_POLYGON,
   VIETNAM_SOVEREIGNTY_LABELS,
 } from '../../data/vietnamMapGeo';
 import {
@@ -131,12 +128,12 @@ export function VietnamCorridorMap({
         container: el,
         style: CARTO_VOYAGER_STYLE,
         center: [107.6, 15.8],
-        zoom: 5.0,
-        minZoom: 4.5,
+        zoom: 4.8,
+        minZoom: 3.4,
         maxZoom: 15,
         maxBounds: [
-          [VIETNAM_BOUNDS.minLng, VIETNAM_BOUNDS.minLat],
-          [VIETNAM_BOUNDS.maxLng, VIETNAM_BOUNDS.maxLat],
+          [99.5, 6.2],
+          [119.5, 24.8],
         ],
         attributionControl: false,
       });
@@ -155,38 +152,25 @@ export function VietnamCorridorMap({
           if (
             layer.id.includes('place_country') ||
             layer.id.includes('place_continent') ||
-            layer.id.includes('water_name')
+            layer.id.includes('place_state') ||
+            layer.id.includes('water')
           ) {
-            try {
-              map.setLayoutProperty(layer.id, 'visibility', 'none');
-            } catch {
-              // ignore non-existent property
+            if (layer.type === 'symbol') {
+              try {
+                map.setLayoutProperty(layer.id, 'visibility', 'none');
+              } catch {
+                // ignore non-existent property
+              }
             }
           }
         }
 
-        // Crisp Vietnam territory highlight + islands outline
+        // Crisp island markers for Hoang Sa & Truong Sa (CARTO tiles already supply high-res coastline & borders)
         map.addSource('vn-corridor-outline', {
           type: 'geojson',
           data: {
             type: 'FeatureCollection',
             features: [
-              {
-                type: 'Feature',
-                properties: { kind: 'border' },
-                geometry: {
-                  type: 'Polygon',
-                  coordinates: [VIETNAM_MAINLAND_POLYGON],
-                },
-              },
-              {
-                type: 'Feature',
-                properties: { kind: 'border' },
-                geometry: {
-                  type: 'Polygon',
-                  coordinates: [PHU_QUOC_POLYGON],
-                },
-              },
               ...[...HOANG_SA_ISLANDS, ...TRUONG_SA_ISLANDS].map((isl) => ({
                 type: 'Feature' as const,
                 properties: { kind: 'island' },
@@ -196,18 +180,6 @@ export function VietnamCorridorMap({
                 },
               })),
             ],
-          },
-        });
-
-        map.addLayer({
-          id: 'vn-corridor-border',
-          type: 'line',
-          source: 'vn-corridor-outline',
-          filter: ['==', ['get', 'kind'], 'border'],
-          paint: {
-            'line-color': '#0F4C81',
-            'line-width': 1.2,
-            'line-opacity': 0.35,
           },
         });
 
@@ -349,10 +321,19 @@ export function VietnamCorridorMap({
     if (routes && routes.length > 0) {
       routes.forEach((rt, idx) => {
         const isSelected = rt.id === selectedRouteId;
-        const midPt =
-          rt.polyline[
-            Math.max(0, Math.floor((rt.polyline.length * (idx + 1)) / 4))
-          ] ?? originPoint;
+        const pts = rt.polyline;
+        const anchorPt: RoutePoint =
+          pts.length <= 3
+            ? [
+                (pts[1]?.[0] ?? originPoint[0]),
+                (pts[1]?.[1] ?? originPoint[1]) + (idx - 1) * 0.008,
+              ]
+            : pts[
+                Math.min(
+                  pts.length - 2,
+                  Math.max(1, Math.floor((pts.length * (idx + 1)) / 4)),
+                )
+              ];
         const pill = document.createElement('button');
         pill.type = 'button';
         pill.style.cssText = `padding:3px 9px;border-radius:999px;font-family:Inter,sans-serif;font-size:10.5px;font-weight:700;white-space:nowrap;border:1.5px solid ${
@@ -360,13 +341,13 @@ export function VietnamCorridorMap({
         };background:${isSelected ? '#F97316' : '#FFFFFF'};color:${
           isSelected ? '#FFFFFF' : '#0F172A'
         };box-shadow:0 2px 6px rgba(15,23,42,0.16);cursor:pointer;`;
-        pill.textContent = `${rt.name.replace(/^Tuyến \d+:\s*/, '').slice(0, 20)} • ${rt.distanceKm} km`;
+        pill.textContent = `${rt.name.replace(/^Tuyến \d+:\s*/, '')} • ${rt.distanceKm} km`;
         pill.onclick = (e) => {
           e.stopPropagation();
           onSelectRouteRef.current?.(rt.id);
         };
         const mk = new maplibregl.Marker({ element: pill, anchor: 'center' })
-          .setLngLat(midPt)
+          .setLngLat(anchorPt)
           .addTo(map);
         dynamicMarkersRef.current.push(mk);
       });
@@ -425,7 +406,7 @@ export function VietnamCorridorMap({
       });
     } else {
       map.fitBounds(bounds, {
-        padding: { top: 42, bottom: 42, left: 60, right: 60 },
+        padding: { top: 34, bottom: 34, left: 68, right: 68 },
         maxZoom: 11,
         duration: 280,
       });

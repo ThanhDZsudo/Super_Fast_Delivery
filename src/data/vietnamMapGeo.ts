@@ -85,23 +85,51 @@ export const TRUONG_SA_ISLANDS: { name: string; lng: number; lat: number }[] = [
 
 export const VIETNAM_EXPRESSWAY_BACKBONE: RoutePoint[] = [
   [105.8542, 21.0285], // Hà Nội
-  [105.9745, 20.2506], // Ninh Bình
-  [105.7852, 19.8067], // Thanh Hóa
-  [105.6813, 18.6796], // Nghệ An
-  [105.8877, 18.3559], // Hà Tĩnh
-  [106.6223, 17.4689], // Quảng Bình
-  [107.1003, 16.8163], // Quảng Trị
-  [107.5909, 16.4637], // Huế
-  [108.2022, 16.0544], // Đà Nẵng
-  [108.8044, 15.1214], // Quảng Ngãi
-  [109.2197, 13.7829], // Bình Định
-  [109.0929, 13.0882], // Phú Yên
-  [109.1967, 12.2388], // Khánh Hòa
-  [108.9886, 11.5643], // Ninh Thuận
-  [108.1021, 10.9289], // Bình Thuận
-  [106.8427, 10.9574], // Đồng Nai
-  [106.6297, 10.8231], // TP.HCM
-  [106.36, 10.36],     // Tiền Giang
+  [105.9130, 20.5450], // Phủ Lý (Hà Nam)
+  [105.9300, 20.2100], // Ninh Bình / Tam Điệp
+  [105.8500, 20.0600], // Bỉm Sơn (Thanh Hóa)
+  [105.7500, 19.7900], // Đông Sơn (TP. Thanh Hóa — inland CT01)
+  [105.6300, 19.4200], // Nghi Sơn Tây (CT01 inland)
+  [105.6100, 19.2200], // Hoàng Mai inland
+  [105.5450, 18.9700], // Diễn Châu (Nghệ An — inland CT01)
+  [105.6150, 18.6700], // Tây TP. Vinh / Hưng Nguyên
+  [105.6350, 18.5100], // Bãi Vọt (Đức Thọ)
+  [105.8200, 18.3400], // Tây TP. Hà Tĩnh
+  [106.0100, 18.2100], // Cẩm Xuyên inland
+  [106.2700, 18.0600], // TX Kỳ Anh (inland bypass Vũng Áng)
+  [106.3900, 17.9200], // Đèo Ngang
+  [106.3800, 17.7500], // Ba Đồn / Bố Trạch inland
+  [106.5400, 17.4600], // Vạn Ninh / Tây Đồng Hới
+  [106.7500, 17.2200], // Lệ Thủy inland
+  [106.9800, 17.0400], // Vĩnh Linh (Quảng Trị)
+  [107.0600, 16.8100], // Tây Đông Hà (Cam Lộ)
+  [107.3500, 16.5800], // Cam Lộ – La Sơn
+  [107.6200, 16.3600], // La Sơn – Tây Huế
+  [107.8200, 16.1800], // Bạch Mã / Nam Đông (west of Hải Vân)
+  [108.1100, 16.0300], // Hòa Liên / Túy Loan (Đà Nẵng)
+  [108.3500, 15.6200], // Tây Tam Kỳ (CT01)
+  [108.7300, 15.1300], // Tây Quảng Ngãi (CT01)
+  [108.9100, 14.8000], // Đức Phổ inland
+  [108.9900, 14.4300], // Hoài Nhơn / Bồng Sơn
+  [109.0400, 13.8400], // Diêu Trì / Tây Quy Nhơn
+  [109.1400, 13.4300], // Sông Cầu Tây (Phú Yên)
+  [109.2300, 13.0600], // Tây Tuy Hòa
+  [109.3300, 12.8800], // Hầm Đèo Cả
+  [109.2000, 12.7100], // Vạn Ninh (Khánh Hòa)
+  [109.1200, 12.5000], // Ninh Hòa
+  [109.0800, 12.2500], // Diên Khánh (Tây Nha Trang)
+  [109.1000, 11.9800], // Cam Lâm (west of Cam Ranh Bay)
+  [108.9200, 11.5800], // Tây Phan Rang (Ninh Thuận)
+  [108.7300, 11.3300], // Tuy Phong (west of Cà Ná Bay)
+  [108.5300, 11.2100], // Vĩnh Hảo
+  [108.3000, 11.0900], // Bắc Bình inland
+  [108.0100, 10.9700], // Tây Phan Thiết (Bình Thuận)
+  [107.4600, 10.9100], // Xuân Lộc (Đồng Nai)
+  [107.1200, 10.9400], // Dầu Giây
+  [106.8427, 10.9574], // Long Thành / Biên Hòa
+  [106.6297, 10.8231], // TP. Hồ Chí Minh
+  [106.4800, 10.6400], // Bến Lức (Long An)
+  [106.3500, 10.3700], // Trung Lương / Mỹ Tho
   [105.7469, 10.0452], // Cần Thơ
   [105.1524, 9.1769],  // Cà Mau
 ];
@@ -217,11 +245,13 @@ export function buildVietnamCorridorPolyline(
 
   const shiftPoint = ([lng, lat]: RoutePoint): RoutePoint => {
     if (variant === 'QL1A') {
-      return [Number((lng + 0.06).toFixed(4)), lat];
+      // Slightly east of CT01 inland expressway while staying strictly west of beaches/bays
+      return [Number((lng + 0.025).toFixed(4)), lat];
     }
     if (variant === 'HCM') {
-      // Shift inland into Truong Son / Central Highlands foothills, inside VN borders
-      const westShift = lat >= 11.8 && lat <= 16.5 ? -0.36 : -0.22;
+      // Shift west along Vietnam's inland foothills/Truong Son & Central Highlands, strictly inside VN borders
+      const westShift =
+        lat >= 16.0 ? -0.07 : lat >= 11.8 ? -0.26 : -0.14;
       return [Number((lng + westShift).toFixed(4)), lat];
     }
     return [lng, lat];
