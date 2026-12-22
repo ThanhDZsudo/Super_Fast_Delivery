@@ -5,12 +5,29 @@ import { OmniLogiXStoreProvider, useOmniLogiXStore } from '../../../store/OmniLo
 import { useEffect } from 'react';
 import { OrdersManagePage } from '../OrdersManagePage';
 import { BulkImportPage } from '../BulkImportPage';
+import { CustomerDashboardPage } from '../CustomerDashboardPage';
+import { CustomerCodPage } from '../CustomerCodPage';
+import { AddressesPage } from '../AddressesPage';
 
 function CustomerAuthWrapper({ children }: { children: React.ReactNode }) {
   const { loginWithCredentials } = useOmniLogiXStore();
   useEffect(() => {
     loginWithCredentials('shop.minhanh@superfast.vn', 'SfdCustomer@2026!');
   }, [loginWithCredentials]);
+  return <>{children}</>;
+}
+
+function FreshCustomerAuthWrapper({ children }: { children: React.ReactNode }) {
+  const { registerCustomer } = useOmniLogiXStore();
+  useEffect(() => {
+    registerCustomer({
+      fullName: 'Nguyễn Tiến Thành',
+      email: 'thanh.newb2c@superfast.vn',
+      phone: '0368318206',
+      password: 'ThanhPassword@2026!',
+      tier: 'INDIVIDUAL',
+    });
+  }, [registerCustomer]);
   return <>{children}</>;
 }
 
@@ -63,5 +80,58 @@ describe('Customer Portal Workflows (Orders, A5/A6 Label, FR-09 Lock & Excel Imp
     expect(screen.getByText(/Nhập vận đơn Đường bộ hàng loạt/i)).toBeInTheDocument();
     expect(screen.getByText(/Dòng lỗi cần sửa/i)).toBeInTheDocument();
     expect(screen.getByText(/Không khớp Mốc Tỉnh/i)).toBeInTheDocument();
+  });
+
+  it('starts a brand-new registered customer with 0 orders, 0 COD, and 0 saved addresses instead of leaking 90 seeded records', () => {
+    render(
+      <OmniLogiXStoreProvider>
+        <FreshCustomerAuthWrapper>
+          <MemoryRouter initialEntries={['/portal/dashboard']}>
+            <Routes>
+              <Route path="/portal/dashboard" element={<CustomerDashboardPage />} />
+              <Route path="/portal/orders" element={<OrdersManagePage />} />
+              <Route path="/portal/cod-settlements" element={<CustomerCodPage />} />
+              <Route path="/portal/addresses" element={<AddressesPage />} />
+            </Routes>
+          </MemoryRouter>
+        </FreshCustomerAuthWrapper>
+      </OmniLogiXStoreProvider>,
+    );
+
+    expect(screen.getByText(/Tổng vận đơn của bạn/i)).toBeInTheDocument();
+    expect(screen.getAllByText('0 đơn').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('0.0%')).toBeInTheDocument();
+    expect(screen.getByText(/Khách hàng Cá nhân B2C/i)).toBeInTheDocument();
+    expect(screen.getByText(/Chưa có phiên đối soát COD nào/i)).toBeInTheDocument();
+    expect(screen.queryByText(/86\.400\.000/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/COD-202612-18/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/SFD-2612-88412/)).not.toBeInTheDocument();
+  });
+
+  it('isolates /portal/orders, /portal/cod-settlements, and /portal/addresses for a newly registered account', () => {
+    render(
+      <OmniLogiXStoreProvider>
+        <FreshCustomerAuthWrapper>
+          <MemoryRouter initialEntries={['/portal/orders']}>
+            <Routes>
+              <Route path="/portal/orders" element={<OrdersManagePage />} />
+              <Route path="/portal/cod-settlements" element={<CustomerCodPage />} />
+              <Route path="/portal/addresses" element={<AddressesPage />} />
+            </Routes>
+          </MemoryRouter>
+        </FreshCustomerAuthWrapper>
+      </OmniLogiXStoreProvider>,
+    );
+    expect(screen.getByText(/Bạn chưa có vận đơn nào/i)).toBeInTheDocument();
+    expect(screen.queryByText(/SFD-2612-88412/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('link', { name: /Ví COD & Đối soát/i }));
+    expect(screen.getByText(/Chưa liên kết ngân hàng/i)).toBeInTheDocument();
+    expect(screen.getByText(/Chỉ áp dụng cho Hạng Doanh nghiệp B2B/i)).toBeInTheDocument();
+    expect(screen.queryByText(/COD-202612-18/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('link', { name: /Sổ địa chỉ/i }));
+    expect(screen.getByText(/Danh sách địa chỉ đã lưu \(0\)/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Shop Minh Anh/i)).not.toBeInTheDocument();
   });
 });

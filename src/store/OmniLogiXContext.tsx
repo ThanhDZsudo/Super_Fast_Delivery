@@ -544,8 +544,8 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
                     ? 50_000_000
                     : 0,
                   currentDebt: 0,
-                  bankName: 'Vietcombank',
-                  bankAccountNumber: '0011009988776',
+                  bankName: 'Chưa liên kết',
+                  bankAccountNumber: '—',
                 },
               ];
           return {
@@ -694,8 +694,8 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
           payload.tier === 'ENTERPRISE' ? 15 : payload.tier === 'SHOP' ? 8 : 0,
         creditLimit: payload.tier === 'ENTERPRISE' ? 50_000_000 : 0,
         currentDebt: 0,
-        bankName: payload.bankName || 'Vietcombank',
-        bankAccountNumber: payload.bankAccountNumber || '0011009988776',
+        bankName: payload.bankName || 'Chưa liên kết',
+        bankAccountNumber: payload.bankAccountNumber || '—',
       };
       setState((prev) => ({
         ...prev,
@@ -902,8 +902,8 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
                       tier === 'ENTERPRISE' ? 15 : tier === 'SHOP' ? 8 : 0,
                     creditLimit: tier === 'ENTERPRISE' ? 50_000_000 : 0,
                     currentDebt: 0,
-                    bankName: 'Vietcombank',
-                    bankAccountNumber: '0011009988776',
+                    bankName: 'Chưa liên kết',
+                    bankAccountNumber: '—',
                   },
                 ]
               : [];
@@ -1106,10 +1106,8 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
         };
       }
       singleOrderRateRef.current[custId] = [...recentSingles, nowMs];
-      const profile =
-        state.customerProfiles.find((c) => c.userId === custId) ??
-        state.customerProfiles[0];
-      const tier = profile?.tier ?? 'SHOP';
+      const profile = state.customerProfiles.find((c) => c.userId === custId);
+      const tier = profile?.tier ?? 'INDIVIDUAL';
 
       const quote = calculatePricingQuote(
         {

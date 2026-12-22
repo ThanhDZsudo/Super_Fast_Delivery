@@ -68,6 +68,11 @@ export function BulkImportPage() {
     }
   };
 
+  const defaultAddr = currentUser?.id
+    ? (state.savedAddresses.find((a) => a.customerId === currentUser.id && a.isDefault) ??
+      state.savedAddresses.find((a) => a.customerId === currentUser.id))
+    : undefined;
+
   const handleCreateValid = () => {
     const validRows = parseResult.rows.filter((r) => r.errors.length === 0);
     if (validRows.length === 0) return;
@@ -75,9 +80,9 @@ export function BulkImportPage() {
     const inputs = validRows.map((r) => ({
       originProvinceId: r.originProvinceId!,
       destProvinceId: r.destProvinceId!,
-      senderName: currentUser?.fullName ?? 'Shop Minh Anh',
-      senderPhone: currentUser?.phone ?? '0912345678',
-      senderAddress: '144 Xuân Thủy, Cầu Giấy, Hà Nội',
+      senderName: currentUser?.fullName ?? 'Khách hàng Super Fast',
+      senderPhone: currentUser?.phone ?? '0900000000',
+      senderAddress: defaultAddr?.streetAddress ?? 'Địa chỉ mặc định của người gửi',
       receiverName: r.receiverName,
       receiverPhone: r.receiverPhone,
       receiverAddress: r.receiverAddress,

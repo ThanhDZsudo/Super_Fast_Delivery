@@ -65,7 +65,9 @@ export function CustomerLayout({ children }: { children: ReactNode }) {
       bottomSubtitle={
         currentCustomerProfile?.tier === 'ENTERPRISE'
           ? 'Doanh nghiệp B2B'
-          : 'Chủ shop • Hà Nội'
+          : currentCustomerProfile?.tier === 'SHOP'
+            ? 'Chủ shop TMĐT'
+            : 'Khách hàng Cá nhân B2C'
       }
     >
       {children}

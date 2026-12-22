@@ -12,34 +12,50 @@ export function CustomerCodPage() {
     useOmniLogiXStore();
 
   const [tab, setTab] = useState<'SETTLEMENTS' | 'PENDING_COD' | 'INVOICES'>('SETTLEMENTS');
+
+  const isCustomer = currentUser?.role === 'CUSTOMER';
+  const b2bProfile = isCustomer
+    ? currentCustomerProfile
+    : (currentCustomerProfile ??
+      state.customerProfiles.find((c) => c.tier === 'ENTERPRISE') ??
+      state.customerProfiles[0]);
+
+  const myOrders = useMemo(() => {
+    if (!currentUser) return [];
+    if (!isCustomer) return state.orders;
+    return state.orders.filter((o) => o.customerId === currentUser.id);
+  }, [state.orders, currentUser, isCustomer]);
+
+  const mySettlements = useMemo(() => {
+    if (!currentUser) return [];
+    if (!isCustomer) return state.codSettlements;
+    return state.codSettlements.filter((s) => s.customerId === currentUser.id);
+  }, [state.codSettlements, currentUser, isCustomer]);
+
+  const myInvoices = useMemo(() => {
+    if (!currentUser) return [];
+    if (!isCustomer) return state.invoices;
+    return state.invoices.filter((i) => i.customerId === currentUser.id);
+  }, [state.invoices, currentUser, isCustomer]);
+
   const [expandedId, setExpandedId] = useState<string | null>(
-    state.codSettlements[0]?.id ?? null,
+    mySettlements[0]?.id ?? null,
   );
   const [payModal, setPayModal] = useState<'VNPAY' | 'MOMO' | null>(null);
   const [payNotice, setPayNotice] = useState<string | null>(null);
-
-  const b2bProfile =
-    currentCustomerProfile ??
-    state.customerProfiles.find((c) => c.tier === 'ENTERPRISE') ??
-    state.customerProfiles[0];
-
-  const myOrders = useMemo(() => {
-    if (!currentUser || currentUser.role !== 'CUSTOMER') return state.orders;
-    const own = state.orders.filter((o) => o.customerId === currentUser.id);
-    return own.length > 0 ? own : state.orders;
-  }, [state.orders, currentUser]);
 
   const pendingCodOrders = myOrders.filter(
     (o) => o.status === 'DELIVERED' && o.codAmount > 0 && o.codSettlementId === null,
   );
   const pendingCodTotal = pendingCodOrders.reduce((s, o) => s + o.codAmount, 0);
-  const paidCodTotal = state.codSettlements.reduce(
+  const paidCodTotal = mySettlements.reduce(
     (s, c) => s + c.netPayoutAmount,
     0,
   );
-  const unpaidInvoice = state.invoices.find((i) => i.status === 'UNPAID');
-  const debtLimit = b2bProfile.creditLimit || 50_000_000;
-  const debtPct = Math.round((b2bProfile.currentDebt / debtLimit) * 100);
+  const unpaidInvoice = myInvoices.find((i) => i.status === 'UNPAID');
+  const debtLimit = b2bProfile?.creditLimit ?? 0;
+  const currentDebt = b2bProfile?.currentDebt ?? 0;
+  const debtPct = debtLimit > 0 ? Math.round((currentDebt / debtLimit) * 100) : 0;
 
   const handleConfirmGateway = () => {
     if (!unpaidInvoice || !payModal) return;
@@ -61,7 +77,12 @@ export function CustomerCodPage() {
           </h1>
           <div className="flex items-center gap-2 text-xs">
             <span className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 font-medium text-[#334155]">
-              Tài khoản nhận COD: <strong>{b2bProfile.bankName} • {b2bProfile.bankAccountNumber}</strong>
+              Tài khoản nhận COD:{' '}
+              <strong>
+                {b2bProfile?.bankAccountNumber && b2bProfile.bankAccountNumber !== '—'
+                  ? `${b2bProfile.bankName} • ${b2bProfile.bankAccountNumber}`
+                  : 'Chưa liên kết ngân hàng'}
+              </strong>
             </span>
           </div>
         </header>
@@ -77,15 +98,23 @@ export function CustomerCodPage() {
           <KpiCard
             title="Tổng tiền COD đã chi trả"
             value={formatVnd(paidCodTotal)}
-            subtitle={`Qua ${state.codSettlements.length} phiên đối soát đã chuyển khoản`}
+            subtitle={`Qua ${mySettlements.length} phiên đối soát đã chuyển khoản`}
             accent="green"
             icon={<ShieldCheck className="h-4 w-4 text-emerald-600" />}
           />
           <KpiCard
             title="Hạn mức công nợ tháng B2B (MONTHLY_DEBT)"
-            value={`${formatVnd(b2bProfile.currentDebt)} / ${formatVnd(debtLimit)}`}
+            value={
+              debtLimit > 0
+                ? `${formatVnd(currentDebt)} / ${formatVnd(debtLimit)}`
+                : '0 ₫'
+            }
             progressPct={debtPct}
-            subtitle={`Còn khả dụng: ${formatVnd(Math.max(0, debtLimit - b2bProfile.currentDebt))}`}
+            subtitle={
+              debtLimit > 0
+                ? `Còn khả dụng: ${formatVnd(Math.max(0, debtLimit - currentDebt))}`
+                : 'Chỉ áp dụng cho Hạng Doanh nghiệp B2B'
+            }
             accent="navy"
             icon={<CreditCard className="h-4 w-4 text-[#0F4C81]" />}
           />
@@ -147,7 +176,7 @@ export function CustomerCodPage() {
                 tab === 'SETTLEMENTS' ? 'bg-[#0F4C81] text-white' : 'bg-slate-100 text-[#475569]'
               }`}
             >
-              Lịch sử phiên đối soát COD ({state.codSettlements.length})
+              Lịch sử phiên đối soát COD ({mySettlements.length})
             </button>
             <button
               type="button"
@@ -165,7 +194,7 @@ export function CustomerCodPage() {
                 tab === 'INVOICES' ? 'bg-[#0F4C81] text-white' : 'bg-slate-100 text-[#475569]'
               }`}
             >
-              Hóa đơn &amp; VNPay/MoMo ({state.invoices.length})
+              Hóa đơn &amp; VNPay/MoMo ({myInvoices.length})
             </button>
           </div>
 
@@ -185,9 +214,16 @@ export function CustomerCodPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F1F5F9]">
-                  {state.codSettlements.map((s) => {
+                  {mySettlements.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-8 text-center text-xs text-[#64748B]">
+                        Chưa có phiên đối soát COD nào được ghi nhận cho tài khoản này.
+                      </td>
+                    </tr>
+                  ) : (
+                    mySettlements.map((s) => {
                     const expanded = expandedId === s.id;
-                    const linkedOrders = state.orders.filter((o) =>
+                    const linkedOrders = myOrders.filter((o) =>
                       s.orderIds.includes(o.id),
                     );
                     return (
@@ -244,7 +280,8 @@ export function CustomerCodPage() {
                         )}
                       </Fragment>
                     );
-                  })}
+                  })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -252,7 +289,12 @@ export function CustomerCodPage() {
 
           {tab === 'PENDING_COD' && (
             <div className="mt-3 space-y-2 text-xs">
-              {pendingCodOrders.map((o) => (
+              {pendingCodOrders.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#E2E8F0] px-4 py-8 text-center text-[#64748B]">
+                  Chưa có đơn hàng thu hộ COD nào đang chờ chốt kỳ đối soát.
+                </div>
+              ) : (
+                pendingCodOrders.map((o) => (
                 <div
                   key={o.id}
                   className="flex items-center justify-between rounded-xl border border-[#E2E8F0] px-4 py-2.5"
@@ -267,13 +309,19 @@ export function CustomerCodPage() {
                     <ToneBadge tone="amber">Chờ chốt kỳ</ToneBadge>
                   </div>
                 </div>
-              ))}
+              ))
+              )}
             </div>
           )}
 
           {tab === 'INVOICES' && (
             <div className="mt-3 space-y-2 text-xs">
-              {state.invoices.map((inv) => (
+              {myInvoices.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#E2E8F0] px-4 py-8 text-center text-[#64748B]">
+                  Tài khoản chưa phát sinh hóa đơn công nợ B2B nào.
+                </div>
+              ) : (
+                myInvoices.map((inv) => (
                 <div
                   key={inv.id}
                   className="flex items-center justify-between rounded-xl border border-[#E2E8F0] px-4 py-3"
@@ -293,7 +341,8 @@ export function CustomerCodPage() {
                     )}
                   </div>
                 </div>
-              ))}
+              ))
+              )}
             </div>
           )}
         </section>

@@ -51,9 +51,9 @@ export function CreateOrderPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
-  const savedForUser = state.savedAddresses.filter(
-    (a) => a.customerId === (currentUser?.id ?? 'user-cust-shop'),
-  );
+  const savedForUser = currentUser?.id
+    ? state.savedAddresses.filter((a) => a.customerId === currentUser.id)
+    : [];
   const defaultAddr = savedForUser.find((a) => a.isDefault) ?? savedForUser[0];
 
   const [selectedAddrId, setSelectedAddrId] = useState(defaultAddr?.id ?? '');
@@ -61,20 +61,20 @@ export function CreateOrderPage() {
     searchParams.get('origin') || defaultAddr?.provinceId || 'prov-hn',
   );
   const [senderAddress, setSenderAddress] = useState(
-    defaultAddr?.streetAddress || '144 Xuân Thủy, Cầu Giấy, Hà Nội',
+    defaultAddr?.streetAddress || '',
   );
 
   const [receiverName, setReceiverName] = useState(
-    searchParams.get('receiverName') || 'Trần Minh Quân',
+    searchParams.get('receiverName') || '',
   );
   const [receiverPhone, setReceiverPhone] = useState(
-    searchParams.get('receiverPhone') || '0987654321',
+    searchParams.get('receiverPhone') || '',
   );
   const [destProvinceId, setDestProvinceId] = useState(
     searchParams.get('dest') || 'prov-dn',
   );
   const [receiverAddress, setReceiverAddress] = useState(
-    searchParams.get('receiverAddress') || '123 Lê Duẩn, Hải Châu, Đà Nẵng',
+    searchParams.get('receiverAddress') || '',
   );
   const [showPlaceDropdown, setShowPlaceDropdown] = useState(false);
 
@@ -359,6 +359,9 @@ export function CreateOrderPage() {
                       }}
                       className="h-10 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-xs font-medium"
                     >
+                      {savedForUser.length === 0 && (
+                        <option value="">-- Chưa có kho lưu sẵn (nhập bên dưới) --</option>
+                      )}
                       {savedForUser.map((a) => (
                         <option key={a.id} value={a.id}>
                           {a.label}
@@ -389,6 +392,7 @@ export function CreateOrderPage() {
                     <input
                       id="order-senderAddress"
                       value={senderAddress}
+                      placeholder="VD: 144 Xuân Thủy, Cầu Giấy, Hà Nội"
                       onBlur={() => handleFieldBlur('senderAddress')}
                       onChange={(e) => {
                         setSenderAddress(e.target.value);
@@ -410,6 +414,7 @@ export function CreateOrderPage() {
                       <input
                         id="order-receiverName"
                         value={receiverName}
+                        placeholder="Nhập họ tên người nhận"
                         onBlur={() => handleFieldBlur('receiverName')}
                         onChange={(e) => {
                           setReceiverName(e.target.value);
@@ -426,6 +431,7 @@ export function CreateOrderPage() {
                       <input
                         id="order-receiverPhone"
                         value={receiverPhone}
+                        placeholder="VD: 0912345678"
                         onBlur={() => handleFieldBlur('receiverPhone')}
                         onChange={(e) => {
                           setReceiverPhone(e.target.value);

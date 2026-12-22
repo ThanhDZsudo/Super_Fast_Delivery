@@ -14,12 +14,18 @@ import { Modal } from '../../components/ui/Modal';
 
 export function OrdersManagePage() {
   const { id: routeOrderId } = useParams();
-  const { state, updateOrderReceiver, cancelOrder } = useOmniLogiXStore();
+  const { state, currentUser, updateOrderReceiver, cancelOrder } = useOmniLogiXStore();
+
+  const scopedOrders = useMemo(() => {
+    if (!currentUser) return [];
+    if (currentUser.role !== 'CUSTOMER') return state.orders;
+    return state.orders.filter((o) => o.customerId === currentUser.id);
+  }, [state.orders, currentUser]);
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<OrderStatus | 'ALL'>('ALL');
   const [selectedOrderId, setSelectedOrderId] = useState<string>(
-    routeOrderId || state.orders.find((o) => o.waybillCode === 'SFD-2612-88412')?.id || state.orders[0]?.id || '',
+    routeOrderId || '',
   );
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [printModalOpen, setPrintModalOpen] = useState(false);
@@ -39,7 +45,7 @@ export function OrdersManagePage() {
 
   const filteredOrders = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return state.orders.filter((o) => {
+    return scopedOrders.filter((o) => {
       if (statusFilter !== 'ALL' && o.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -48,12 +54,12 @@ export function OrdersManagePage() {
         o.receiverPhone.includes(q)
       );
     });
-  }, [state.orders, query, statusFilter]);
+  }, [scopedOrders, query, statusFilter]);
 
   const activeOrder =
-    state.orders.find((o) => o.id === selectedOrderId) ??
+    scopedOrders.find((o) => o.id === selectedOrderId) ??
     filteredOrders[0] ??
-    state.orders[0];
+    null;
 
   const originProv = state.provinces.find((p) => p.id === activeOrder?.originProvinceId);
   const destProv = state.provinces.find((p) => p.id === activeOrder?.destProvinceId);
@@ -206,7 +212,16 @@ export function OrdersManagePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F1F5F9]">
-                {filteredOrders.map((ord) => {
+                {filteredOrders.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-12 text-center text-xs text-[#64748B]">
+                      {scopedOrders.length === 0
+                        ? 'Bạn chưa có vận đơn nào. Bấm "Tạo vận đơn lẻ" để tạo đơn đầu tiên.'
+                        : 'Không tìm thấy vận đơn khớp bộ lọc hiện tại.'}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredOrders.map((ord) => {
                   const oName = state.provinces.find((p) => p.id === ord.originProvinceId)?.name ?? '';
                   const dName = state.provinces.find((p) => p.id === ord.destProvinceId)?.name ?? '';
                   const active = ord.id === activeOrder?.id;
@@ -238,13 +253,14 @@ export function OrdersManagePage() {
                       </td>
                     </tr>
                   );
-                })}
+                })
+                )}
               </tbody>
             </table>
           </div>
 
           {/* RIGHT 42% Sticky Detail + A5/A6 Thermal Label */}
-          {activeOrder && (
+          {activeOrder ? (
             <div className="space-y-4 rounded-2xl border border-[#CBD5E1] bg-white p-5 shadow-sm lg:col-span-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -318,6 +334,19 @@ export function OrdersManagePage() {
                 destProvince={destProv}
                 onPrint={() => setPrintModalOpen(true)}
               />
+            </div>
+          ) : (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-8 text-center lg:col-span-5">
+              <p className="text-xs font-medium text-[#64748B]">
+                Chưa có vận đơn nào được chọn để xem chi tiết &amp; in nhãn A5/A6.
+              </p>
+              <Link
+                to="/portal/orders/create"
+                className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#F97316] px-4 text-xs font-bold text-white hover:bg-[#EA580C]"
+              >
+                <Plus className="h-4 w-4" />
+                Tạo vận đơn mới ngay
+              </Link>
             </div>
           )}
         </div>

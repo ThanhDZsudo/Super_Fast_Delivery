@@ -22,20 +22,22 @@ export function AddressesPage() {
     setDefaultAddress,
   } = useOmniLogiXStore();
 
-  const custId = currentUser?.id ?? 'user-cust-shop';
-  const addresses = state.savedAddresses.filter(
-    (a) => a.customerId === custId || custId !== 'user-cust-shop',
-  );
-  const firstAddr = addresses[0] ?? state.savedAddresses[0];
+  const custId = currentUser?.id ?? '';
+  const addresses = custId
+    ? state.savedAddresses.filter((a) => a.customerId === custId)
+    : [];
+  const firstAddr = addresses[0];
 
   const [editingId, setEditingId] = useState<string | undefined>(firstAddr?.id);
-  const [label, setLabel] = useState(firstAddr?.label ?? 'Kho chính — Shop Minh Anh');
-  const [contactName, setContactName] = useState(firstAddr?.contactName ?? 'Nguyễn Minh Anh');
-  const [phone, setPhone] = useState(firstAddr?.phone ?? '0912345678');
+  const [label, setLabel] = useState(firstAddr?.label ?? '');
+  const [contactName, setContactName] = useState(
+    firstAddr?.contactName ?? currentUser?.fullName ?? '',
+  );
+  const [phone, setPhone] = useState(firstAddr?.phone ?? currentUser?.phone ?? '');
   const [provinceId, setProvinceId] = useState(firstAddr?.provinceId ?? 'prov-hn');
-  const [ward, setWard] = useState(firstAddr?.ward ?? 'Dịch Vọng Hậu, Cầu Giấy');
+  const [ward, setWard] = useState(firstAddr?.ward ?? '');
   const [streetAddress, setStreetAddress] = useState(
-    firstAddr?.streetAddress ?? '144 Xuân Thủy, Dịch Vọng Hậu, Cầu Giấy, Hà Nội',
+    firstAddr?.streetAddress ?? '',
   );
   const [lat, setLat] = useState(firstAddr?.lat ?? 21.036842);
   const [lng, setLng] = useState(firstAddr?.lng ?? 105.782419);
@@ -122,7 +124,12 @@ export function AddressesPage() {
                 <span className="text-[#64748B]">Tối đa 20 địa chỉ</span>
               </div>
               <div className="space-y-2.5">
-                {addresses.map((a) => {
+                {addresses.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[#CBD5E1] p-6 text-center text-xs text-[#64748B]">
+                    Bạn chưa lưu địa chỉ kho lấy hàng nào. Hãy điền biểu mẫu bên dưới để thêm địa chỉ đầu tiên.
+                  </div>
+                ) : (
+                  addresses.map((a) => {
                   const pName =
                     state.provinces.find((p) => p.id === a.provinceId)?.name ?? '';
                   const active = a.id === editingId;
@@ -195,7 +202,8 @@ export function AddressesPage() {
                       </div>
                     </div>
                   );
-                })}
+                })
+                )}
               </div>
             </div>
 

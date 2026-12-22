@@ -22,10 +22,16 @@ export function CustomerDashboardPage() {
   const [statusTab, setStatusTab] = useState<'ALL' | 'CREATED' | 'TRANSIT' | 'DELIVERING' | 'DELIVERED' | 'FAILED'>('ALL');
 
   const myOrders = useMemo(() => {
-    if (!currentUser || currentUser.role !== 'CUSTOMER') return state.orders;
-    const owned = state.orders.filter((o) => o.customerId === currentUser.id);
-    return owned.length > 0 ? owned : state.orders;
+    if (!currentUser) return [];
+    if (currentUser.role !== 'CUSTOMER') return state.orders;
+    return state.orders.filter((o) => o.customerId === currentUser.id);
   }, [state.orders, currentUser]);
+
+  const mySettlements = useMemo(() => {
+    if (!currentUser) return [];
+    if (currentUser.role !== 'CUSTOMER') return state.codSettlements;
+    return state.codSettlements.filter((s) => s.customerId === currentUser.id);
+  }, [state.codSettlements, currentUser]);
 
   const deliveredOrders = myOrders.filter((o) => o.status === 'DELIVERED');
   const pendingCodOrders = deliveredOrders.filter(
@@ -41,7 +47,7 @@ export function CustomerDashboardPage() {
   const deliveredRate =
     myOrders.length > 0
       ? ((deliveredOrders.length / myOrders.length) * 100).toFixed(1)
-      : '96.4';
+      : '0.0';
 
   const visibleOrders = useMemo(() => {
     return myOrders.filter((o) => {
@@ -81,9 +87,16 @@ export function CustomerDashboardPage() {
         {/* 4 KPI Cards */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
           <KpiCard
-            title="Tổng vận đơn hệ thống"
+            title={
+              currentUser?.role === 'CUSTOMER'
+                ? 'Tổng vận đơn của bạn'
+                : 'Tổng vận đơn hệ thống'
+            }
             value={`${myOrders.length} đơn`}
-            trendText="+14%"
+            trendText={myOrders.length > 0 ? '+14%' : undefined}
+            subtitle={
+              myOrders.length === 0 ? 'Sẵn sàng tạo vận đơn đầu tiên' : undefined
+            }
             icon={<Package className="h-4 w-4" />}
             accent="navy"
           />
@@ -164,23 +177,29 @@ export function CustomerDashboardPage() {
               </div>
             </div>
             <div className="mt-3 space-y-2">
-              {state.codSettlements.slice(0, 2).map((s) => (
-                <div
-                  key={s.id}
-                  className="flex items-center justify-between rounded-lg border border-[#E2E8F0] px-3 py-2 text-xs"
-                >
-                  <div>
-                    <span className="font-bold text-[#0F172A]">{s.settlementCode}</span>
-                    <span className="ml-2 text-[#64748B]">{s.cutoffDate}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <ToneBadge tone="green">Đã chi trả</ToneBadge>
-                    <span className="font-bold tabular-nums">
-                      {formatVnd(s.netPayoutAmount)}
-                    </span>
-                  </div>
+              {mySettlements.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-[#E2E8F0] px-3 py-3 text-center text-xs text-[#64748B]">
+                  Chưa có phiên đối soát COD nào.
                 </div>
-              ))}
+              ) : (
+                mySettlements.slice(0, 2).map((s) => (
+                  <div
+                    key={s.id}
+                    className="flex items-center justify-between rounded-lg border border-[#E2E8F0] px-3 py-2 text-xs"
+                  >
+                    <div>
+                      <span className="font-bold text-[#0F172A]">{s.settlementCode}</span>
+                      <span className="ml-2 text-[#64748B]">{s.cutoffDate}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <ToneBadge tone="green">Đã chi trả</ToneBadge>
+                      <span className="font-bold tabular-nums">
+                        {formatVnd(s.netPayoutAmount)}
+                      </span>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -224,7 +243,19 @@ export function CustomerDashboardPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F1F5F9]">
-                {visibleOrders.map((ord) => {
+                {visibleOrders.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="py-10 text-center text-xs text-[#64748B]"
+                    >
+                      {myOrders.length === 0
+                        ? 'Bạn chưa có vận đơn nào. Bấm "Tạo đơn mới" hoặc "Nhập Excel" để bắt đầu gửi hàng.'
+                        : 'Không có vận đơn nào thuộc bộ lọc trạng thái hiện tại.'}
+                    </td>
+                  </tr>
+                ) : (
+                  visibleOrders.map((ord) => {
                   const oName = state.provinces.find((p) => p.id === ord.originProvinceId)?.name ?? '';
                   const dName = state.provinces.find((p) => p.id === ord.destProvinceId)?.name ?? '';
                   return (
@@ -266,7 +297,8 @@ export function CustomerDashboardPage() {
                       </td>
                     </tr>
                   );
-                })}
+                })
+                )}
               </tbody>
             </table>
           </div>
