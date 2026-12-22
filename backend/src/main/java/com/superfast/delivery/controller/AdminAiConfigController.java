@@ -56,8 +56,11 @@ public class AdminAiConfigController {
     }
 
     @PostMapping("/ai-config/test")
-    public ResponseEntity<Map<String, Object>> testGemini() {
-        return ResponseEntity.ok(aiVaultService.testGeminiConnection());
+    public ResponseEntity<Map<String, Object>> testGemini(
+            @RequestBody(required = false) Map<String, String> body) {
+        String overrideKey = body != null ? body.get("apiKey") : null;
+        String overrideModel = body != null ? body.get("modelName") : null;
+        return ResponseEntity.ok(aiVaultService.testGeminiConnection(overrideKey, overrideModel));
     }
 
     @GetMapping("/cache/telemetry")

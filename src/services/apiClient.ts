@@ -71,6 +71,21 @@ export interface CacheTelemetryDto {
   };
 }
 
+export interface AiChatTurnDto {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AiChatMessageDto {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  engineUsed?: string;
+  toolsInvoked?: string[];
+  extractedOrder?: Record<string, unknown> | null;
+  createdAt?: string;
+}
+
 export interface AiChatResponseDto {
   reply: string;
   engineUsed: string;
@@ -291,10 +306,13 @@ export const backendApi = {
     });
   },
 
-  testAdminAiConnection() {
+  testAdminAiConnection(override?: { apiKey?: string; modelName?: string }) {
     return apiFetch<{ ok: boolean; mode: string; message: string }>(
       '/api/admin/ai-config/test',
-      { method: 'POST' },
+      {
+        method: 'POST',
+        body: override ? JSON.stringify(override) : undefined,
+      },
     );
   },
 
@@ -305,10 +323,36 @@ export const backendApi = {
     );
   },
 
-  chatWithAi(message: string) {
+  chatWithAi(payload: {
+    message: string;
+    history?: AiChatTurnDto[];
+    sessionId?: string;
+    apiKey?: string;
+  }) {
+    const headers: Record<string, string> = {};
+    if (payload.apiKey?.trim()) {
+      headers['X-Gemini-Api-Key'] = payload.apiKey.trim();
+    }
     return apiFetch<AiChatResponseDto>('/api/ai/chat', {
       method: 'POST',
-      body: JSON.stringify({ message, history: [] }),
+      headers,
+      body: JSON.stringify({
+        message: payload.message,
+        history: payload.history ?? [],
+        sessionId: payload.sessionId,
+      }),
+    });
+  },
+
+  getAiHistory(sessionId?: string) {
+    const q = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
+    return apiFetch<AiChatMessageDto[]>(`/api/ai/history${q}`);
+  },
+
+  clearAiHistory(sessionId?: string) {
+    const q = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
+    return apiFetch<{ ok: boolean; message: string }>(`/api/ai/history${q}`, {
+      method: 'DELETE',
     });
   },
 

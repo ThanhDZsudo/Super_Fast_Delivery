@@ -41,7 +41,6 @@ public class AiVaultService {
     private final SystemAiConfigRepository repository;
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
-    private final String envDefaultKey;
     private final String envDefaultModel;
     private final SecretKeySpec aesKey;
     private final HttpClient httpClient = HttpClient.newBuilder()
@@ -52,15 +51,13 @@ public class AiVaultService {
             SystemAiConfigRepository repository,
             AuditService auditService,
             ObjectMapper objectMapper,
-            @Value("${app.ai.default-gemini-key:}") String envDefaultKey,
-            @Value("${app.ai.default-model:gemini-2.5-flash}") String envDefaultModel,
-            @Value("${app.ai.encryption-secret:SuperFastDeliveryAiVaultSecret2026ProductionGrade!}") String secret) {
+            @Value("${app.ai.default-model:gemini-3.8-flash}") String envDefaultModel,
+            @Value("${app.ai.encryption-secret:${app.jwt.secret}}") String secret) {
         this.repository = repository;
         this.auditService = auditService;
         this.objectMapper = objectMapper;
-        this.envDefaultKey = envDefaultKey == null ? "" : envDefaultKey.trim();
         this.envDefaultModel = envDefaultModel == null || envDefaultModel.isBlank()
-                ? "gemini-2.5-flash"
+                ? "gemini-3.8-flash"
                 : envDefaultModel.trim();
         this.aesKey = deriveAesKey(secret);
     }
@@ -126,45 +123,53 @@ public class AiVaultService {
         return getPublicOrAdminStatus();
     }
 
-    public Map<String, Object> testGeminiConnection() {
+    public Map<String, Object> testGeminiConnection(String overrideKey, String overrideModel) {
         AiDtos.AiConfigStatusDto status = getPublicOrAdminStatus();
-        String apiKey = getDecryptedApiKey();
+        String apiKey = (overrideKey != null && !overrideKey.trim().isBlank())
+                ? overrideKey.trim()
+                : getDecryptedApiKey();
+        String targetModel = (overrideModel != null && !overrideModel.trim().isBlank())
+                ? overrideModel.trim()
+                : status.modelName();
         if (apiKey.isBlank()) {
             return Map.of(
                     "ok", false,
                     "mode", "LOCAL_NLP_FALLBACK",
-                    "message", "Chưa dán Gemini API Key. Hệ thống AI vẫn hoạt động bình thường ở chế độ Smart NLP nội bộ (RAM + Redis)."
+                    "message", "Chưa có Gemini API Key. Vui lòng dán key động của bạn (hệ thống không dùng key cố định) hoặc tiếp tục dùng Smart NLP nội bộ."
             );
         }
         try {
             String url = "https://generativelanguage.googleapis.com/v1beta/models/"
-                    + status.modelName() + ":generateContent?key=" + apiKey;
+                    + targetModel + ":generateContent";
             String body = objectMapper.writeValueAsString(Map.of(
                     "contents", List.of(Map.of("parts", List.of(Map.of("text", "Xin chào, trả lời ngắn gọn bằng 1 câu tiếng Việt: OK.")))),
-                    "generationConfig", Map.of("maxOutputTokens", 40)
+                    "generationConfig", Map.of("maxOutputTokens", 128)
             ));
             HttpRequest httpReq = HttpRequest.newBuilder(URI.create(url))
                     .header("Content-Type", "application/json")
-                    .timeout(Duration.ofSeconds(12))
+                    .header("x-goog-api-key", apiKey)
+                    .timeout(Duration.ofSeconds(15))
                     .POST(HttpRequest.BodyPublishers.ofString(body))
                     .build();
             HttpResponse<String> resp = httpClient.send(httpReq, HttpResponse.BodyHandlers.ofString());
             if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
                 return Map.of(
                         "ok", true,
-                        "mode", status.modelName(),
-                        "message", "Kết nối Gemini API (" + status.modelName() + ") thành công (HTTP " + resp.statusCode() + ")!"
+                        "mode", targetModel,
+                        "message", "Kết nối Gemini API (" + targetModel + ") thành công (HTTP " + resp.statusCode() + ")!"
                 );
             }
+            String apiErrMsg = objectMapper.readTree(resp.body()).path("error").path("message").asText("");
+            String detail = apiErrMsg.isBlank() ? "" : " — " + apiErrMsg;
             return Map.of(
                     "ok", false,
-                    "mode", status.modelName(),
-                    "message", "Gemini API trả mã HTTP " + resp.statusCode() + ". Vui lòng kiểm tra lại API Key hoặc model."
+                    "mode", targetModel,
+                    "message", "Gemini API trả mã HTTP " + resp.statusCode() + detail
             );
         } catch (Exception ex) {
             return Map.of(
                     "ok", false,
-                    "mode", status.modelName(),
+                    "mode", targetModel,
                     "message", "Không kết nối được Gemini API: " + ex.getMessage()
             );
         }
@@ -180,11 +185,11 @@ public class AiVaultService {
                 try {
                     return decrypt(enc);
                 } catch (Exception ignored) {
-                    // fallback to env key if cipher secret rotated
+                    return "";
                 }
             }
         }
-        return envDefaultKey;
+        return "";
     }
 
     public static String maskKey(String raw) {

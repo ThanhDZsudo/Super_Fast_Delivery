@@ -32,9 +32,10 @@ import {
 } from '../../validation/schemas';
 
 const GEMINI_MODELS = [
-  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Nhanh & Tối ưu chi phí — Khuyên dùng)' },
-  { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Suy luận phức tạp & Tối ưu tuyến)' },
-  { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Nhanh & Tối ưu — Mặc định)' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Siêu nhẹ & Tiết kiệm)' },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Đa nhiệm tốc độ cao)' },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon (Suy luận phức tạp & Tối ưu tuyến)' },
 ];
 
 export function AdminAiSettingsPage() {
@@ -42,7 +43,7 @@ export function AdminAiSettingsPage() {
   const [showKey, setShowKey] = useState(false);
   const [config, setConfig] = useState<AiConfigStatusDto>({
     provider: 'GEMINI',
-    modelName: 'gemini-2.5-flash',
+    modelName: 'gemini-3.8-flash',
     hasApiKey: false,
     maskedApiKey: null,
     chatbotEnabled: true,
@@ -58,13 +59,14 @@ export function AdminAiSettingsPage() {
     register,
     handleSubmit,
     setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<AiConfigFormValues>({
     resolver: zodResolver(aiConfigFormSchema),
     mode: 'onTouched',
     reValidateMode: 'onChange',
     defaultValues: {
-      modelName: 'gemini-2.5-flash',
+      modelName: 'gemini-3.8-flash',
       apiKey: '',
       chatbotEnabled: true,
       mcpEnabled: true,
@@ -137,7 +139,12 @@ export function AdminAiSettingsPage() {
   const handleTestConnection = async () => {
     setTestResult(null);
     try {
-      const res = await backendApi.testAdminAiConnection();
+      const typedKey = watch('apiKey')?.trim();
+      const selectedModel = watch('modelName')?.trim();
+      const res = await backendApi.testAdminAiConnection({
+        apiKey: typedKey || undefined,
+        modelName: selectedModel || undefined,
+      });
       setTestResult({ ok: res.ok, message: res.message });
     } catch (err) {
       setTestResult({
@@ -264,9 +271,8 @@ export function AdminAiSettingsPage() {
               className="mt-4 space-y-4 text-xs"
             >
               <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-[#0F4C81]">
-                <strong>Bảo mật:</strong> API Key bạn dán vào đây được mã hóa{' '}
-                <code>AES-256-GCM</code> trên Backend; phía trình duyệt và Sub-Admin{' '}
-                <strong>không bao giờ</strong> đọc được key gốc. Khi chưa dán key, Chatbot tự động chạy bằng bộ Smart NLP nội bộ.
+                <strong>Không dùng key cố định:</strong> Hệ thống không gắn cứng key trong mã nguồn hay biến môi trường. Key bạn dán tại đây được mã hóa{' '}
+                <code>AES-256-GCM</code> trên Backend (người dùng cũng có thể tự dán key động riêng ngay trên khung chat); khi chưa có key, Chatbot chạy bằng Smart NLP nội bộ.
               </div>
 
               <div>

@@ -1,10 +1,14 @@
 package com.superfast.delivery.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.superfast.delivery.dto.AiDtos;
+import com.superfast.delivery.entity.AiChatMessageEntity;
+import com.superfast.delivery.repository.AiChatMessageRepository;
 import com.superfast.delivery.security.UserPrincipal;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -12,9 +16,12 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.text.Normalizer;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -30,6 +37,7 @@ public class AiChatbotService {
 
     private final AiVaultService aiVaultService;
     private final LogisticsAiToolService toolService;
+    private final AiChatMessageRepository chatMessageRepository;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
@@ -38,13 +46,29 @@ public class AiChatbotService {
     public AiChatbotService(
             AiVaultService aiVaultService,
             LogisticsAiToolService toolService,
+            AiChatMessageRepository chatMessageRepository,
             ObjectMapper objectMapper) {
         this.aiVaultService = aiVaultService;
         this.toolService = toolService;
+        this.chatMessageRepository = chatMessageRepository;
         this.objectMapper = objectMapper;
     }
 
-    public AiDtos.AiChatResponse chat(AiDtos.AiChatRequest req, UserPrincipal caller) {
+    public List<AiDtos.AiChatMessageDto> listHistory(UserPrincipal caller, String sessionId) {
+        String key = resolveSessionKey(caller, sessionId);
+        return chatMessageRepository.findBySessionKeyOrderByCreatedAtAsc(key).stream()
+                .map(this::toMessageDto)
+                .toList();
+    }
+
+    @Transactional
+    public void clearHistory(UserPrincipal caller, String sessionId) {
+        String key = resolveSessionKey(caller, sessionId);
+        chatMessageRepository.deleteBySessionKey(key);
+    }
+
+    @Transactional
+    public AiDtos.AiChatResponse chat(AiDtos.AiChatRequest req, UserPrincipal caller, String dynamicApiKey) {
         AiDtos.AiConfigStatusDto cfg = aiVaultService.getPublicOrAdminStatus();
         if (!cfg.chatbotEnabled()) {
             return new AiDtos.AiChatResponse(
@@ -56,7 +80,9 @@ public class AiChatbotService {
             );
         }
 
+        String sessionKey = resolveSessionKey(caller, req.sessionId());
         String message = req.message().trim();
+        List<AiDtos.AiChatTurn> historyTurns = resolveHistoryTurns(req.history(), sessionKey);
         String norm = normalize(message);
         List<String> toolsInvoked = new ArrayList<>();
         StringBuilder contextBlock = new StringBuilder();
@@ -120,25 +146,31 @@ public class AiChatbotService {
             contextBlock.append("TỔNG QUAN VẬN HÀNH: ").append(toJsonSafe(opsRes)).append("\n");
         }
 
-        String apiKey = aiVaultService.getDecryptedApiKey();
+        // Prior dynamic BYOK header overrides server vault; zero hardcoded/fixed key fallback
+        String apiKey = (dynamicApiKey != null && !dynamicApiKey.trim().isBlank())
+                ? dynamicApiKey.trim()
+                : aiVaultService.getDecryptedApiKey();
+
+        String replyText;
+        String engineUsed;
         if (!apiKey.isBlank()) {
-            String geminiReply = callGemini(apiKey, cfg.modelName(), message, contextBlock.toString(), caller);
+            String geminiReply = callGemini(apiKey, cfg.modelName(), historyTurns, message, contextBlock.toString(), caller);
             if (geminiReply != null && !geminiReply.isBlank()) {
-                return new AiDtos.AiChatResponse(
-                        geminiReply,
-                        "GEMINI (" + cfg.modelName() + ")",
-                        toolsInvoked,
-                        extractedOrder,
-                        defaultSuggestions(caller)
-                );
+                replyText = geminiReply;
+                engineUsed = "GEMINI (" + cfg.modelName() + ")";
+            } else {
+                replyText = buildLocalGroundedReply(extractedOrder, trackRes, quoteRes, hubsRes, opsRes, toolsInvoked, caller);
+                engineUsed = "SMART_NLP_LOCAL";
             }
+        } else {
+            replyText = buildLocalGroundedReply(extractedOrder, trackRes, quoteRes, hubsRes, opsRes, toolsInvoked, caller);
+            engineUsed = "SMART_NLP_LOCAL";
         }
 
-        // Offline / No-Key Smart Grounded Vietnamese Response
-        String fallbackReply = buildLocalGroundedReply(extractedOrder, trackRes, quoteRes, hubsRes, opsRes, toolsInvoked, caller);
+        persistChatTurnPair(sessionKey, message, replyText, engineUsed, toolsInvoked, extractedOrder);
         return new AiDtos.AiChatResponse(
-                fallbackReply,
-                "SMART_NLP_LOCAL",
+                replyText,
+                engineUsed,
                 toolsInvoked,
                 extractedOrder,
                 defaultSuggestions(caller)
@@ -148,13 +180,14 @@ public class AiChatbotService {
     private String callGemini(
             String apiKey,
             String modelName,
+            List<AiDtos.AiChatTurn> historyTurns,
             String userMessage,
             String toolContext,
             UserPrincipal caller) {
         try {
             String systemPrompt = """
                     Bạn là Trợ lý AI chính thức của nền tảng vận tải đường bộ Super Fast Delivery (63 Tỉnh/TP Việt Nam).
-                    Trả lời ngắn gọn, súc tích, thân thiện bằng tiếng Việt có dấu.
+                    Trả lời ngắn gọn, súc tích, thân thiện bằng tiếng Việt có dấu, có thể tiếp nối ngữ cảnh từ lịch sử hội thoại trước đó.
                     CHỈ sử dụng số liệu thực tế từ DỮ LIỆU HỆ THỐNG (RAM/Redis) dưới đây, không bịa mã vận đơn hay giá cước.
                     Nếu chưa có API tool match, hướng dẫn người dùng tra cứu mã SFD-2612-XXXXX hoặc nhập tuyến tỉnh/kg.
                     Vai trò hiện tại của người hỏi: %s
@@ -163,32 +196,136 @@ public class AiChatbotService {
                     """.formatted(caller != null ? caller.getRole() : "PUBLIC_GUEST", toolContext);
 
             String url = "https://generativelanguage.googleapis.com/v1beta/models/"
-                    + modelName + ":generateContent?key=" + apiKey;
+                    + modelName + ":generateContent";
 
-            String payload = objectMapper.writeValueAsString(Map.of(
-                    "systemInstruction", Map.of("parts", List.of(Map.of("text", systemPrompt))),
-                    "contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", userMessage)))),
-                    "generationConfig", Map.of("temperature", 0.3, "maxOutputTokens", 512)
+            List<Map<String, Object>> contents = new ArrayList<>();
+            int start = Math.max(0, historyTurns.size() - 20);
+            for (int i = start; i < historyTurns.size(); i++) {
+                AiDtos.AiChatTurn turn = historyTurns.get(i);
+                if (turn.content() == null || turn.content().isBlank()) continue;
+                String geminiRole = "user".equalsIgnoreCase(turn.role()) ? "user" : "model";
+                contents.add(Map.of(
+                        "role", geminiRole,
+                        "parts", List.of(Map.of("text", turn.content().trim()))
+                ));
+            }
+            contents.add(Map.of(
+                    "role", "user",
+                    "parts", List.of(Map.of("text", userMessage))
             ));
+
+            Map<String, Object> bodyMap = new LinkedHashMap<>();
+            bodyMap.put("systemInstruction", Map.of("parts", List.of(Map.of("text", systemPrompt))));
+            bodyMap.put("contents", contents);
+            bodyMap.put("generationConfig", Map.of("temperature", 0.3, "maxOutputTokens", 2048));
+
+            String payload = objectMapper.writeValueAsString(bodyMap);
 
             HttpRequest req = HttpRequest.newBuilder(URI.create(url))
                     .header("Content-Type", "application/json")
-                    .timeout(Duration.ofSeconds(15))
+                    .header("x-goog-api-key", apiKey)
+                    .timeout(Duration.ofSeconds(20))
                     .POST(HttpRequest.BodyPublishers.ofString(payload))
                     .build();
 
             HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
             if (res.statusCode() >= 200 && res.statusCode() < 300) {
                 JsonNode root = objectMapper.readTree(res.body());
-                JsonNode textNode = root.path("candidates").path(0).path("content").path("parts").path(0).path("text");
-                if (!textNode.isMissingNode() && !textNode.asText().isBlank()) {
-                    return textNode.asText().trim();
+                JsonNode partsNode = root.path("candidates").path(0).path("content").path("parts");
+                if (partsNode.isArray()) {
+                    StringBuilder joined = new StringBuilder();
+                    for (JsonNode part : partsNode) {
+                        if (!part.path("thought").asBoolean(false)) {
+                            String txt = part.path("text").asText("");
+                            if (!txt.isBlank()) {
+                                if (!joined.isEmpty()) joined.append("\n");
+                                joined.append(txt);
+                            }
+                        }
+                    }
+                    if (!joined.isEmpty()) {
+                        return joined.toString().trim();
+                    }
                 }
             }
         } catch (Exception ignored) {
             // Fall through cleanly to grounded local NLP response
         }
         return null;
+    }
+
+    private List<AiDtos.AiChatTurn> resolveHistoryTurns(List<AiDtos.AiChatTurn> reqHistory, String sessionKey) {
+        if (reqHistory != null && !reqHistory.isEmpty()) {
+            return reqHistory;
+        }
+        return chatMessageRepository.findBySessionKeyOrderByCreatedAtAsc(sessionKey).stream()
+                .map(m -> new AiDtos.AiChatTurn(m.getRole(), m.getContent()))
+                .toList();
+    }
+
+    private void persistChatTurnPair(
+            String sessionKey,
+            String userText,
+            String assistantText,
+            String engineUsed,
+            List<String> toolsInvoked,
+            Map<String, Object> extractedOrder) {
+        Instant now = Instant.now();
+
+        AiChatMessageEntity userMsg = new AiChatMessageEntity();
+        userMsg.setId("msg-" + UUID.randomUUID().toString().substring(0, 12));
+        userMsg.setSessionKey(sessionKey);
+        userMsg.setRole("user");
+        userMsg.setContent(userText);
+        userMsg.setCreatedAt(now);
+        chatMessageRepository.save(userMsg);
+
+        AiChatMessageEntity botMsg = new AiChatMessageEntity();
+        botMsg.setId("msg-" + UUID.randomUUID().toString().substring(0, 12));
+        botMsg.setSessionKey(sessionKey);
+        botMsg.setRole("assistant");
+        botMsg.setContent(assistantText);
+        botMsg.setEngineUsed(engineUsed);
+        botMsg.setToolsInvokedJson(toJsonSafe(toolsInvoked));
+        botMsg.setExtractedOrderJson(extractedOrder != null ? toJsonSafe(extractedOrder) : null);
+        botMsg.setCreatedAt(now.plusMillis(1));
+        chatMessageRepository.save(botMsg);
+    }
+
+    private AiDtos.AiChatMessageDto toMessageDto(AiChatMessageEntity entity) {
+        List<String> tools = List.of();
+        if (entity.getToolsInvokedJson() != null && !entity.getToolsInvokedJson().isBlank()) {
+            try {
+                tools = objectMapper.readValue(entity.getToolsInvokedJson(), new TypeReference<>() {});
+            } catch (Exception ignored) {}
+        }
+        Map<String, Object> extracted = null;
+        if (entity.getExtractedOrderJson() != null && !entity.getExtractedOrderJson().isBlank()) {
+            try {
+                extracted = objectMapper.readValue(entity.getExtractedOrderJson(), new TypeReference<>() {});
+            } catch (Exception ignored) {}
+        }
+        return new AiDtos.AiChatMessageDto(
+                entity.getId(),
+                entity.getRole(),
+                entity.getContent(),
+                entity.getEngineUsed(),
+                tools,
+                extracted,
+                entity.getCreatedAt() != null ? entity.getCreatedAt().toString() : ""
+        );
+    }
+
+    private static String resolveSessionKey(UserPrincipal caller, String rawSessionId) {
+        if (caller != null && caller.getId() != null && !caller.getId().isBlank()) {
+            return "user:" + caller.getId();
+        }
+        String safe = rawSessionId == null
+                ? "default"
+                : rawSessionId.replaceAll("[^a-zA-Z0-9_-]", "");
+        if (safe.isBlank()) safe = "default";
+        if (safe.length() > 64) safe = safe.substring(0, 64);
+        return "guest:" + safe;
     }
 
     private String buildLocalGroundedReply(

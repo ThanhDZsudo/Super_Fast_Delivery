@@ -18,7 +18,7 @@ public class SystemAiConfigEntity {
     private String provider = "GEMINI";
 
     @Column(name = "model_name", nullable = false, length = 80)
-    private String modelName = "gemini-2.5-flash";
+    private String modelName = "gemini-3.8-flash";
 
     @Column(name = "encrypted_api_key", columnDefinition = "TEXT")
     private String encryptedApiKey;

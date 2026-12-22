@@ -39,8 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @TestPropertySource(properties = {
         "app.super-admin.email=thanhadmink6@gmail.com",
-        "app.super-admin.password=Thanh29062@6",
-        "app.ai.default-gemini-key="
+        "app.super-admin.password=Thanh29062@6"
 })
 class SuperFastIntegrationTests {
 
@@ -255,22 +254,23 @@ class SuperFastIntegrationTests {
                         .header("Authorization", "Bearer " + superToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "modelName", "gemini-2.5-flash",
+                                "modelName", "gemini-3.8-flash",
                                 "apiKey", "AIzaTestSampleVaultKey123456789",
                                 "clearApiKey", false,
                                 "chatbotEnabled", true,
                                 "mcpEnabled", true
                         ))))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.modelName").value("gemini-3.8-flash"))
                 .andExpect(jsonPath("$.hasApiKey").value(true))
                 .andExpect(jsonPath("$.maskedApiKey").value("AIzaT••••6789"));
 
-        // Clear key cleanly so chatbot falls back to grounded Local NLP in integration test
+        // Clear key cleanly so chatbot runs without any fixed API key
         mockMvc.perform(put("/api/admin/ai-config")
                         .header("Authorization", "Bearer " + superToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "modelName", "gemini-2.5-flash",
+                                "modelName", "gemini-3.8-flash",
                                 "apiKey", "",
                                 "clearApiKey", true,
                                 "chatbotEnabled", true,
@@ -294,15 +294,29 @@ class SuperFastIntegrationTests {
                 .andExpect(jsonPath("$.l1Ram.totalEntries").isNumber())
                 .andExpect(jsonPath("$.l2Redis").isMap());
 
-        // Chatbot grounded query + Order NLP parsing
+        // Chatbot grounded query + persistent multi-turn history
         mockMvc.perform(post("/api/ai/chat")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "message", "Tra đơn SFD-2612-80005 và ước tính cước Hà Nội đi Đà Nẵng 5kg dễ vỡ"
+                                "sessionId", "test-session-1",
+                                "message", "Tra đơn SFD-2612-80005 và ước tính cước Hà Nội đi Đà Nẵng 5kg dễ vỡ",
+                                "history", List.of()
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reply").isNotEmpty())
                 .andExpect(jsonPath("$.toolsInvoked").isArray());
+
+        mockMvc.perform(get("/api/ai/history").param("sessionId", "test-session-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+
+        mockMvc.perform(delete("/api/ai/history").param("sessionId", "test-session-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(true));
+
+        mockMvc.perform(get("/api/ai/history").param("sessionId", "test-session-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
 
         // MCP JSON-RPC 2.0 protocol endpoints
         mockMvc.perform(post("/api/mcp")

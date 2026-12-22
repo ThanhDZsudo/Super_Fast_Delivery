@@ -10,11 +10,15 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -51,10 +55,26 @@ public class AiController {
     @PostMapping("/api/ai/chat")
     public ResponseEntity<AiDtos.AiChatResponse> chat(
             @AuthenticationPrincipal UserPrincipal principal,
+            @RequestHeader(value = "X-Gemini-Api-Key", required = false) String dynamicApiKey,
             @Valid @RequestBody AiDtos.AiChatRequest req,
             HttpServletRequest httpReq) {
         rateLimitService.checkRegisterIpLimit(httpReq.getRemoteAddr());
-        return ResponseEntity.ok(aiChatbotService.chat(req, principal));
+        return ResponseEntity.ok(aiChatbotService.chat(req, principal, dynamicApiKey));
+    }
+
+    @GetMapping("/api/ai/history")
+    public ResponseEntity<List<AiDtos.AiChatMessageDto>> getChatHistory(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestParam(required = false) String sessionId) {
+        return ResponseEntity.ok(aiChatbotService.listHistory(principal, sessionId));
+    }
+
+    @DeleteMapping("/api/ai/history")
+    public ResponseEntity<Map<String, Object>> clearChatHistory(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestParam(required = false) String sessionId) {
+        aiChatbotService.clearHistory(principal, sessionId);
+        return ResponseEntity.ok(Map.of("ok", true, "message", "Đã xóa lịch sử trò chuyện."));
     }
 
     @PostMapping("/api/ai/parse-order")

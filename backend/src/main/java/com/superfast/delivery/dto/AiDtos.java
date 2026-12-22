@@ -42,7 +42,20 @@ public final class AiDtos {
             @Size(max = 2000, message = "Tin nhắn tối đa 2000 ký tự")
             String message,
 
-            List<AiChatTurn> history
+            List<AiChatTurn> history,
+
+            @Size(max = 80, message = "Mã phiên chat tối đa 80 ký tự")
+            String sessionId
+    ) {}
+
+    public record AiChatMessageDto(
+            String id,
+            String role,
+            String content,
+            String engineUsed,
+            List<String> toolsInvoked,
+            Map<String, Object> extractedOrder,
+            String createdAt
     ) {}
 
     public record AiChatResponse(
