@@ -64,6 +64,11 @@ export function AdminProvincesHubsPage() {
     });
   }, [state.hubs, state.provinces, regionFilter, search]);
 
+  const filteredHubIdSet = useMemo(
+    () => new Set(filteredHubs.map((h) => h.id)),
+    [filteredHubs],
+  );
+
   const handleSaveHub = (e: React.FormEvent) => {
     e.preventDefault();
     const errs: Record<string, string> = {};
@@ -289,7 +294,7 @@ export function AdminProvincesHubsPage() {
             <div className="h-[520px]">
               <VietnamHubMap
                 allHubs={state.hubs}
-                filteredHubIds={new Set(filteredHubs.map((h) => h.id))}
+                filteredHubIds={filteredHubIdSet}
                 selectedHubId={selectedHubId}
                 onSelectHub={setSelectedHubId}
                 mode="admin"

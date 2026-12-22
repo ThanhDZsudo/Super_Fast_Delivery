@@ -34,6 +34,11 @@ const VEHICLES: RoadVehicleType[] = [
 
 const SPEEDS: ServiceSpeed[] = ['EXPRESS', 'FAST', 'STANDARD', 'ECONOMY'];
 
+const TRACKED_TRUCK_MARKER = {
+  point: [105.545, 18.97] as [number, number],
+  label: 'Diễn Châu, Nghệ An (CT01)',
+};
+
 export function HomePage() {
   const { state, currentUser } = useOmniLogiXStore();
   const navigate = useNavigate();
@@ -98,19 +103,41 @@ export function HomePage() {
     );
   }, [waybillQuery, state.orders]);
 
-  const trackedOrigin =
-    state.provinces.find((p) => p.id === trackedOrder.originProvinceId) ??
-    state.provinces[0];
-  const trackedDest =
-    state.provinces.find((p) => p.id === trackedOrder.destProvinceId) ??
-    state.provinces[1];
-  const trackedLegs = state.shipmentLegs.filter(
-    (l) => l.orderId === trackedOrder.id,
+  const trackedOrigin = useMemo(
+    () =>
+      state.provinces.find((p) => p.id === trackedOrder.originProvinceId) ??
+      state.provinces[0],
+    [state.provinces, trackedOrder.originProvinceId],
   );
-  const driverChosenLeg = trackedLegs.find((l) => l.selectedPolyline?.length);
-  const trackedHistory = state.statusHistories
-    .filter((h) => h.orderId === trackedOrder.id)
-    .slice(0, 4);
+  const trackedDest = useMemo(
+    () =>
+      state.provinces.find((p) => p.id === trackedOrder.destProvinceId) ??
+      state.provinces[1],
+    [state.provinces, trackedOrder.destProvinceId],
+  );
+  const trackedOriginPoint = useMemo<[number, number]>(
+    () => [trackedOrigin.centerLng, trackedOrigin.centerLat],
+    [trackedOrigin.centerLng, trackedOrigin.centerLat],
+  );
+  const trackedDestPoint = useMemo<[number, number]>(
+    () => [trackedDest.centerLng, trackedDest.centerLat],
+    [trackedDest.centerLng, trackedDest.centerLat],
+  );
+  const trackedLegs = useMemo(
+    () => state.shipmentLegs.filter((l) => l.orderId === trackedOrder.id),
+    [state.shipmentLegs, trackedOrder.id],
+  );
+  const driverChosenLeg = useMemo(
+    () => trackedLegs.find((l) => l.selectedPolyline?.length),
+    [trackedLegs],
+  );
+  const trackedHistory = useMemo(
+    () =>
+      state.statusHistories
+        .filter((h) => h.orderId === trackedOrder.id)
+        .slice(0, 4),
+    [state.statusHistories, trackedOrder.id],
+  );
 
   const handleTrackSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -424,13 +451,10 @@ export function HomePage() {
               <VietnamCorridorMap
                 originName={trackedOrigin.name}
                 destName={trackedDest.name}
-                originPoint={[trackedOrigin.centerLng, trackedOrigin.centerLat]}
-                destPoint={[trackedDest.centerLng, trackedDest.centerLat]}
+                originPoint={trackedOriginPoint}
+                destPoint={trackedDestPoint}
                 activePolyline={driverChosenLeg?.selectedPolyline}
-                truckMarker={{
-                  point: [105.545, 18.97],
-                  label: 'Diễn Châu, Nghệ An (CT01)',
-                }}
+                truckMarker={TRACKED_TRUCK_MARKER}
                 heightClass="h-72"
               />
               {driverChosenLeg?.selectedRouteName && (

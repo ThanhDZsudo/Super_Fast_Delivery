@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { Minus, Plus } from 'lucide-react';
 import type { RouteOption, RoutePoint } from '../../types/domain';
 import {
   buildVietnamCorridorPolyline,
@@ -30,6 +31,8 @@ interface VietnamCorridorMapProps {
   activePolyline?: RoutePoint[];
   truckMarker?: { point: RoutePoint; label: string } | null;
   heightClass?: string;
+  /** Keep wheel zoom disabled by default on embedded cards so page scrolling never gets trapped. */
+  scrollZoom?: boolean;
 }
 
 function escapeHtml(value: string): string {
@@ -39,7 +42,65 @@ function escapeHtml(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
-export function VietnamCorridorMap({
+function samePoint(a?: RoutePoint | null, b?: RoutePoint | null): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return a[0] === b[0] && a[1] === b[1];
+}
+
+function areCorridorPropsEqual(
+  prev: VietnamCorridorMapProps,
+  next: VietnamCorridorMapProps,
+): boolean {
+  if (
+    prev.originName !== next.originName ||
+    prev.destName !== next.destName ||
+    prev.selectedRouteId !== next.selectedRouteId ||
+    prev.heightClass !== next.heightClass ||
+    Boolean(prev.scrollZoom) !== Boolean(next.scrollZoom) ||
+    !samePoint(prev.originPoint, next.originPoint) ||
+    !samePoint(prev.destPoint, next.destPoint)
+  ) {
+    return false;
+  }
+
+  if (
+    (prev.truckMarker?.label ?? '') !== (next.truckMarker?.label ?? '') ||
+    !samePoint(prev.truckMarker?.point, next.truckMarker?.point)
+  ) {
+    return false;
+  }
+
+  const prevPolyLen = prev.activePolyline?.length ?? 0;
+  const nextPolyLen = next.activePolyline?.length ?? 0;
+  if (
+    prevPolyLen !== nextPolyLen ||
+    (prevPolyLen > 0 &&
+      (!samePoint(prev.activePolyline?.[0], next.activePolyline?.[0]) ||
+        !samePoint(
+          prev.activePolyline?.[prevPolyLen - 1],
+          next.activePolyline?.[nextPolyLen - 1],
+        )))
+  ) {
+    return false;
+  }
+
+  const prevRoutes = prev.routes ?? [];
+  const nextRoutes = next.routes ?? [];
+  if (prevRoutes.length !== nextRoutes.length) return false;
+  for (let i = 0; i < prevRoutes.length; i++) {
+    if (
+      prevRoutes[i].id !== nextRoutes[i].id ||
+      prevRoutes[i].polyline.length !== nextRoutes[i].polyline.length
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function VietnamCorridorMapInner({
   originName,
   destName,
   originPoint,
@@ -50,9 +111,12 @@ export function VietnamCorridorMap({
   activePolyline,
   truckMarker = null,
   heightClass = 'h-72',
+  scrollZoom = false,
 }: VietnamCorridorMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const mapReadyRef = useRef(false);
+  const lastCameraSigRef = useRef<string>('');
   const dynamicMarkersRef = useRef<maplibregl.Marker[]>([]);
   const sovereigntyMarkersRef = useRef<maplibregl.Marker[]>([]);
   const onSelectRouteRef = useRef(onSelectRoute);
@@ -102,6 +166,14 @@ export function VietnamCorridorMap({
     };
   }, [routes, selectedRouteId, singleCorridorPoints]);
 
+  const cameraSignature = useMemo(() => {
+    const routeSig =
+      routes && routes.length > 0
+        ? routes.map((r) => `${r.id}:${r.polyline.length}`).join('|')
+        : `single:${singleCorridorPoints.length}:${singleCorridorPoints[0]?.[0] ?? 0}:${singleCorridorPoints[singleCorridorPoints.length - 1]?.[0] ?? 0}`;
+    return `${originPoint[0].toFixed(4)},${originPoint[1].toFixed(4)}->${destPoint[0].toFixed(4)},${destPoint[1].toFixed(4)}:${routeSig}`;
+  }, [originPoint, destPoint, routes, singleCorridorPoints]);
+
   // Initialize MapLibre GL base map once when WebGL is supported
   useEffect(() => {
     const el = containerRef.current;
@@ -123,6 +195,9 @@ export function VietnamCorridorMap({
     }
 
     let cancelled = false;
+    mapReadyRef.current = false;
+    lastCameraSigRef.current = '';
+
     try {
       const map = new maplibregl.Map({
         container: el,
@@ -131,6 +206,10 @@ export function VietnamCorridorMap({
         zoom: 4.5,
         minZoom: 3.2,
         maxZoom: 15,
+        fadeDuration: 0,
+        renderWorldCopies: false,
+        maxTileCacheSize: 50,
+        scrollZoom,
         maxBounds: [
           [96.0, 4.0],
           [122.0, 27.0],
@@ -139,28 +218,31 @@ export function VietnamCorridorMap({
       });
 
       map.on('error', () => {
-        if (!cancelled && !mapReady) {
+        // Only fall back to SVG if the initial base style failed before loading
+        if (!cancelled && !mapReadyRef.current) {
           setWebglReady(false);
         }
       });
 
       map.on('load', () => {
         if (cancelled) return;
+        mapReadyRef.current = true;
 
         const style = map.getStyle();
         for (const layer of style.layers ?? []) {
           if (
-            layer.id.includes('place_country') ||
-            layer.id.includes('place_continent') ||
-            layer.id.includes('place_state') ||
-            layer.id.includes('water')
+            (layer.type === 'symbol' &&
+              (layer.id.includes('place_country') ||
+                layer.id.includes('place_continent') ||
+                layer.id.includes('place_state') ||
+                layer.id.includes('water') ||
+                layer.id.includes('poi'))) ||
+            layer.id.includes('building')
           ) {
-            if (layer.type === 'symbol') {
-              try {
-                map.setLayoutProperty(layer.id, 'visibility', 'none');
-              } catch {
-                // ignore non-existent property
-              }
+            try {
+              map.setLayoutProperty(layer.id, 'visibility', 'none');
+            } catch {
+              // ignore non-existent property
             }
           }
         }
@@ -248,6 +330,7 @@ export function VietnamCorridorMap({
             onSelectRouteRef.current(rid);
           }
         };
+
         map.on('click', 'corridor-routes-alt', handleLineClick);
         map.on('click', 'corridor-routes-active', handleLineClick);
         map.on('mouseenter', 'corridor-routes-alt', () => {
@@ -287,6 +370,7 @@ export function VietnamCorridorMap({
       mapRef.current = map;
       return () => {
         cancelled = true;
+        mapReadyRef.current = false;
         sovereigntyMarkersRef.current.forEach((m) => m.remove());
         sovereigntyMarkersRef.current = [];
         dynamicMarkersRef.current.forEach((m) => m.remove());
@@ -300,9 +384,9 @@ export function VietnamCorridorMap({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [scrollZoom]);
 
-  // Keep GeoJSON routes, pins, and camera synced cleanly when props update
+  // Keep GeoJSON routes, pins, and camera synced cleanly when coordinates actually change
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !webglReady || !mapReady) return;
@@ -325,7 +409,7 @@ export function VietnamCorridorMap({
         const anchorPt: RoutePoint =
           pts.length <= 3
             ? [
-                (pts[1]?.[0] ?? originPoint[0]),
+                pts[1]?.[0] ?? originPoint[0],
                 (pts[1]?.[1] ?? originPoint[1]) + (idx - 1) * 0.008,
               ]
             : pts[
@@ -393,7 +477,13 @@ export function VietnamCorridorMap({
         .addTo(map),
     );
 
-    // Fit camera snugly to all corridor coordinates
+    // Fit camera ONLY when the corridor endpoints / routes genuinely changed (no jarring resets on pill click or unrelated renders)
+    if (lastCameraSigRef.current === cameraSignature) {
+      return;
+    }
+    const isInitialFit = lastCameraSigRef.current === '';
+    lastCameraSigRef.current = cameraSignature;
+
     const bounds = new maplibregl.LngLatBounds();
     routeFeatureCollection.features.forEach((f) => {
       f.geometry.coordinates.forEach((c) => bounds.extend(c as [number, number]));
@@ -405,22 +495,24 @@ export function VietnamCorridorMap({
       Math.abs(originPoint[0] - destPoint[0]) < 0.08 &&
       Math.abs(originPoint[1] - destPoint[1]) < 0.08;
 
+    const animDuration = isInitialFit ? 0 : 280;
     if (sameSpot) {
-      map.flyTo({
+      map.easeTo({
         center: originPoint,
         zoom: 11.2,
-        duration: 280,
+        duration: animDuration,
       });
     } else {
       map.fitBounds(bounds, {
         padding: { top: 46, bottom: 38, left: 48, right: 72 },
         maxZoom: 11,
-        duration: 280,
+        duration: animDuration,
       });
     }
   }, [
     webglReady,
     mapReady,
+    cameraSignature,
     routeFeatureCollection,
     routes,
     selectedRouteId,
@@ -448,6 +540,27 @@ export function VietnamCorridorMap({
         ref={containerRef}
         className={`h-full w-full ${webglReady ? 'block' : 'hidden'}`}
       />
+
+      {webglReady && (
+        <div className="absolute top-2.5 right-2.5 z-10 flex flex-col overflow-hidden rounded-lg border border-[#E2E8F0] bg-white/95 shadow-xs">
+          <button
+            type="button"
+            onClick={() => mapRef.current?.zoomIn({ duration: 220 })}
+            aria-label="Phóng to bản đồ tuyến"
+            className="flex h-7 w-7 items-center justify-center border-b border-[#E2E8F0] text-[#334155] hover:bg-slate-50"
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => mapRef.current?.zoomOut({ duration: 220 })}
+            aria-label="Thu nhỏ bản đồ tuyến"
+            className="flex h-7 w-7 items-center justify-center text-[#334155] hover:bg-slate-50"
+          >
+            <Minus className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {!webglReady && (
         <svg
@@ -613,3 +726,8 @@ export function VietnamCorridorMap({
     </div>
   );
 }
+
+export const VietnamCorridorMap = memo(
+  VietnamCorridorMapInner,
+  areCorridorPropsEqual,
+);

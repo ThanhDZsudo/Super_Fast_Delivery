@@ -1,7 +1,14 @@
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { BrandLogo } from '../components/ui/BrandLogo';
 import { useOmniLogiXStore } from '../store/OmniLogiXContext';
+
+const PUBLIC_NAV_ITEMS = [
+  { to: '/', label: 'Trang chủ', end: true },
+  { to: '/tra-cuu/SFD-2612-88412', label: 'Tra cứu vận đơn', end: false },
+  { to: '/uoc-tinh-cuoc', label: 'Ước tính cước', end: true },
+  { to: '/mang-luoi-buu-cuc', label: 'Mạng lưới bưu cục', end: true },
+] as const;
 
 const ROLE_PORTAL_LINK = {
   CUSTOMER: { to: '/portal/dashboard', label: 'Vào Cổng Khách hàng' },
@@ -10,15 +17,12 @@ const ROLE_PORTAL_LINK = {
   ADMIN: { to: '/admin/dashboard', label: 'Vào Trang Quản trị' },
 };
 
-export function PublicLayout({ children }: { children: ReactNode }) {
+export const PublicLayout = memo(function PublicLayout({
+  children,
+}: {
+  children: ReactNode;
+}) {
   const { currentUser, logout } = useOmniLogiXStore();
-
-  const navItems = [
-    { to: '/', label: 'Trang chủ', end: true },
-    { to: '/tra-cuu/SFD-2612-88412', label: 'Tra cứu vận đơn', end: false },
-    { to: '/uoc-tinh-cuoc', label: 'Ước tính cước', end: true },
-    { to: '/mang-luoi-buu-cuc', label: 'Mạng lưới bưu cục', end: true },
-  ];
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F8FAFC]">
@@ -29,7 +33,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
           </Link>
 
           <nav className="flex h-full items-center gap-7">
-            {navItems.map((item) => (
+            {PUBLIC_NAV_ITEMS.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
@@ -87,4 +91,4 @@ export function PublicLayout({ children }: { children: ReactNode }) {
       <div className="flex-1">{children}</div>
     </div>
   );
-}
+});
