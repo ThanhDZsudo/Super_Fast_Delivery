@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -6,8 +6,10 @@ import {
   FileCheck2,
   Lock,
   Plus,
+  Search,
   ShieldCheck,
   ShieldPlus,
+  Store,
   Truck,
   Unlock,
   UserPlus,
@@ -19,11 +21,13 @@ import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import type {
   AccountStatus,
   AdminPermission,
+  CustomerTier,
   ManagedRegion,
   RoadVehicleType,
   User,
 } from '../../types/domain';
 import { VEHICLE_LABELS } from '../../domain/pricing';
+import { formatVnd } from '../../utils/format';
 import { ToneBadge } from '../../components/ui/StatusBadge';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { FieldError } from '../../components/ui/FieldError';
@@ -47,7 +51,7 @@ const VEHICLE_TYPES: RoadVehicleType[] = [
   'TRUCK_CONTAINER',
 ];
 
-type GovernanceTab = 'DRIVER' | 'OPERATIONS_STAFF' | 'SUB_ADMIN';
+type GovernanceTab = 'DRIVER' | 'OPERATIONS_STAFF' | 'CUSTOMER' | 'SUB_ADMIN';
 
 export function AdminFleetDriversPage() {
   const {
@@ -59,6 +63,7 @@ export function AdminFleetDriversPage() {
     createInternalAccount,
     createSubAdmin,
     updateSubAdmin,
+    syncAdminGovernanceFromBackend,
   } = useOmniLogiXStore();
 
   const canManageDrivers = Boolean(
@@ -67,12 +72,41 @@ export function AdminFleetDriversPage() {
   const canManageStaff = Boolean(
     currentUser?.isSuperAdmin || hasPermission('MANAGE_STAFF'),
   );
+  const canViewCustomers = Boolean(
+    currentUser?.isSuperAdmin ||
+      hasPermission('MANAGE_COD') ||
+      hasPermission('VIEW_REPORTS'),
+  );
+  const canLockCustomers = Boolean(
+    currentUser?.isSuperAdmin || hasPermission('MANAGE_COD'),
+  );
   const isSuperAdmin = Boolean(currentUser?.isSuperAdmin);
 
   const [mainTab, setMainTab] = useState<GovernanceTab>(() =>
-    canManageDrivers ? 'DRIVER' : canManageStaff ? 'OPERATIONS_STAFF' : 'DRIVER',
+    canManageDrivers
+      ? 'DRIVER'
+      : canManageStaff
+        ? 'OPERATIONS_STAFF'
+        : canViewCustomers
+          ? 'CUSTOMER'
+          : 'DRIVER',
   );
   const [statusTab, setStatusTab] = useState<'ALL' | AccountStatus>('PENDING_APPROVAL');
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [customerTierFilter, setCustomerTierFilter] = useState<'ALL' | CustomerTier>('ALL');
+  const [customerStatusFilter, setCustomerStatusFilter] = useState<'ALL' | AccountStatus>('ALL');
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>(
+    () => state.users.find((u) => u.role === 'CUSTOMER')?.id ?? '',
+  );
+  const [remoteCustomerOrders, setRemoteCustomerOrders] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    void syncAdminGovernanceFromBackend().then((counts) => {
+      if (Object.keys(counts).length > 0) {
+        setRemoteCustomerOrders(counts);
+      }
+    });
+  }, [syncAdminGovernanceFromBackend]);
   const [selectedDriverId, setSelectedDriverId] = useState<string>(
     () =>
       state.driverProfiles.find((d) =>
@@ -158,6 +192,48 @@ export function AdminFleetDriversPage() {
     () => state.users.filter((u) => u.role === 'ADMIN' && !u.isSuperAdmin),
     [state.users],
   );
+
+  const customerList = useMemo(() => {
+    return state.users
+      .filter((u) => u.role === 'CUSTOMER')
+      .map((usr) => {
+        const profile = state.customerProfiles.find((c) => c.userId === usr.id);
+        const localOrders = state.orders.filter((o) => o.customerId === usr.id);
+        const orderCount = Math.max(
+          localOrders.length,
+          remoteCustomerOrders[usr.id] ?? 0,
+        );
+        return { usr, profile, localOrders, orderCount };
+      });
+  }, [state.users, state.customerProfiles, state.orders, remoteCustomerOrders]);
+
+  const filteredCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    return customerList.filter(({ usr, profile }) => {
+      if (customerStatusFilter !== 'ALL' && usr.accountStatus !== customerStatusFilter) {
+        return false;
+      }
+      if (customerTierFilter !== 'ALL' && (profile?.tier ?? 'INDIVIDUAL') !== customerTierFilter) {
+        return false;
+      }
+      if (
+        q &&
+        !usr.fullName.toLowerCase().includes(q) &&
+        !usr.email.toLowerCase().includes(q) &&
+        !usr.phone.includes(q) &&
+        !(profile?.companyName ?? '').toLowerCase().includes(q) &&
+        !(profile?.taxCode ?? '').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [customerList, customerSearch, customerTierFilter, customerStatusFilter]);
+
+  const selectedCustomerItem =
+    customerList.find((c) => c.usr.id === selectedCustomerId) ??
+    filteredCustomers[0] ??
+    customerList[0];
 
   const filteredDrivers = useMemo(() => {
     if (statusTab === 'ALL') return enrichedDrivers;
@@ -303,6 +379,23 @@ export function AdminFleetDriversPage() {
   const internalRole = internalForm.watch('role');
   const selectedSubPerms = subAdminForm.watch('permissions');
 
+  const effectiveTab: GovernanceTab =
+    mainTab === 'DRIVER' && canManageDrivers
+      ? 'DRIVER'
+      : mainTab === 'OPERATIONS_STAFF' && canManageStaff
+        ? 'OPERATIONS_STAFF'
+        : mainTab === 'CUSTOMER' && canViewCustomers
+          ? 'CUSTOMER'
+          : mainTab === 'SUB_ADMIN' && isSuperAdmin
+            ? 'SUB_ADMIN'
+            : canManageDrivers
+              ? 'DRIVER'
+              : canManageStaff
+                ? 'OPERATIONS_STAFF'
+                : canViewCustomers
+                  ? 'CUSTOMER'
+                  : 'DRIVER';
+
   return (
     <AdminLayout>
       <div className="space-y-5 p-6">
@@ -360,7 +453,7 @@ export function AdminFleetDriversPage() {
               type="button"
               onClick={() => setMainTab('DRIVER')}
               className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition ${
-                mainTab === 'DRIVER'
+                effectiveTab === 'DRIVER'
                   ? 'bg-[#0F4C81] text-white shadow-xs'
                   : 'text-[#475569] hover:bg-slate-50'
               }`}
@@ -374,7 +467,7 @@ export function AdminFleetDriversPage() {
               type="button"
               onClick={() => setMainTab('OPERATIONS_STAFF')}
               className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition ${
-                mainTab === 'OPERATIONS_STAFF'
+                effectiveTab === 'OPERATIONS_STAFF'
                   ? 'bg-[#0F4C81] text-white shadow-xs'
                   : 'text-[#475569] hover:bg-slate-50'
               }`}
@@ -383,12 +476,26 @@ export function AdminFleetDriversPage() {
               Nhân viên Kho (OPERATIONS_STAFF) ({opsStaffList.length})
             </button>
           )}
+          {canViewCustomers && (
+            <button
+              type="button"
+              onClick={() => setMainTab('CUSTOMER')}
+              className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition ${
+                effectiveTab === 'CUSTOMER'
+                  ? 'bg-[#0F4C81] text-white shadow-xs'
+                  : 'text-[#475569] hover:bg-slate-50'
+              }`}
+            >
+              <Store className="h-4 w-4" />
+              Khách hàng (CUSTOMER) ({customerList.length})
+            </button>
+          )}
           {isSuperAdmin && (
             <button
               type="button"
               onClick={() => setMainTab('SUB_ADMIN')}
               className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition ${
-                mainTab === 'SUB_ADMIN'
+                effectiveTab === 'SUB_ADMIN'
                   ? 'bg-[#0F4C81] text-white shadow-xs'
                   : 'text-[#475569] hover:bg-slate-50'
               }`}
@@ -416,7 +523,7 @@ export function AdminFleetDriversPage() {
         )}
 
         {/* TAB 1: DRIVER & FLEET */}
-        {mainTab === 'DRIVER' && canManageDrivers && (
+        {effectiveTab === 'DRIVER' && canManageDrivers && (
           <>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
               {VEHICLE_TYPES.map((vt) => {
@@ -655,7 +762,7 @@ export function AdminFleetDriversPage() {
         )}
 
         {/* TAB 2: OPERATIONS_STAFF */}
-        {mainTab === 'OPERATIONS_STAFF' && canManageStaff && (
+        {effectiveTab === 'OPERATIONS_STAFF' && canManageStaff && (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs lg:col-span-7">
               <div className="flex flex-wrap items-center gap-2 border-b border-[#E2E8F0] pb-3">
@@ -819,8 +926,236 @@ export function AdminFleetDriversPage() {
           </div>
         )}
 
-        {/* TAB 3: SUB_ADMIN (SUPER ADMIN ONLY) */}
-        {mainTab === 'SUB_ADMIN' && isSuperAdmin && (
+        {/* TAB 3: CUSTOMERS */}
+        {effectiveTab === 'CUSTOMER' && canViewCustomers && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs lg:col-span-7">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-3">
+                <div className="relative flex-1 min-w-[220px]">
+                  <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-[#64748B]" />
+                  <input
+                    type="text"
+                    value={customerSearch}
+                    onChange={(e) => setCustomerSearch(e.target.value)}
+                    placeholder="Tìm tên khách hàng, email, SĐT, công ty, MST..."
+                    className="h-9 w-full rounded-lg border border-[#CBD5E1] pr-3 pl-9 text-xs"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(['ALL', 'INDIVIDUAL', 'SHOP', 'ENTERPRISE'] as const).map((tier) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      onClick={() => setCustomerTierFilter(tier)}
+                      className={`rounded-full px-3 py-1 text-[11px] font-bold ${
+                        customerTierFilter === tier
+                          ? 'bg-[#0B3A63] text-white'
+                          : 'bg-slate-100 text-[#475569]'
+                      }`}
+                    >
+                      {tier === 'ALL' ? 'Tất cả hạng' : tier}
+                    </button>
+                  ))}
+                  {(['ALL', 'ACTIVE', 'LOCKED'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setCustomerStatusFilter(st)}
+                      className={`rounded-full px-3 py-1 text-[11px] font-bold ${
+                        customerStatusFilter === st
+                          ? 'bg-[#F97316] text-white'
+                          : 'bg-slate-100 text-[#475569]'
+                      }`}
+                    >
+                      {st === 'ALL' ? 'Mọi trạng thái' : st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[#E2E8F0] text-[#64748B]">
+                    <tr>
+                      <th className="py-2 pr-2">Khách hàng / Doanh nghiệp</th>
+                      <th className="px-2 py-2">Phân hạng</th>
+                      <th className="px-2 py-2">Công nợ / Hạn mức</th>
+                      <th className="px-2 py-2">Đơn hàng</th>
+                      <th className="pl-2 py-2">Trạng thái</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F1F5F9]">
+                    {filteredCustomers.map(({ usr, profile, orderCount }) => {
+                      const selected = selectedCustomerItem?.usr.id === usr.id;
+                      const tier = profile?.tier ?? 'INDIVIDUAL';
+                      return (
+                        <tr
+                          key={usr.id}
+                          onClick={() => setSelectedCustomerId(usr.id)}
+                          className={`cursor-pointer ${
+                            selected ? 'bg-[#EFF6FF]' : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          <td className="py-3 pr-2">
+                            <div className="font-bold text-[#0F172A]">{usr.fullName}</div>
+                            <div className="text-[11px] text-[#64748B]">
+                              {usr.email} • {usr.phone}
+                            </div>
+                          </td>
+                          <td className="px-2 py-3">
+                            <ToneBadge
+                              tone={
+                                tier === 'ENTERPRISE'
+                                  ? 'navy'
+                                  : tier === 'SHOP'
+                                    ? 'orange'
+                                    : 'slate'
+                              }
+                            >
+                              {tier} (-{profile?.discountRate ?? 0}%)
+                            </ToneBadge>
+                          </td>
+                          <td className="px-2 py-3 tabular-nums">
+                            {tier === 'ENTERPRISE' ? (
+                              <div>
+                                <div className="font-semibold text-[#0F172A]">
+                                  {formatVnd(profile?.currentDebt ?? 0)}
+                                </div>
+                                <div className="text-[10px] text-[#64748B]">
+                                  / {formatVnd(profile?.creditLimit ?? 0)}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-[#64748B]">Thanh toán theo đơn</span>
+                            )}
+                          </td>
+                          <td className="px-2 py-3 font-mono font-bold text-[#0F4C81]">
+                            {orderCount} đơn
+                          </td>
+                          <td className="pl-2 py-3">
+                            <ToneBadge tone={usr.accountStatus === 'ACTIVE' ? 'green' : 'red'}>
+                              {usr.accountStatus}
+                            </ToneBadge>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <aside className="rounded-2xl border border-[#CBD5E1] bg-white p-6 shadow-xs lg:col-span-5">
+              {selectedCustomerItem ? (
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between border-b border-[#E2E8F0] pb-3">
+                    <div>
+                      <h2 className="text-base font-extrabold text-[#0F172A]">
+                        {selectedCustomerItem.usr.fullName}
+                      </h2>
+                      <p className="text-xs text-[#64748B]">
+                        {selectedCustomerItem.usr.email} • {selectedCustomerItem.usr.phone}
+                      </p>
+                    </div>
+                    <ToneBadge
+                      tone={selectedCustomerItem.usr.accountStatus === 'ACTIVE' ? 'green' : 'red'}
+                    >
+                      {selectedCustomerItem.usr.accountStatus}
+                    </ToneBadge>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 rounded-xl bg-[#F8FAFC] p-4 text-xs">
+                    <div>
+                      <div className="text-[#64748B]">Phân hạng &amp; Chiết khấu</div>
+                      <div className="font-bold text-[#0F4C81]">
+                        {selectedCustomerItem.profile?.tier ?? 'INDIVIDUAL'} (
+                        {selectedCustomerItem.profile?.discountRate ?? 0}%)
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[#64748B]">Mã số thuế / Công ty</div>
+                      <div className="font-semibold text-[#0F172A]">
+                        {selectedCustomerItem.profile?.taxCode || 'Cá nhân / Hộ KD'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[#64748B]">Ngân hàng đối soát COD</div>
+                      <div className="font-semibold text-[#0F172A]">
+                        {selectedCustomerItem.profile?.bankName || 'Vietcombank'} •{' '}
+                        {selectedCustomerItem.profile?.bankAccountNumber || '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[#64748B]">Tổng số vận đơn</div>
+                      <div className="font-bold text-[#0F4C81]">
+                        {selectedCustomerItem.orderCount} vận đơn
+                      </div>
+                    </div>
+                  </div>
+
+                  {selectedCustomerItem.localOrders.length > 0 && (
+                    <div>
+                      <div className="mb-1.5 text-xs font-bold text-[#0F172A]">
+                        Vận đơn gần nhất ({selectedCustomerItem.localOrders.length})
+                      </div>
+                      <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1 text-xs">
+                        {selectedCustomerItem.localOrders.slice(0, 5).map((ord) => (
+                          <div
+                            key={ord.id}
+                            className="flex items-center justify-between rounded-lg border border-[#E2E8F0] px-3 py-2"
+                          >
+                            <div>
+                              <span className="font-mono font-bold text-[#0F4C81]">
+                                {ord.waybillCode}
+                              </span>
+                              <span className="ml-2 text-[11px] text-[#64748B]">
+                                COD {formatVnd(ord.codAmount)}
+                              </span>
+                            </div>
+                            <ToneBadge tone="slate">{ord.status}</ToneBadge>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedCustomerItem.usr.rejectionReason && (
+                    <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-[#DC2626]">
+                      <strong>Lý do khóa:</strong> {selectedCustomerItem.usr.rejectionReason}
+                    </div>
+                  )}
+
+                  {canLockCustomers && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenLockOrUnlock(selectedCustomerItem.usr)}
+                      className={`inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border text-xs font-bold ${
+                        selectedCustomerItem.usr.accountStatus === 'LOCKED'
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                          : 'border-red-300 bg-white text-[#DC2626] hover:bg-red-50'
+                      }`}
+                    >
+                      {selectedCustomerItem.usr.accountStatus === 'LOCKED' ? (
+                        <>
+                          <Unlock className="h-4 w-4" />
+                          Mở khóa tài khoản Khách hàng
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="h-4 w-4" />
+                          Khóa tài khoản Khách hàng
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              ) : null}
+            </aside>
+          </div>
+        )}
+
+        {/* TAB 4: SUB_ADMIN (SUPER ADMIN ONLY) */}
+        {effectiveTab === 'SUB_ADMIN' && isSuperAdmin && (
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs">
             <div className="mb-4 flex items-center justify-between">
               <div>

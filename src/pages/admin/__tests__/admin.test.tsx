@@ -104,6 +104,29 @@ describe('Admin Governance, Pricing Matrix, Fleet Approval & COD Workflows', () 
     ).toBeInTheDocument();
   });
 
+  it('allows Finance Sub-Admin to inspect and lock CUSTOMER accounts while hiding DRIVER/SUB_ADMIN tabs', () => {
+    render(
+      <OmniLogiXStoreProvider>
+        <SubAdminWrapper email="subadmin.finance@superfast.vn">
+          <MemoryRouter initialEntries={['/admin/fleet-drivers']}>
+            <Routes>
+              <Route path="/admin/fleet-drivers" element={<AdminFleetDriversPage />} />
+            </Routes>
+          </MemoryRouter>
+        </SubAdminWrapper>
+      </OmniLogiXStoreProvider>,
+    );
+
+    expect(
+      screen.getByRole('button', { name: /Khách hàng \(CUSTOMER\) \(18\)/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Tài xế & Đội xe 5 loại/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Admin phụ \(Sub-Admin\)/i })).toBeNull();
+
+    expect(screen.getAllByText(/Shop Thời Trang Minh Anh/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/5 đơn/i).length).toBeGreaterThanOrEqual(1);
+  });
+
   it('executes FOR UPDATE COD settlement payout cleanly', () => {
     render(
       <OmniLogiXStoreProvider>

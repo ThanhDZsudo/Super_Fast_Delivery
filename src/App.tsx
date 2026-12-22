@@ -191,7 +191,12 @@ export function AppRoutes() {
         element={
           <ProtectedRoute
             allowedRoles={['ADMIN']}
-            allowedPermissions={['MANAGE_DRIVERS', 'MANAGE_STAFF']}
+            allowedPermissions={[
+              'MANAGE_DRIVERS',
+              'MANAGE_STAFF',
+              'MANAGE_COD',
+              'VIEW_REPORTS',
+            ]}
           >
             <AdminFleetDriversPage />
           </ProtectedRoute>

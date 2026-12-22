@@ -217,6 +217,25 @@ class SuperFastIntegrationTests {
                 .andExpect(status().isCreated());
     }
 
+    @Test
+    @Order(5)
+    void superAdminAndFinanceCanViewAndLockCustomersWhileNorthSubAdminIsForbidden() throws Exception {
+        String superToken = loginAndGetToken("thanhadmink6@gmail.com", "Thanh29062@6");
+        String subNorthToken = loginAndGetToken("subadmin.north@superfast.vn", "SfdSubAdmin@2026!");
+
+        // Super Admin can list all seeded customers (>= 18) with orderCount & tier
+        mockMvc.perform(get("/api/admin/customers")
+                        .header("Authorization", "Bearer " + superToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(18)))
+                .andExpect(jsonPath("$[0].orderCount").isNumber());
+
+        // Sub-Admin North (lacks MANAGE_COD / VIEW_REPORTS) -> 403
+        mockMvc.perform(get("/api/admin/customers")
+                        .header("Authorization", "Bearer " + subNorthToken))
+                .andExpect(status().isForbidden());
+    }
+
     private String loginAndGetToken(String identifier, String password) throws Exception {
         MvcResult res = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

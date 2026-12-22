@@ -15,6 +15,24 @@ export interface BackendUserDto {
   managedRegion?: ManagedRegion | null;
 }
 
+export interface BackendCustomerSummaryDto {
+  id: string;
+  email: string;
+  phone: string;
+  fullName: string;
+  accountStatus: 'ACTIVE' | 'PENDING_APPROVAL' | 'LOCKED';
+  rejectionReason?: string | null;
+  tier: 'INDIVIDUAL' | 'SHOP' | 'ENTERPRISE';
+  companyName?: string | null;
+  taxCode?: string | null;
+  discountRate: number;
+  creditLimit: number;
+  currentDebt: number;
+  bankName: string;
+  bankAccountNumber: string;
+  orderCount: number;
+}
+
 export interface ApiErrorPayload {
   message: string;
   fieldErrors?: Record<string, string>;
@@ -152,6 +170,14 @@ export const backendApi = {
 
   listSubAdmins() {
     return apiFetch<BackendUserDto[]>('/api/admin/sub-admins');
+  },
+
+  listUsersByRole(role: 'DRIVER' | 'OPERATIONS_STAFF' | 'CUSTOMER' | 'ADMIN') {
+    return apiFetch<BackendUserDto[]>(`/api/admin/users?role=${encodeURIComponent(role)}`);
+  },
+
+  listCustomers() {
+    return apiFetch<BackendCustomerSummaryDto[]>('/api/admin/customers');
   },
 
   createSubAdmin(payload: Record<string, unknown>) {

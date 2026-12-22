@@ -243,6 +243,7 @@ interface OmniLogiXContextValue {
     maxWeightKg?: number;
     maxVolumeCbm?: number;
   }) => Promise<ActionResult<User>>;
+  syncAdminGovernanceFromBackend: () => Promise<Record<string, number>>;
   upsertPricingRule: (
     rule: Omit<PricingRule, 'id'> & { id?: string },
   ) => ActionResult<PricingRule>;
@@ -1915,7 +1916,11 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
           };
         }
         const needPerm: AdminPermission =
-          target.role === 'DRIVER' ? 'MANAGE_DRIVERS' : 'MANAGE_STAFF';
+          target.role === 'DRIVER'
+            ? 'MANAGE_DRIVERS'
+            : target.role === 'OPERATIONS_STAFF'
+              ? 'MANAGE_STAFF'
+              : 'MANAGE_COD';
         if (!actor.permissions?.includes(needPerm)) {
           return {
             ok: false,
@@ -1957,12 +1962,14 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
                 ? 'ADMIN'
                 : target.role === 'DRIVER'
                   ? 'FLEET'
-                  : 'STAFF',
+                  : target.role === 'CUSTOMER'
+                    ? 'COD'
+                    : 'STAFF',
           }),
           ...prev.auditLogs,
         ],
       }));
-      if (getAuthToken() && nextStatus === 'LOCKED') {
+      if (getAuthToken()) {
         void backendApi.lockUser(userId, cleanReason).catch(() => {});
       }
       return { ok: true };
@@ -2254,6 +2261,121 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
     [commitState],
   );
 
+  const syncAdminGovernanceFromBackend = useCallback(async (): Promise<
+    Record<string, number>
+  > => {
+    if (!getAuthToken()) return {};
+    const cur = stateRef.current;
+    const actor = cur.users.find((u) => u.id === cur.currentUserId);
+    if (!actor || actor.role !== 'ADMIN') return {};
+
+    const remoteOrderCounts: Record<string, number> = {};
+    const incomingUsers: User[] = [];
+    const incomingCustomerProfiles: CustomerProfile[] = [];
+
+    const canDrivers = Boolean(actor.isSuperAdmin || actor.permissions?.includes('MANAGE_DRIVERS'));
+    const canStaff = Boolean(actor.isSuperAdmin || actor.permissions?.includes('MANAGE_STAFF'));
+    const canCustomers = Boolean(
+      actor.isSuperAdmin ||
+        actor.permissions?.includes('MANAGE_COD') ||
+        actor.permissions?.includes('VIEW_REPORTS'),
+    );
+
+    const mergeUserDto = (dto: {
+      id: string;
+      email: string;
+      phone: string;
+      fullName: string;
+      role: User['role'];
+      accountStatus: AccountStatus;
+      isSuperAdmin: boolean;
+      permissions: AdminPermission[];
+      mustChangePassword: boolean;
+      assignedHubId?: string | null;
+      managedRegion?: ManagedRegion | null;
+    }) => {
+      incomingUsers.push({
+        id: dto.id,
+        email: dto.email,
+        phone: dto.phone,
+        fullName: dto.fullName,
+        passwordHash: '__BACKEND_MANAGED__',
+        role: dto.role,
+        accountStatus: dto.accountStatus,
+        isSuperAdmin: dto.isSuperAdmin,
+        permissions: dto.permissions,
+        mustChangePassword: dto.mustChangePassword,
+        assignedHubId: dto.assignedHubId ?? undefined,
+        managedRegion: dto.managedRegion ?? undefined,
+      });
+    };
+
+    try {
+      if (canDrivers) {
+        const list = await backendApi.listUsersByRole('DRIVER');
+        list.forEach(mergeUserDto);
+      }
+      if (canStaff) {
+        const list = await backendApi.listUsersByRole('OPERATIONS_STAFF');
+        list.forEach(mergeUserDto);
+      }
+      if (actor.isSuperAdmin) {
+        const list = await backendApi.listSubAdmins();
+        list.forEach(mergeUserDto);
+      }
+      if (canCustomers) {
+        const custs = await backendApi.listCustomers();
+        for (const c of custs) {
+          remoteOrderCounts[c.id] = c.orderCount;
+          incomingUsers.push({
+            id: c.id,
+            email: c.email,
+            phone: c.phone,
+            fullName: c.fullName,
+            passwordHash: '__BACKEND_MANAGED__',
+            role: 'CUSTOMER',
+            accountStatus: c.accountStatus,
+            rejectionReason: c.rejectionReason ?? undefined,
+          });
+          incomingCustomerProfiles.push({
+            id: `cp-${c.id}`,
+            userId: c.id,
+            tier: c.tier,
+            companyName: c.companyName || c.fullName,
+            taxCode: c.taxCode ?? undefined,
+            discountRate: c.discountRate,
+            creditLimit: Number(c.creditLimit ?? 0),
+            currentDebt: Number(c.currentDebt ?? 0),
+            bankName: c.bankName || 'Vietcombank',
+            bankAccountNumber: c.bankAccountNumber || '',
+          });
+        }
+      }
+
+      if (incomingUsers.length > 0 || incomingCustomerProfiles.length > 0) {
+        commitState((prev) => {
+          const userMap = new Map(prev.users.map((u) => [u.id, u]));
+          for (const u of incomingUsers) {
+            userMap.set(u.id, { ...(userMap.get(u.id) ?? u), ...u });
+          }
+          const cpMap = new Map(prev.customerProfiles.map((cp) => [cp.userId, cp]));
+          for (const cp of incomingCustomerProfiles) {
+            cpMap.set(cp.userId, { ...(cpMap.get(cp.userId) ?? cp), ...cp });
+          }
+          return {
+            ...prev,
+            users: Array.from(userMap.values()),
+            customerProfiles: Array.from(cpMap.values()),
+          };
+        });
+      }
+    } catch {
+      // Ignore sync errors if backend unavailable
+    }
+
+    return remoteOrderCounts;
+  }, [commitState]);
+
   const upsertPricingRule = useCallback(
     (rule: Omit<PricingRule, 'id'> & { id?: string }): ActionResult<PricingRule> => {
       const candidate: PricingRule = {
@@ -2490,6 +2612,7 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
     createSubAdmin,
     updateSubAdmin,
     createInternalAccount,
+    syncAdminGovernanceFromBackend,
     upsertPricingRule,
     updateSurchargeConfig,
     upsertHub,

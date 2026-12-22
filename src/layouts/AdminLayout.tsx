@@ -33,10 +33,16 @@ export function AdminLayout({ children }: { children: ReactNode }) {
     });
   }
 
-  if (hasPermission('MANAGE_DRIVERS') || hasPermission('MANAGE_STAFF') || currentUser?.isSuperAdmin) {
+  if (
+    hasPermission('MANAGE_DRIVERS') ||
+    hasPermission('MANAGE_STAFF') ||
+    hasPermission('MANAGE_COD') ||
+    hasPermission('VIEW_REPORTS') ||
+    currentUser?.isSuperAdmin
+  ) {
     navItems.push({
       to: '/admin/fleet-drivers',
-      label: 'Nhân sự, Đội xe & Phân quyền',
+      label: 'Nhân sự, Đội xe & Khách hàng',
       icon: <Truck className="h-4 w-4" />,
       badgeCount: pendingPersonnelCount,
     });

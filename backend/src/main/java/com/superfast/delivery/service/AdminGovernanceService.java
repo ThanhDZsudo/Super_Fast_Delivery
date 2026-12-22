@@ -3,14 +3,17 @@ package com.superfast.delivery.service;
 import com.superfast.delivery.dto.AdminDtos;
 import com.superfast.delivery.dto.AuthDtos;
 import com.superfast.delivery.entity.AuditLogEntity;
+import com.superfast.delivery.entity.CustomerProfileEntity;
 import com.superfast.delivery.entity.DriverProfileEntity;
 import com.superfast.delivery.entity.HubEntity;
 import com.superfast.delivery.entity.ProvinceEntity;
 import com.superfast.delivery.entity.UserEntity;
 import com.superfast.delivery.exception.ApiExceptions;
 import com.superfast.delivery.repository.AuditLogRepository;
+import com.superfast.delivery.repository.CustomerProfileRepository;
 import com.superfast.delivery.repository.DriverProfileRepository;
 import com.superfast.delivery.repository.HubRepository;
+import com.superfast.delivery.repository.OrderRepository;
 import com.superfast.delivery.repository.ProvinceRepository;
 import com.superfast.delivery.repository.UserRepository;
 import com.superfast.delivery.security.PermissionCodec;
@@ -20,6 +23,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -32,7 +36,9 @@ import java.util.UUID;
 public class AdminGovernanceService {
 
     private final UserRepository userRepository;
+    private final CustomerProfileRepository customerProfileRepository;
     private final DriverProfileRepository driverProfileRepository;
+    private final OrderRepository orderRepository;
     private final ProvinceRepository provinceRepository;
     private final HubRepository hubRepository;
     private final AuditLogRepository auditLogRepository;
@@ -41,14 +47,18 @@ public class AdminGovernanceService {
 
     public AdminGovernanceService(
             UserRepository userRepository,
+            CustomerProfileRepository customerProfileRepository,
             DriverProfileRepository driverProfileRepository,
+            OrderRepository orderRepository,
             ProvinceRepository provinceRepository,
             HubRepository hubRepository,
             AuditLogRepository auditLogRepository,
             PasswordEncoder passwordEncoder,
             AuditService auditService) {
         this.userRepository = userRepository;
+        this.customerProfileRepository = customerProfileRepository;
         this.driverProfileRepository = driverProfileRepository;
+        this.orderRepository = orderRepository;
         this.provinceRepository = provinceRepository;
         this.hubRepository = hubRepository;
         this.auditLogRepository = auditLogRepository;
@@ -315,12 +325,49 @@ public class AdminGovernanceService {
         return AuthService.toUserDto(target);
     }
 
+    public List<AdminDtos.CustomerSummaryDto> listCustomers(UserPrincipal actor) {
+        if (!actor.isSuperAdmin()
+                && !actor.hasPermission(PermissionConstants.MANAGE_COD)
+                && !actor.hasPermission(PermissionConstants.VIEW_REPORTS)) {
+            throw new ApiExceptions.ForbiddenException("Thiếu quyền MANAGE_COD hoặc VIEW_REPORTS để xem tài khoản Khách hàng.");
+        }
+        return userRepository.findAllByRole("CUSTOMER").stream()
+                .map(u -> {
+                    CustomerProfileEntity cp = customerProfileRepository.findByUserId(u.getId()).orElse(null);
+                    long orderCount = orderRepository.findAllByCustomerIdOrderByCreatedAtDesc(u.getId()).size();
+                    return new AdminDtos.CustomerSummaryDto(
+                            u.getId(),
+                            u.getEmail(),
+                            u.getPhone(),
+                            u.getFullName(),
+                            u.getAccountStatus(),
+                            u.getRejectionReason(),
+                            cp != null ? cp.getTier() : "INDIVIDUAL",
+                            cp != null ? cp.getCompanyName() : u.getFullName(),
+                            cp != null ? cp.getTaxCode() : null,
+                            cp != null ? cp.getDiscountRate() : 0.0,
+                            cp != null ? cp.getCreditLimit() : BigDecimal.ZERO,
+                            cp != null ? cp.getCurrentDebt() : BigDecimal.ZERO,
+                            cp != null ? cp.getBankName() : "",
+                            cp != null ? cp.getBankAccountNumber() : "",
+                            orderCount
+                    );
+                })
+                .toList();
+    }
+
     public List<AuthDtos.UserDto> listByRole(UserPrincipal actor, String role) {
         String r = role.trim().toUpperCase();
         if ("DRIVER".equals(r)) {
             requirePermission(actor, PermissionConstants.MANAGE_DRIVERS);
         } else if ("OPERATIONS_STAFF".equals(r)) {
             requirePermission(actor, PermissionConstants.MANAGE_STAFF);
+        } else if ("CUSTOMER".equals(r)) {
+            if (!actor.isSuperAdmin()
+                    && !actor.hasPermission(PermissionConstants.MANAGE_COD)
+                    && !actor.hasPermission(PermissionConstants.VIEW_REPORTS)) {
+                throw new ApiExceptions.ForbiddenException("Không có quyền xem danh sách Khách hàng.");
+            }
         } else if ("ADMIN".equals(r)) {
             requireSuperAdmin(actor);
         } else {
@@ -362,6 +409,8 @@ public class AdminGovernanceService {
         } else if ("OPERATIONS_STAFF".equals(target.getRole())) {
             requirePermission(actor, PermissionConstants.MANAGE_STAFF);
             assertScopeAccess(actor, resolveTargetRegion(target.getAssignedHubId(), null));
+        } else if ("CUSTOMER".equals(target.getRole())) {
+            requirePermission(actor, PermissionConstants.MANAGE_COD);
         }
     }
 

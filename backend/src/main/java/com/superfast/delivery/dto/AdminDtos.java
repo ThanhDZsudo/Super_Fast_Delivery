@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import java.util.List;
 
 public final class AdminDtos {
@@ -85,5 +86,23 @@ public final class AdminDtos {
     public record GovernanceReasonRequest(
             @Size(max = 255, message = "Lý do tối đa 255 ký tự")
             String reason
+    ) {}
+
+    public record CustomerSummaryDto(
+            String id,
+            String email,
+            String phone,
+            String fullName,
+            String accountStatus,
+            String rejectionReason,
+            String tier,
+            String companyName,
+            String taxCode,
+            double discountRate,
+            BigDecimal creditLimit,
+            BigDecimal currentDebt,
+            String bankName,
+            String bankAccountNumber,
+            long orderCount
     ) {}
 }

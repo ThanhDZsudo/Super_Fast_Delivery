@@ -62,6 +62,13 @@ public class AdminGovernanceController {
         return ResponseEntity.ok(governanceService.listByRole(actor, role));
     }
 
+    @GetMapping("/customers")
+    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('PERM_MANAGE_COD') or hasAuthority('PERM_VIEW_REPORTS')")
+    public ResponseEntity<List<AdminDtos.CustomerSummaryDto>> listCustomers(
+            @AuthenticationPrincipal UserPrincipal actor) {
+        return ResponseEntity.ok(governanceService.listCustomers(actor));
+    }
+
     @PostMapping("/internal-accounts")
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('PERM_MANAGE_DRIVERS') or hasAuthority('PERM_MANAGE_STAFF')")
     public ResponseEntity<AuthDtos.UserDto> createInternalAccount(
@@ -80,7 +87,7 @@ public class AdminGovernanceController {
     }
 
     @PatchMapping("/users/{id}/lock")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('PERM_MANAGE_DRIVERS') or hasAuthority('PERM_MANAGE_STAFF')")
+    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('PERM_MANAGE_DRIVERS') or hasAuthority('PERM_MANAGE_STAFF') or hasAuthority('PERM_MANAGE_COD')")
     public ResponseEntity<AuthDtos.UserDto> toggleLock(
             @AuthenticationPrincipal UserPrincipal actor,
             @PathVariable String id,
