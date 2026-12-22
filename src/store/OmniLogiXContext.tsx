@@ -37,6 +37,7 @@ import type {
   CargoType,
 } from '../types/domain';
 import { createInitialSeedState, type OmniLogiXState } from '../data/seed';
+import { INITIAL_HUBS } from '../data/hubs';
 import { INITIAL_HERO_BANNERS, INITIAL_NEWS_ARTICLES } from '../data/seedCms';
 import {
   calculatePricingQuote,
@@ -285,6 +286,15 @@ function loadStateFromStorage(): OmniLogiXState {
     }
     return {
       ...parsed,
+      hubs:
+        Array.isArray(parsed.hubs) && parsed.hubs.length >= INITIAL_HUBS.length
+          ? parsed.hubs
+          : [
+              ...INITIAL_HUBS,
+              ...(Array.isArray(parsed.hubs)
+                ? parsed.hubs.filter((h) => h.id.startsWith('hub-custom-'))
+                : []),
+            ],
       heroBanners:
         Array.isArray(parsed.heroBanners) && parsed.heroBanners.length > 0
           ? parsed.heroBanners

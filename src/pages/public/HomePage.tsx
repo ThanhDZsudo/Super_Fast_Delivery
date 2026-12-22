@@ -32,7 +32,7 @@ import { VietnamHubMap } from '../../components/maps/VietnamHubMap';
 import {
   extractDistrictsForProvince,
   filterHubs,
-  isInsideVietnamBbox,
+  requestAccurateUserLocation,
   sortHubsByDistance,
 } from '../../components/maps/hubFilter';
 import { HeroBannerCarousel } from '../../components/shared/HeroBannerCarousel';
@@ -139,6 +139,8 @@ export function HomePage() {
     null,
   );
   const [hubGpsStatus, setHubGpsStatus] = useState<string | null>(null);
+  const [hubGpsError, setHubGpsError] = useState<boolean>(false);
+  const [hubLocating, setHubLocating] = useState(false);
   const [hubWindow, setHubWindow] = useState<{ key: string; limit: number }>({
     key: '',
     limit: EMBED_HUB_PAGE_SIZE,
@@ -342,34 +344,22 @@ export function HomePage() {
     navigate(`/tra-cuu/${encodeURIComponent(cleaned)}`);
   };
 
-  const handleHubUseLocation = () => {
-    setHubGpsStatus(null);
-    if (!navigator.geolocation) {
-      setHubLocation({ lat: 21.0368, lng: 105.7824 });
-      setHubProvinceId('prov-hn');
-      setHubGpsStatus('Hiển thị 10 bưu cục gần khu vực Cầu Giấy, Hà Nội.');
+  const handleHubUseLocation = async () => {
+    setHubLocating(true);
+    setHubGpsError(false);
+    setHubGpsStatus('Đang lấy định vị GPS chính xác từ thiết bị...');
+    const res = await requestAccurateUserLocation();
+    setHubLocating(false);
+    if (res.ok && res.coords) {
+      setHubProvinceId('ALL');
+      setHubDistrict('ALL');
+      setSelectedHubId(null);
+      setHubLocation({ lat: res.coords.lat, lng: res.coords.lng });
+      setHubGpsStatus(res.message);
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
-        if (!isInsideVietnamBbox(latitude, longitude)) {
-          setHubGpsStatus(
-            'Vị trí GPS ngoài phạm vi Việt Nam — hiển thị khu vực Hà Nội.',
-          );
-          setHubLocation({ lat: 21.0368, lng: 105.7824 });
-          return;
-        }
-        setHubLocation({ lat: latitude, lng: longitude });
-      },
-      () => {
-        setHubLocation({ lat: 21.0368, lng: 105.7824 });
-        setHubGpsStatus(
-          'Không truy cập được GPS — hiển thị tọa độ mẫu Cầu Giấy, Hà Nội.',
-        );
-      },
-      { timeout: 3500 },
-    );
+    setHubGpsError(true);
+    setHubGpsStatus(res.message);
   };
 
   return (
@@ -435,7 +425,7 @@ export function HomePage() {
               Tra cứu nhanh
             </h2>
             <p className="mt-1 text-xs text-[#64748B]">
-              Tìm kiếm 139+ điểm trung chuyển &amp; bưu cục toàn quốc, ước tính
+              Tìm kiếm {activeHubs.length.toLocaleString('vi-VN')} điểm trung chuyển &amp; bưu cục toàn quốc, ước tính
               cước đường bộ hoặc theo dõi lộ trình trực tiếp
             </p>
           </div>
@@ -479,7 +469,7 @@ export function HomePage() {
 
         {/* TAB 1: Embedded GHN-style Post Office / Hub Map */}
         {lookupTab === 'HUBS' && (
-          <div className="relative mt-5 h-[560px] w-full overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-sm">
+          <div className="relative mt-5 h-[600px] w-full overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-sm">
             <VietnamHubMap
               allHubs={activeHubs}
               filteredHubIds={filteredHubIdSet}
@@ -487,8 +477,7 @@ export function HomePage() {
               onSelectHub={setSelectedHubId}
               userLocation={hubLocation}
               mode="ghn"
-              leftOverlayPadding={372}
-              scrollZoom={false}
+              leftOverlayPadding={364}
             />
 
             {/* Floating Left Search Card inside Embedded Map (Image 2) */}
@@ -567,16 +556,32 @@ export function HomePage() {
 
                 <button
                   type="button"
+                  disabled={hubLocating}
                   onClick={handleHubUseLocation}
-                  className="flex h-8 w-full items-center justify-center gap-1.5 rounded-full border border-[#D4D4D8] bg-white text-xs font-semibold text-[#0F4C81] hover:bg-slate-50"
+                  className="flex h-8 w-full items-center justify-center gap-1.5 rounded-full border border-[#D4D4D8] bg-white text-xs font-semibold text-[#0F4C81] hover:bg-slate-50 disabled:opacity-60"
                 >
-                  <LocateFixed className="h-3.5 w-3.5 text-[#F97316]" />
-                  Vị trí của tôi
+                  <LocateFixed className={`h-3.5 w-3.5 text-[#F97316] ${hubLocating ? 'animate-spin' : ''}`} />
+                  {hubLocating ? 'Đang lấy định vị...' : 'Vị trí của tôi'}
                 </button>
                 {hubGpsStatus && (
-                  <p className="text-[11px] font-medium text-[#0F4C81]">
-                    {hubGpsStatus}
-                  </p>
+                  <div className={`space-y-1 text-[11px] font-medium ${hubGpsError ? 'text-[#B91C1C]' : 'text-[#0F4C81]'}`}>
+                    <p>{hubGpsStatus}</p>
+                    {hubGpsError && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHubProvinceId('ALL');
+                          setHubDistrict('ALL');
+                          setHubLocation({ lat: 21.0368, lng: 105.7824 });
+                          setHubGpsError(false);
+                          setHubGpsStatus('Đang dùng tọa độ mẫu Cầu Giấy, Hà Nội (21.0368, 105.7824).');
+                        }}
+                        className="font-bold text-[#C2410C] underline"
+                      >
+                        Dùng thử vị trí mẫu Cầu Giấy, Hà Nội
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -592,6 +597,7 @@ export function HomePage() {
                     setHubDistrict('ALL');
                     setHubLocation(null);
                     setHubGpsStatus(null);
+                    setHubGpsError(false);
                     setSelectedHubId(null);
                   }}
                   className="font-bold text-[#C2410C] hover:underline"

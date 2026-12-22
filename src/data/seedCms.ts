@@ -18,7 +18,7 @@ export const INITIAL_HERO_BANNERS: HeroBanner[] = [
   },
   {
     id: 'bnr-seed-02',
-    title: 'Hệ Thống Trung Chuyển & 139+ Bưu Cục Phủ Sóng Toàn Quốc',
+    title: 'Hệ Thống Trung Chuyển & Hơn 1.000 Bưu Cục Phủ Sóng Toàn Quốc',
     subtitle:
       'Quét mã phân luồng tự động trong vài giây, tối ưu tải trọng 5 dòng xe đường bộ từ Xe máy đến Container FTL.',
     imageUrl: '/banners/banner-smart-warehouse.jpg',

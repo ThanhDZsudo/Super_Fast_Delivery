@@ -250,7 +250,7 @@ export function SiteFooter() {
             </p>
             <p>
               Hệ thống tích hợp đồng bộ 3 chiến lược tính cước đường bộ, mạng lưới
-              hơn 139+ bưu cục – kho trung chuyển, điều phối đội xe 5 phân khúc từ
+              gần 1.000 bưu cục – kho trung chuyển, điều phối đội xe 5 phân khúc từ
               Xe máy đến Container FTL cùng quy trình đối soát COD tự động bảo đảm
               an toàn hàng hóa và dòng tiền.
             </p>

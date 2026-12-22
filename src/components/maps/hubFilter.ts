@@ -45,6 +45,66 @@ export function isInsideVietnamBbox(lat: number, lng: number): boolean {
   return lat >= 8 && lat <= 24 && lng >= 102 && lng <= 110;
 }
 
+export interface AccurateLocationResult {
+  ok: boolean;
+  coords?: { lat: number; lng: number; accuracy: number };
+  outOfVietnam?: boolean;
+  permissionDenied?: boolean;
+  message: string;
+}
+
+export function requestAccurateUserLocation(): Promise<AccurateLocationResult> {
+  return new Promise((resolve) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      resolve({
+        ok: false,
+        message:
+          'Trình duyệt không hỗ trợ API định vị GPS. Vui lòng chọn Tỉnh/Thành phố bên dưới hoặc dùng tọa độ mẫu.',
+      });
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude, accuracy } = pos.coords;
+        if (!isInsideVietnamBbox(latitude, longitude)) {
+          resolve({
+            ok: false,
+            outOfVietnam: true,
+            coords: { lat: latitude, lng: longitude, accuracy: Math.round(accuracy) },
+            message: `Tọa độ thiết bị (${latitude.toFixed(4)}, ${longitude.toFixed(4)}) nằm ngoài phạm vi lãnh thổ Việt Nam.`,
+          });
+          return;
+        }
+        resolve({
+          ok: true,
+          coords: {
+            lat: latitude,
+            lng: longitude,
+            accuracy: Math.round(accuracy || 0),
+          },
+          message: `Định vị chính xác (${latitude.toFixed(4)}, ${longitude.toFixed(4)}${accuracy ? ` • ±${Math.round(accuracy)}m` : ''}) — 10 bưu cục gần bạn nhất.`,
+        });
+      },
+      (err) => {
+        const denied = err.code === 1;
+        resolve({
+          ok: false,
+          permissionDenied: denied,
+          message: denied
+            ? 'Trình duyệt chưa được cấp quyền Vị trí — hãy bấm biểu tượng ổ khóa trên thanh địa chỉ Chrome để bật "Vị trí" rồi thử lại.'
+            : 'Không lấy được tín hiệu GPS chính xác (hãy bật Location Service trên Windows/thiết bị) hoặc chọn Tỉnh/Quận thủ công.',
+        });
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 30000,
+      },
+    );
+  });
+}
+
 export function sortHubsByDistance(
   hubs: Hub[],
   userLat: number,

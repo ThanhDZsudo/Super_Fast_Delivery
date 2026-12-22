@@ -153,7 +153,7 @@ public class DataSeeder implements ApplicationRunner {
         Object[][] raw = {
                 {"prov-hn", "HN", "Hà Nội", "NORTH", 21.0285, 105.8542, false},
                 {"prov-hp", "HP", "Hải Phòng", "NORTH", 20.8449, 106.6881, false},
-                {"prov-qn", "QN", "Quảng Ninh", "NORTH", 21.0064, 107.2925, false},
+                {"prov-qn", "QN", "Quảng Ninh", "NORTH", 20.9712, 107.0448, false},
                 {"prov-bn", "BN", "Bắc Ninh", "NORTH", 21.1861, 106.0763, false},
                 {"prov-hd", "HD", "Hải Dương", "NORTH", 20.9373, 106.3146, false},
                 {"prov-hy", "HY", "Hưng Yên", "NORTH", 20.6464, 106.0511, false},
@@ -186,7 +186,7 @@ public class DataSeeder implements ApplicationRunner {
                 {"prov-qna", "QNA", "Quảng Nam", "CENTRAL", 15.5736, 108.474, false},
                 {"prov-qng", "QNG", "Quảng Ngãi", "CENTRAL", 15.1214, 108.8044, false},
                 {"prov-bd", "BD", "Bình Định", "CENTRAL", 13.7829, 109.2197, false},
-                {"prov-py", "PY", "Phú Yên", "CENTRAL", 13.0882, 109.2929, false},
+                {"prov-py", "PY", "Phú Yên", "CENTRAL", 13.0882, 109.0929, false},
                 {"prov-kh", "KH", "Khánh Hòa", "CENTRAL", 12.2388, 109.1967, false},
                 {"prov-nt", "NT", "Ninh Thuận", "CENTRAL", 11.5643, 108.9886, false},
                 {"prov-bth", "BTH", "Bình Thuận", "CENTRAL", 10.9289, 108.1021, false},
@@ -198,10 +198,10 @@ public class DataSeeder implements ApplicationRunner {
                 {"prov-hcm", "HCM", "TP. Hồ Chí Minh", "SOUTH", 10.8231, 106.6297, false},
                 {"prov-bdu", "BDU", "Bình Dương", "SOUTH", 11.0, 106.6522, false},
                 {"prov-dna", "DNA", "Đồng Nai", "SOUTH", 10.9574, 106.8427, false},
-                {"prov-brvt", "BRVT", "Bà Rịa – Vũng Tàu", "SOUTH", 10.4114, 107.1362, false},
+                {"prov-brvt", "BRVT", "Bà Rịa – Vũng Tàu", "SOUTH", 10.346, 107.0843, false},
                 {"prov-bp", "BP", "Bình Phước", "SOUTH", 11.535, 106.8832, false},
                 {"prov-tni", "TNI", "Tây Ninh", "SOUTH", 11.3105, 106.0983, false},
-                {"prov-la", "LA", "Long An", "SOUTH", 10.5333, 106.4167, false},
+                {"prov-la", "LA", "Long An", "SOUTH", 10.533, 106.412, false},
                 {"prov-tg", "TG", "Tiền Giang", "SOUTH", 10.36, 106.36, false},
                 {"prov-bt", "BT", "Bến Tre", "SOUTH", 10.2434, 106.3756, false},
                 {"prov-tv", "TV", "Trà Vinh", "SOUTH", 9.9347, 106.3456, false},
@@ -234,6 +234,7 @@ public class DataSeeder implements ApplicationRunner {
     }
 
     private List<HubEntity> seedHubs(List<ProvinceEntity> provinces) {
+        java.util.List<HubEntity> batch = new java.util.ArrayList<>();
         for (ProvinceEntity p : provinces) {
             String hubId = "hub-" + p.getCode().toLowerCase() + "-01";
             if (!hubRepository.existsById(hubId)) {
@@ -250,8 +251,36 @@ public class DataSeeder implements ApplicationRunner {
                 h.setLng(p.getCenterLng());
                 h.setWorkingHours("06:00 - 22:00");
                 h.setActive(true);
-                hubRepository.save(h);
+                batch.add(h);
             }
+            // Seed 14 district/ward post office points per province safely inland (882+ nationwide branches)
+            boolean coastal = java.util.Set.of("QN","TB","ND","NB","TH","NA","HT","QB","QT","HUE","DN","QNA","QNG","BD","PY","KH","NT","BTH","BRVT","HCM","TG","BT","TV","ST","BL","CM").contains(p.getCode());
+            for (int k = 1; k <= 14; k++) {
+                String bcId = "bc-" + p.getCode().toLowerCase() + "-d" + String.format("%02d", k);
+                if (!hubRepository.existsById(bcId)) {
+                    double angle = (k / 14.0) * Math.PI * 2;
+                    double ring = 0.03 + (k % 3) * 0.04;
+                    double dLat = Math.sin(angle) * ring;
+                    double dLng = coastal ? -Math.abs(Math.cos(angle) * ring) - 0.012 : Math.cos(angle) * ring;
+                    HubEntity bc = new HubEntity();
+                    bc.setId(bcId);
+                    bc.setHubCode("BC-" + p.getCode() + "-" + String.format("%02d", k));
+                    bc.setName("Bưu cục Khu vực #" + k + " — " + p.getName());
+                    bc.setProvinceId(p.getId());
+                    bc.setProvinceName(p.getName());
+                    bc.setDistrict("Khu vực " + k + " (" + p.getName() + ")");
+                    bc.setAddress("Số " + (15 + k * 12) + " Đường Trung tâm, " + p.getName());
+                    bc.setHubType("POST_OFFICE");
+                    bc.setLat(Math.min(23.15, Math.max(8.72, p.getCenterLat() + dLat)));
+                    bc.setLng(Math.min(109.25, Math.max(102.95, p.getCenterLng() + dLng)));
+                    bc.setWorkingHours("08:00 - 18:00");
+                    bc.setActive(true);
+                    batch.add(bc);
+                }
+            }
+        }
+        if (!batch.isEmpty()) {
+            hubRepository.saveAll(batch);
         }
         return hubRepository.findAll();
     }
@@ -665,7 +694,7 @@ public class DataSeeder implements ApplicationRunner {
 
             HeroBannerEntity b2 = new HeroBannerEntity();
             b2.setId("bnr-seed-02");
-            b2.setTitle("Hệ Thống Trung Chuyển & 139+ Bưu Cục Phủ Sóng Toàn Quốc");
+            b2.setTitle("Hệ Thống Trung Chuyển & Hơn 1.000 Bưu Cục Phủ Sóng Toàn Quốc");
             b2.setSubtitle("Quét mã phân luồng tự động trong vài giây, tối ưu tải trọng 5 dòng xe đường bộ từ Xe máy đến Container FTL.");
             b2.setImageUrl("/banners/banner-smart-warehouse.jpg");
             b2.setOccasionTag("Vận hành 24/7");

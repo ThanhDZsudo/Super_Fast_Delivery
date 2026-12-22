@@ -111,7 +111,7 @@ function VietnamCorridorMapInner({
   activePolyline,
   truckMarker = null,
   heightClass = 'h-72',
-  scrollZoom = false,
+  scrollZoom = true,
 }: VietnamCorridorMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -211,8 +211,8 @@ function VietnamCorridorMapInner({
         maxTileCacheSize: 50,
         scrollZoom,
         maxBounds: [
-          [96.0, 4.0],
-          [122.0, 27.0],
+          [85.0, 2.0],
+          [132.0, 29.0],
         ],
         attributionControl: false,
       });
@@ -234,7 +234,6 @@ function VietnamCorridorMapInner({
             (layer.type === 'symbol' &&
               (layer.id.includes('place_country') ||
                 layer.id.includes('place_continent') ||
-                layer.id.includes('place_state') ||
                 layer.id.includes('water') ||
                 layer.id.includes('poi'))) ||
             layer.id.includes('building')

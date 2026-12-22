@@ -19,6 +19,7 @@ export function AdminProvincesHubsPage() {
     state.hubs[0]?.id ?? null,
   );
   const [hubModalOpen, setHubModalOpen] = useState(false);
+  const [hubTableLimit, setHubTableLimit] = useState(50);
 
   const [newHubCode, setNewHubCode] = useState('HUB-HN-09');
   const [newHubName, setNewHubName] = useState('Bưu cục Mới Tây Hồ');
@@ -226,6 +227,19 @@ export function AdminProvincesHubsPage() {
                         </td>
                       </tr>
                     ))}
+                    {hubTableLimit < filteredHubs.length && (
+                      <tr>
+                        <td colSpan={4} className="px-4 py-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => setHubTableLimit((n) => n + 50)}
+                            className="rounded-lg border border-[#CBD5E1] px-4 py-1.5 text-xs font-bold text-[#0F4C81] hover:bg-slate-50"
+                          >
+                            Hiển thị thêm ({filteredHubs.length - hubTableLimit} điểm nữa)
+                          </button>
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               ) : (
@@ -239,7 +253,7 @@ export function AdminProvincesHubsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1F5F9]">
-                    {filteredHubs.map((h) => (
+                    {filteredHubs.slice(0, hubTableLimit).map((h) => (
                       <tr
                         key={h.id}
                         onClick={() => setSelectedHubId(h.id)}
@@ -274,6 +288,19 @@ export function AdminProvincesHubsPage() {
                         </td>
                       </tr>
                     ))}
+                    {hubTableLimit < filteredHubs.length && (
+                      <tr>
+                        <td colSpan={4} className="px-4 py-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => setHubTableLimit((n) => n + 50)}
+                            className="rounded-lg border border-[#CBD5E1] px-4 py-1.5 text-xs font-bold text-[#0F4C81] hover:bg-slate-50"
+                          >
+                            Hiển thị thêm ({filteredHubs.length - hubTableLimit} điểm nữa)
+                          </button>
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               )}

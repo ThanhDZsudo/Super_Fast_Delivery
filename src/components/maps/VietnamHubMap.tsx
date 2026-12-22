@@ -7,7 +7,6 @@ import type { Hub } from '../../types/domain';
 import {
   HOANG_SA_ISLANDS,
   TRUONG_SA_ISLANDS,
-  VIETNAM_BOUNDS,
   VIETNAM_SOVEREIGNTY_LABELS,
 } from '../../data/vietnamMapGeo';
 import {
@@ -16,6 +15,11 @@ import {
   VietnamSovereigntyLayer,
   type MapViewportBox,
 } from './VietnamSvgBase';
+
+const VN_VIEW_BOUNDS: [[number, number], [number, number]] = [
+  [102.1, 8.4],
+  [114.6, 23.4],
+];
 
 const CARTO_VOYAGER_STYLE =
   'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json';
@@ -101,9 +105,10 @@ function VietnamHubMapInner({
   onSelectHub,
   userLocation = null,
   mode = 'ghn',
-  leftOverlayPadding = 396,
+  leftOverlayPadding,
   scrollZoom = true,
 }: VietnamHubMapProps) {
+  const effectiveLeftPadding = leftOverlayPadding ?? (mode === 'admin' ? 0 : 396);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const sovereigntyMarkersRef = useRef<maplibregl.Marker[]>([]);
@@ -192,16 +197,16 @@ function VietnamHubMapInner({
         container: el,
         style: CARTO_VOYAGER_STYLE,
         center: [107.6, 15.8],
-        zoom: 5.5,
-        minZoom: 5,
+        zoom: 4.5,
+        minZoom: 3.5,
         maxZoom: 17,
         fadeDuration: 0,
         renderWorldCopies: false,
         maxTileCacheSize: 80,
         scrollZoom,
         maxBounds: [
-          [VIETNAM_BOUNDS.minLng, VIETNAM_BOUNDS.minLat],
-          [VIETNAM_BOUNDS.maxLng, VIETNAM_BOUNDS.maxLat],
+          [85.0, 2.0],
+          [132.0, 29.0],
         ],
         attributionControl: false,
       });
@@ -218,14 +223,13 @@ function VietnamHubMapInner({
         styleLoadedRef.current = true;
         setStyleLoaded(true);
 
-        // Suppress foreign country / marine / heavy POI labels from CARTO base style
+        // Suppress foreign country / continent / generic marine clutter while keeping Vietnamese city names
         const style = map.getStyle();
         for (const layer of style.layers ?? []) {
           if (
             (layer.type === 'symbol' &&
               (layer.id.includes('place_country') ||
                 layer.id.includes('place_continent') ||
-                layer.id.includes('place_state') ||
                 layer.id.includes('water') ||
                 layer.id.includes('poi'))) ||
             layer.id.includes('building')
@@ -270,13 +274,13 @@ function VietnamHubMapInner({
           },
         });
 
-        // GPU-accelerated clustered GeoJSON source for all 139+ hubs (zero DOM marker churn on pan/zoom)
+        // GPU-accelerated clustered GeoJSON source for all nationwide hubs (zero DOM marker churn on pan/zoom)
         map.addSource('hubs-source', {
           type: 'geojson',
           data: hubGeoJsonRef.current,
           cluster: true,
-          clusterMaxZoom: 13,
-          clusterRadius: 52,
+          clusterMaxZoom: 12,
+          clusterRadius: 42,
         });
 
         map.addLayer({
@@ -287,7 +291,7 @@ function VietnamHubMapInner({
           paint: {
             'circle-color': '#F97316',
             'circle-opacity': 0.24,
-            'circle-radius': 24,
+            'circle-radius': ['step', ['get', 'point_count'], 23, 30, 27, 100, 31],
           },
         });
 
@@ -298,7 +302,7 @@ function VietnamHubMapInner({
           filter: ['has', 'point_count'],
           paint: {
             'circle-color': '#F97316',
-            'circle-radius': 18,
+            'circle-radius': ['step', ['get', 'point_count'], 17, 30, 20, 100, 23],
             'circle-stroke-width': 2,
             'circle-stroke-color': '#FFFFFF',
           },
@@ -405,6 +409,17 @@ function VietnamHubMapInner({
             .setLngLat([lbl.lng, lbl.lat])
             .addTo(map);
         });
+
+        // Frame all of Vietnam + Hoang Sa + Truong Sa cleanly clear of any left search overlay
+        map.fitBounds(VN_VIEW_BOUNDS, {
+          padding: {
+            left: effectiveLeftPadding > 0 ? Math.min(effectiveLeftPadding + 16, 408) : 24,
+            top: 20,
+            bottom: 20,
+            right: 20,
+          },
+          duration: 0,
+        });
       });
 
       mapRef.current = map;
@@ -445,7 +460,7 @@ function VietnamHubMapInner({
       map.easeTo({
         center: [selectedHub.lng, selectedHub.lat],
         zoom: Math.max(map.getZoom(), 11.8),
-        padding: { left: leftOverlayPadding, top: 40, bottom: 40, right: 40 },
+        padding: { left: effectiveLeftPadding, top: 40, bottom: 40, right: 40 },
         duration: 420,
       });
       return;
@@ -458,7 +473,7 @@ function VietnamHubMapInner({
         map.easeTo({
           center: [matched[0].lng, matched[0].lat],
           zoom: 11.8,
-          padding: { left: leftOverlayPadding, top: 40, bottom: 40, right: 40 },
+          padding: { left: effectiveLeftPadding, top: 40, bottom: 40, right: 40 },
           duration: 420,
         });
       } else if (matched.length > 1) {
@@ -466,10 +481,10 @@ function VietnamHubMapInner({
         matched.forEach((h) => bounds.extend([h.lng, h.lat]));
         map.fitBounds(bounds, {
           padding: {
-            left: leftOverlayPadding + 40,
-            top: 60,
-            bottom: 60,
-            right: 60,
+            left: effectiveLeftPadding + 32,
+            top: 56,
+            bottom: 56,
+            right: 56,
           },
           maxZoom: 12,
           duration: 420,
@@ -477,10 +492,13 @@ function VietnamHubMapInner({
       }
     } else if (!isFiltering && wasFilteringRef.current) {
       wasFilteringRef.current = false;
-      map.easeTo({
-        center: [107.6, 15.8],
-        zoom: 5.5,
-        padding: { left: 0, top: 0, bottom: 0, right: 0 },
+      map.fitBounds(VN_VIEW_BOUNDS, {
+        padding: {
+          left: effectiveLeftPadding > 0 ? Math.min(effectiveLeftPadding + 16, 408) : 24,
+          top: 20,
+          bottom: 20,
+          right: 20,
+        },
         duration: 420,
       });
     }
@@ -488,7 +506,7 @@ function VietnamHubMapInner({
     selectedHub,
     webglReady,
     styleLoaded,
-    leftOverlayPadding,
+    effectiveLeftPadding,
     isFiltering,
     filteredHubIds,
     allHubs,
@@ -503,20 +521,21 @@ function VietnamHubMapInner({
       userMarkerRef.current = null;
     }
     if (userLocation) {
-      const dot = document.createElement('div');
-      dot.innerHTML =
-        '<div style="width:14px;height:14px;border-radius:999px;background:#0F62FE;border:3px solid #fff;box-shadow:0 0 0 8px rgba(15,98,254,.22);"></div>';
-      userMarkerRef.current = new maplibregl.Marker({ element: dot })
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'display:flex;align-items:center;gap:6px;pointer-events:none;';
+      wrap.innerHTML =
+        '<div style="width:14px;height:14px;border-radius:999px;background:#0F62FE;border:3px solid #fff;box-shadow:0 0 0 8px rgba(15,98,254,.25);"></div><span style="background:#0F62FE;color:#fff;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(15,23,42,.22);">Vị trí của bạn</span>';
+      userMarkerRef.current = new maplibregl.Marker({ element: wrap, anchor: 'left' })
         .setLngLat([userLocation.lng, userLocation.lat])
         .addTo(map);
       map.easeTo({
         center: [userLocation.lng, userLocation.lat],
-        zoom: 12,
-        padding: { left: leftOverlayPadding, top: 40, bottom: 40, right: 40 },
+        zoom: 13,
+        padding: { left: effectiveLeftPadding, top: 40, bottom: 40, right: 40 },
         duration: 420,
       });
     }
-  }, [userLocation, webglReady, styleLoaded, leftOverlayPadding]);
+  }, [userLocation, webglReady, styleLoaded, effectiveLeftPadding]);
 
   // Supercluster + SVG fallback ONLY when WebGL is inactive (jsdom unit tests / GPU-less headless)
   const svgWidth = 1000;

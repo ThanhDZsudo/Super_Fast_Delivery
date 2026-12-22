@@ -142,13 +142,13 @@ export interface GeoLabelPoint {
 }
 
 export const VIETNAM_SOVEREIGNTY_LABELS: GeoLabelPoint[] = [
-  { text: 'VIỆT NAM', lng: 105.4, lat: 19.8, kind: 'COUNTRY' },
-  { text: 'VIỆT NAM', lng: 107.6, lat: 13.4, kind: 'COUNTRY' },
-  { text: 'Vịnh Bắc Bộ', lng: 107.9, lat: 19.6, kind: 'SEA' },
-  { text: 'BIỂN ĐÔNG', lng: 112.2, lat: 13.6, kind: 'SEA' },
-  { text: 'Vịnh Thái Lan', lng: 103.1, lat: 9.6, kind: 'SEA' },
+  { text: 'VIỆT NAM', lng: 105.7, lat: 20.9, kind: 'COUNTRY' },
+  { text: 'VIỆT NAM', lng: 108.2, lat: 13.7, kind: 'COUNTRY' },
+  { text: 'Vịnh Bắc Bộ', lng: 107.8, lat: 19.7, kind: 'SEA' },
+  { text: 'BIỂN ĐÔNG', lng: 112.0, lat: 13.6, kind: 'SEA' },
+  { text: 'Vịnh Thái Lan', lng: 103.3, lat: 9.7, kind: 'SEA' },
   { text: 'Quần đảo Hoàng Sa (Việt Nam)', lng: 112.1, lat: 16.5, kind: 'ARCHIPELAGO' },
-  { text: 'Quần đảo Trường Sa (Việt Nam)', lng: 114.2, lat: 9.6, kind: 'ARCHIPELAGO' },
+  { text: 'Quần đảo Trường Sa (Việt Nam)', lng: 113.5, lat: 9.8, kind: 'ARCHIPELAGO' },
 ];
 
 export const INDOCHINA_BACKDROP_POLYGON: RoutePoint[] = [

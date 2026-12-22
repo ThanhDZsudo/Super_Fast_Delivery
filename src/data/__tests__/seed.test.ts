@@ -21,6 +21,7 @@ describe('Vietnam 63 Provinces and Hub Seed Data', () => {
       ),
     );
     expect(hubProvinceIds.size).toBe(63);
+    expect(INITIAL_HUBS.length).toBeGreaterThanOrEqual(900);
 
     for (const hub of INITIAL_HUBS) {
       expect(hub.lat).toBeGreaterThanOrEqual(8);

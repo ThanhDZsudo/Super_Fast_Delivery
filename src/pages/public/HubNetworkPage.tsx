@@ -5,7 +5,7 @@ import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import {
   extractDistrictsForProvince,
   filterHubs,
-  isInsideVietnamBbox,
+  requestAccurateUserLocation,
   sortHubsByDistance,
 } from '../../components/maps/hubFilter';
 import { VietnamHubMap } from '../../components/maps/VietnamHubMap';
@@ -80,6 +80,8 @@ export function HubNetworkPage() {
   const [selectedHubId, setSelectedHubId] = useState<string | null>(null);
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
+  const [gpsError, setGpsError] = useState<boolean>(false);
+  const [locatingGps, setLocatingGps] = useState(false);
   const [listWindow, setListWindow] = useState<{ key: string; limit: number }>({
     key: '',
     limit: PAGE_SIZE,
@@ -142,30 +144,22 @@ export function HubNetworkPage() {
 
   const selectedProvince = state.provinces.find((p) => p.id === provinceId);
 
-  const handleUseMyLocation = () => {
-    setGpsStatus(null);
-    if (!navigator.geolocation) {
-      setUserLocation({ lat: 21.0368, lng: 105.7824 });
-      setProvinceId('prov-hn');
-      setGpsStatus('Hiển thị 10 bưu cục gần vị trí Cầu Giấy, Hà Nội.');
+  const handleUseMyLocation = async () => {
+    setLocatingGps(true);
+    setGpsError(false);
+    setGpsStatus('Đang lấy định vị GPS chính xác từ thiết bị...');
+    const res = await requestAccurateUserLocation();
+    setLocatingGps(false);
+    if (res.ok && res.coords) {
+      setProvinceId('ALL');
+      setDistrict('ALL');
+      setSelectedHubId(null);
+      setUserLocation({ lat: res.coords.lat, lng: res.coords.lng });
+      setGpsStatus(res.message);
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
-        if (!isInsideVietnamBbox(latitude, longitude)) {
-          setGpsStatus('Vị trí GPS ngoài phạm vi Việt Nam — hiển thị khu vực Hà Nội.');
-          setUserLocation({ lat: 21.0368, lng: 105.7824 });
-          return;
-        }
-        setUserLocation({ lat: latitude, lng: longitude });
-      },
-      () => {
-        setUserLocation({ lat: 21.0368, lng: 105.7824 });
-        setGpsStatus('Không truy cập được GPS trình duyệt — dùng tọa độ mẫu Cầu Giấy, Hà Nội.');
-      },
-      { timeout: 4000 },
-    );
+    setGpsError(true);
+    setGpsStatus(res.message);
   };
 
   const handleClearFilters = useCallback(() => {
@@ -174,6 +168,7 @@ export function HubNetworkPage() {
     setDistrict('ALL');
     setUserLocation(null);
     setGpsStatus(null);
+    setGpsError(false);
     setSelectedHubId(null);
   }, []);
 
@@ -270,17 +265,33 @@ export function HubNetworkPage() {
 
             <button
               type="button"
+              disabled={locatingGps}
               onClick={handleUseMyLocation}
-              className="flex h-9 w-full items-center justify-center gap-2 rounded-full border border-[#D4D4D8] bg-white text-xs font-semibold text-[#0F4C81] hover:bg-slate-50"
+              className="flex h-9 w-full items-center justify-center gap-2 rounded-full border border-[#D4D4D8] bg-white text-xs font-semibold text-[#0F4C81] hover:bg-slate-50 disabled:opacity-60"
             >
-              <LocateFixed className="h-3.5 w-3.5 text-[#F97316]" />
-              Vị trí của tôi
+              <LocateFixed className={`h-3.5 w-3.5 text-[#F97316] ${locatingGps ? 'animate-spin' : ''}`} />
+              {locatingGps ? 'Đang lấy định vị...' : 'Vị trí của tôi'}
             </button>
 
             {gpsStatus && (
-              <p className="text-[11px] font-medium text-[#0F4C81]">
-                {gpsStatus}
-              </p>
+              <div className={`space-y-1 text-[11px] font-medium ${gpsError ? 'text-[#B91C1C]' : 'text-[#0F4C81]'}`}>
+                <p>{gpsStatus}</p>
+                {gpsError && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProvinceId('ALL');
+                      setDistrict('ALL');
+                      setUserLocation({ lat: 21.0368, lng: 105.7824 });
+                      setGpsError(false);
+                      setGpsStatus('Đang dùng tọa độ mẫu Cầu Giấy, Hà Nội (21.0368, 105.7824).');
+                    }}
+                    className="font-bold text-[#C2410C] underline"
+                  >
+                    Dùng thử vị trí mẫu Cầu Giấy, Hà Nội
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
