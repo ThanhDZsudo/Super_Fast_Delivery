@@ -954,6 +954,15 @@ export function HomePage() {
                 <img
                   src={featuredArticle.thumbnailUrl}
                   alt={featuredArticle.title}
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (!img.dataset.fallbackApplied) {
+                      img.dataset.fallbackApplied = '1';
+                      img.src = '/banners/banner-highway-express.jpg';
+                    }
+                  }}
                   className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                 />
                 <span className="absolute top-3 left-3 rounded-full bg-[#F97316] px-3 py-1 text-[10px] font-bold text-white">
@@ -986,6 +995,15 @@ export function HomePage() {
                     <img
                       src={item.thumbnailUrl}
                       alt={item.title}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (!img.dataset.fallbackApplied) {
+                          img.dataset.fallbackApplied = '1';
+                          img.src = '/banners/banner-smart-warehouse.jpg';
+                        }
+                      }}
                       className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                     />
                   </div>

@@ -48,32 +48,45 @@ public class PublicController {
 
     @GetMapping("/bootstrap")
     public ResponseEntity<Map<String, Object>> bootstrap() {
+        var banners = homepageContentService.getActiveBanners();
+        var news = homepageContentService.getActiveNews();
         Map<String, Object> body = Map.of(
                 "brand", "Super Fast Delivery",
                 "provinces", referenceCatalogService.getAllProvinces(),
                 "hubs", referenceCatalogService.getAllHubs(),
                 "pricingRules", referenceCatalogService.getAllPricingRules(),
                 "surchargeConfigs", referenceCatalogService.getAllSurcharges(),
-                "banners", homepageContentService.getActiveBanners(),
-                "news", homepageContentService.getActiveNews()
+                "banners", banners,
+                "news", news
         );
+        CacheControl cc = (banners.isEmpty() || news.isEmpty())
+                ? CacheControl.noStore()
+                : CacheControl.maxAge(5, TimeUnit.MINUTES).cachePublic();
         return ResponseEntity.ok()
-                .cacheControl(CacheControl.maxAge(5, TimeUnit.MINUTES).cachePublic())
+                .cacheControl(cc)
                 .body(body);
     }
 
     @GetMapping("/banners")
     public ResponseEntity<?> activeBanners() {
+        var banners = homepageContentService.getActiveBanners();
+        CacheControl cc = banners.isEmpty()
+                ? CacheControl.noStore()
+                : CacheControl.maxAge(2, TimeUnit.MINUTES).cachePublic();
         return ResponseEntity.ok()
-                .cacheControl(CacheControl.maxAge(2, TimeUnit.MINUTES).cachePublic())
-                .body(homepageContentService.getActiveBanners());
+                .cacheControl(cc)
+                .body(banners);
     }
 
     @GetMapping("/news")
     public ResponseEntity<?> activeNews() {
+        var news = homepageContentService.getActiveNews();
+        CacheControl cc = news.isEmpty()
+                ? CacheControl.noStore()
+                : CacheControl.maxAge(2, TimeUnit.MINUTES).cachePublic();
         return ResponseEntity.ok()
-                .cacheControl(CacheControl.maxAge(2, TimeUnit.MINUTES).cachePublic())
-                .body(homepageContentService.getActiveNews());
+                .cacheControl(cc)
+                .body(news);
     }
 
     @GetMapping("/news/{slug}")

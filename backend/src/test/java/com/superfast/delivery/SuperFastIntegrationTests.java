@@ -337,14 +337,14 @@ class SuperFastIntegrationTests {
     @Test
     @Order(7)
     void homepageHeroBannerSliderArchiveReuseAndLogisticsNewsCrud() throws Exception {
-        // Public endpoints serve seeded 3 active banners & 4 news articles
+        // Public endpoints serve seeded 3 active banners & 32 news articles (4 internal + 14 logistics.gov.vn + 14 vlr.vn)
         mockMvc.perform(get("/api/public/banners"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(3));
 
         mockMvc.perform(get("/api/public/news"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(4));
+                .andExpect(jsonPath("$.length()").value(32));
 
         String adminToken = loginAndGetToken("thanhadmink6@gmail.com", "Thanh29062@6");
         String custToken = loginAndGetToken("khachhang01@superfast.vn", "SfdCustomer@2026!");

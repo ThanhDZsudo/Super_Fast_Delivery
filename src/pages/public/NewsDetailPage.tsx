@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Clock, Phone, Tag } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Clock, ExternalLink, Phone, Tag } from 'lucide-react';
 import { PublicLayout } from '../../layouts/PublicLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import { backendApi } from '../../services/apiClient';
@@ -38,6 +38,17 @@ export function NewsDetailPage() {
   const related = state.newsArticles
     .filter((n) => n.active && n.slug !== slug)
     .slice(0, 3);
+
+  const sourceUrlMatch = article?.content.match(/Xem bài gốc:\s*(https?:\/\/\S+)/i);
+  const sourceLabelMatch = article?.content.match(/Nguồn:\s*(.+)/i);
+  const sourceUrl = sourceUrlMatch ? sourceUrlMatch[1].trim() : null;
+  const sourceLabel = sourceLabelMatch ? sourceLabelMatch[1].trim() : null;
+  const cleanedBody = article
+    ? article.content
+        .replace(/\n*Nguồn:\s*.+/i, '')
+        .replace(/\n*Xem bài gốc:\s*https?:\/\/\S+/i, '')
+        .trim()
+    : '';
 
   if (!article) {
     return (
@@ -77,6 +88,14 @@ export function NewsDetailPage() {
             <img
               src={article.thumbnailUrl}
               alt={article.title}
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (!img.dataset.fallbackApplied) {
+                  img.dataset.fallbackApplied = '1';
+                  img.src = '/banners/banner-highway-express.jpg';
+                }
+              }}
               className="h-full w-full object-cover"
             />
           </div>
@@ -102,8 +121,25 @@ export function NewsDetailPage() {
             </p>
 
             <div className="mt-6 space-y-4 text-sm leading-relaxed whitespace-pre-line text-[#1E293B]">
-              {article.content}
+              {cleanedBody}
             </div>
+
+            {sourceUrl && (
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 text-xs">
+                <span className="font-semibold text-[#334155]">
+                  {sourceLabel ? `Nguồn tham khảo: ${sourceLabel}` : 'Nguồn tham khảo chính thức'}
+                </span>
+                <a
+                  href={sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-bold text-[#0F4C81] hover:text-[#F97316] hover:underline"
+                >
+                  Xem bài viết gốc
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            )}
 
             <div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-[#0B3A63] p-5 text-white">
               <div>
@@ -142,6 +178,15 @@ export function NewsDetailPage() {
                   <img
                     src={r.thumbnailUrl}
                     alt={r.title}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      if (!img.dataset.fallbackApplied) {
+                        img.dataset.fallbackApplied = '1';
+                        img.src = '/banners/banner-smart-warehouse.jpg';
+                      }
+                    }}
                     className="aspect-16/9 w-full rounded-lg object-cover"
                   />
                   <div className="mt-2.5 text-[11px] text-[#64748B]">

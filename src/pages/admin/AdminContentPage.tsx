@@ -61,6 +61,13 @@ const NEWS_CATEGORIES = [
   'Ưu đãi',
   'Vận tải đường bộ',
   'Kiến thức logistics',
+  'Tin Logistics Việt Nam',
+  'Kho bãi & Phân phối',
+  'Giao nhận & Chuyển phát',
+  'Hạ tầng Logistics',
+  'Công nghệ E-Logistics',
+  'Thời sự Logistics',
+  'Logistics Xanh',
 ];
 
 async function compressImageFileToDataUrl(file: File): Promise<string> {
@@ -841,6 +848,7 @@ export function AdminContentPage() {
                     <img
                       src={watchNewsThumb}
                       alt="Thumbnail bài viết"
+                      referrerPolicy="no-referrer"
                       className="mt-2 aspect-16/9 w-full rounded-lg object-cover"
                     />
                   )}
@@ -885,6 +893,15 @@ export function AdminContentPage() {
                   <img
                     src={n.thumbnailUrl}
                     alt={n.title}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      if (!img.dataset.fallbackApplied) {
+                        img.dataset.fallbackApplied = '1';
+                        img.src = '/banners/banner-highway-express.jpg';
+                      }
+                    }}
                     className="aspect-16/9 w-full shrink-0 rounded-xl object-cover sm:w-48"
                   />
                   <div className="flex flex-1 flex-col justify-between">

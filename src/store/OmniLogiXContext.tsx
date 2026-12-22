@@ -299,10 +299,19 @@ function loadStateFromStorage(): OmniLogiXState {
         Array.isArray(parsed.heroBanners) && parsed.heroBanners.length > 0
           ? parsed.heroBanners
           : INITIAL_HERO_BANNERS,
-      newsArticles:
-        Array.isArray(parsed.newsArticles) && parsed.newsArticles.length > 0
-          ? parsed.newsArticles
-          : INITIAL_NEWS_ARTICLES,
+      newsArticles: (() => {
+        if (!Array.isArray(parsed.newsArticles) || parsed.newsArticles.length === 0) {
+          return INITIAL_NEWS_ARTICLES;
+        }
+        const existingIds = new Set(parsed.newsArticles.map((n) => n.id));
+        const existingSlugs = new Set(parsed.newsArticles.map((n) => n.slug));
+        const missing = INITIAL_NEWS_ARTICLES.filter(
+          (n) => !existingIds.has(n.id) && !existingSlugs.has(n.slug),
+        );
+        return missing.length > 0
+          ? [...parsed.newsArticles, ...missing]
+          : parsed.newsArticles;
+      })(),
     };
   } catch {
     return createInitialSeedState();
@@ -357,7 +366,11 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
       if (!alive) return;
       commitState((prev) => {
         let next = prev;
-        if (bannersRes.status === 'fulfilled' && Array.isArray(bannersRes.value)) {
+        if (
+          bannersRes.status === 'fulfilled' &&
+          Array.isArray(bannersRes.value) &&
+          bannersRes.value.length > 0
+        ) {
           const activeIds = new Set(bannersRes.value.map((b) => b.id));
           const archivedLocals = prev.heroBanners.filter(
             (b) => !b.active && !activeIds.has(b.id),
@@ -367,7 +380,11 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
             heroBanners: [...bannersRes.value, ...archivedLocals],
           };
         }
-        if (newsRes.status === 'fulfilled' && Array.isArray(newsRes.value)) {
+        if (
+          newsRes.status === 'fulfilled' &&
+          Array.isArray(newsRes.value) &&
+          newsRes.value.length > 0
+        ) {
           const activeIds = new Set(newsRes.value.map((n) => n.id));
           const hiddenLocals = prev.newsArticles.filter(
             (n) => !n.active && !activeIds.has(n.id),

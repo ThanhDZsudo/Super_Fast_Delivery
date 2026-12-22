@@ -1,11 +1,14 @@
 package com.superfast.delivery.config;
 
 import com.github.benmanes.caffeine.cache.Caffeine;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.cache.caffeine.CaffeineCacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.event.EventListener;
 
 import java.time.Duration;
 
@@ -41,5 +44,16 @@ public class CacheConfig {
                 .expireAfterWrite(Duration.ofHours(12))
                 .recordStats());
         return manager;
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void evictCachesAfterSeed(ApplicationReadyEvent event) {
+        CacheManager manager = event.getApplicationContext().getBean(CacheManager.class);
+        for (String name : manager.getCacheNames()) {
+            Cache cache = manager.getCache(name);
+            if (cache != null) {
+                cache.clear();
+            }
+        }
     }
 }

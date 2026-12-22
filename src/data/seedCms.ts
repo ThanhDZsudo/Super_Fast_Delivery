@@ -1,4 +1,7 @@
 import type { HeroBanner, NewsArticle } from '../types/domain';
+import curatedNewsRaw from './curatedNews.json';
+
+const CURATED_NEWS = curatedNewsRaw as NewsArticle[];
 
 export const INITIAL_HERO_BANNERS: HeroBanner[] = [
   {
@@ -63,7 +66,7 @@ export const INITIAL_HERO_BANNERS: HeroBanner[] = [
   },
 ];
 
-export const INITIAL_NEWS_ARTICLES: NewsArticle[] = [
+export const INTERNAL_SEED_NEWS: NewsArticle[] = [
   {
     id: 'news-seed-01',
     slug: 'super-fast-delivery-thong-bao-lich-van-hanh-tet-duong-lich-2027',
@@ -143,4 +146,13 @@ Khách hàng theo dõi trực tiếp vị trí xe tải, lộ trình tài xế c
     featured: false,
     active: true,
   },
+];
+
+export const INITIAL_NEWS_ARTICLES: NewsArticle[] = [
+  INTERNAL_SEED_NEWS[0],
+  ...CURATED_NEWS.slice(0, 2),
+  INTERNAL_SEED_NEWS[1],
+  ...CURATED_NEWS.slice(2),
+  INTERNAL_SEED_NEWS[2],
+  INTERNAL_SEED_NEWS[3],
 ];

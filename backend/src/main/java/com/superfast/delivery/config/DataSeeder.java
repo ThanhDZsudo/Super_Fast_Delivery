@@ -1,5 +1,7 @@
 package com.superfast.delivery.config;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.superfast.delivery.entity.AuditLogEntity;
 import com.superfast.delivery.entity.CodSettlementEntity;
 import com.superfast.delivery.entity.CustomerProfileEntity;
@@ -39,13 +41,16 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 @Component
 public class DataSeeder implements ApplicationRunner {
@@ -738,89 +743,151 @@ public class DataSeeder implements ApplicationRunner {
             heroBannerRepository.save(b4);
         }
 
-        if (newsArticleRepository.count() == 0) {
-            NewsArticleEntity n1 = new NewsArticleEntity();
-            n1.setId("news-seed-01");
-            n1.setSlug("super-fast-delivery-thong-bao-lich-van-hanh-tet-duong-lich-2027");
-            n1.setTitle("SUPER FAST DELIVERY THÔNG BÁO LỊCH HOẠT ĐỘNG TẾT DƯƠNG LỊCH 2027");
-            n1.setSummary("Nhằm giúp Quý Khách an tâm gửi hàng, duy trì hoạt động kinh doanh thuận lợi dịp Tết Dương lịch 2027, Super Fast Delivery duy trì tiếp nhận & luân chuyển xuyên lễ.");
-            n1.setContent("""
-                    Kính gửi Quý Khách hàng, Chủ Shop TMĐT và Đối tác B2B,
+        Instant baseCreatedAt = Instant.parse("2026-12-22T09:00:00Z");
 
-                    Nhằm bảo đảm chuỗi cung ứng và lưu thông hàng hóa xuyên suốt dịp Tết Dương lịch 2027, Super Fast Delivery trân trọng thông báo kế hoạch vận hành đường bộ toàn quốc 63 Tỉnh/Thành phố:
+        saveNewsIfAbsent(
+                "news-seed-01",
+                "super-fast-delivery-thong-bao-lich-van-hanh-tet-duong-lich-2027",
+                "SUPER FAST DELIVERY THÔNG BÁO LỊCH HOẠT ĐỘNG TẾT DƯƠNG LỊCH 2027",
+                "Nhằm giúp Quý Khách an tâm gửi hàng, duy trì hoạt động kinh doanh thuận lợi dịp Tết Dương lịch 2027, Super Fast Delivery duy trì tiếp nhận & luân chuyển xuyên lễ.",
+                """
+                        Kính gửi Quý Khách hàng, Chủ Shop TMĐT và Đối tác B2B,
 
-                    1. Thời gian lấy hàng và nhận gửi tại Bưu cục:
-                    Các bưu cục trung tâm tại Hà Nội, Đà Nẵng, TP. Hồ Chí Minh và Cần Thơ vẫn mở cửa tiếp nhận đơn hàng từ 08:00 đến 18:00 hằng ngày trong kỳ nghỉ lễ.
+                        Nhằm bảo đảm chuỗi cung ứng và lưu thông hàng hóa xuyên suốt dịp Tết Dương lịch 2027, Super Fast Delivery trân trọng thông báo kế hoạch vận hành đường bộ toàn quốc 63 Tỉnh/Thành phố:
 
-                    2. Tuyến trung chuyển cao tốc Bắc – Nam (CT01):
-                    Các chuyến xe tải 2T, 5T và Container liên miền chạy tăng cường 2 ca/ngày để hạn chế tồn kho đầu năm mới.
+                        1. Thời gian lấy hàng và nhận gửi tại Bưu cục:
+                        Các bưu cục trung tâm tại Hà Nội, Đà Nẵng, TP. Hồ Chí Minh và Cần Thơ vẫn mở cửa tiếp nhận đơn hàng từ 08:00 đến 18:00 hằng ngày trong kỳ nghỉ lễ.
 
-                    3. Lịch đối soát & chuyển khoản COD:
-                    Các phiên COD phát thành công ngày 31/12/2026 và 01/01/2027 sẽ được tự động tổng hợp và giải ngân ngay trong ngày làm việc kế tiếp qua chuyển khoản ngân hàng.
+                        2. Tuyến trung chuyển cao tốc Bắc – Nam (CT01):
+                        Các chuyến xe tải 2T, 5T và Container liên miền chạy tăng cường 2 ca/ngày để hạn chế tồn kho đầu năm mới.
 
-                    Mọi yêu cầu hỗ trợ khẩn cấp vui lòng liên hệ Hotline 0368318206 hoặc Email cskhsfdk6@gmail.com.
-                    """);
-            n1.setThumbnailUrl("/banners/banner-tet-campaign.jpg");
-            n1.setCategory("Lịch vận hành");
-            n1.setPublishedDate("18/12/2026");
-            n1.setFeatured(true);
-            n1.setActive(true);
-            newsArticleRepository.save(n1);
+                        3. Lịch đối soát & chuyển khoản COD:
+                        Các phiên COD phát thành công ngày 31/12/2026 và 01/01/2027 sẽ được tự động tổng hợp và giải ngân ngay trong ngày làm việc kế tiếp qua chuyển khoản ngân hàng.
 
-            NewsArticleEntity n2 = new NewsArticleEntity();
-            n2.setId("news-seed-02");
-            n2.setSlug("uu-dai-cuoc-den-15-phan-tram-cho-shop-tmdt-va-doanh-nghiep");
-            n2.setTitle("Ưu đãi chiết khấu đến 15% & đối soát COD hằng ngày cho Shop TMĐT");
-            n2.setSummary("Đăng ký tài khoản Hạng SHOP hoặc ENTERPRISE ngay hôm nay để nhận chiết khấu cước đường bộ tự động và công cụ AI điền đơn nhanh từ tin nhắn.");
-            n2.setContent("""
-                    Super Fast Delivery triển khai gói ưu đãi đồng hành cùng Shop online và Doanh nghiệp phân phối:
+                        Mọi yêu cầu hỗ trợ khẩn cấp vui lòng liên hệ Hotline 0368318206 hoặc Email cskhsfdk6@gmail.com.
+                        """,
+                "/banners/banner-tet-campaign.jpg",
+                "Lịch vận hành",
+                "18/12/2026",
+                true,
+                baseCreatedAt
+        );
 
-                    - Hạng Shop TMĐT: Chiết khấu trực tiếp 8% trên bảng giá chuẩn, hỗ trợ import file Excel tới 500 đơn/lượt.
-                    - Hạng Doanh nghiệp B2B: Chiết khấu 15%, cấp hạn mức công nợ cuối tháng minh bạch và ưu tiên điều xe tải 5T–Container.
-                    - Tích hợp Trợ lý AI điền đơn nhanh từ đoạn chat Zalo/Facebook chỉ trong 1 giây.
-                    """);
-            n2.setThumbnailUrl("/banners/banner-cod-network.jpg");
-            n2.setCategory("Ưu đãi");
-            n2.setPublishedDate("12/12/2026");
-            n2.setFeatured(false);
-            n2.setActive(true);
-            newsArticleRepository.save(n2);
+        saveNewsIfAbsent(
+                "news-seed-02",
+                "uu-dai-cuoc-den-15-phan-tram-cho-shop-tmdt-va-doanh-nghiep",
+                "Ưu đãi chiết khấu đến 15% & đối soát COD hằng ngày cho Shop TMĐT",
+                "Đăng ký tài khoản Hạng SHOP hoặc ENTERPRISE ngay hôm nay để nhận chiết khấu cước đường bộ tự động và công cụ AI điền đơn nhanh từ tin nhắn.",
+                """
+                        Super Fast Delivery triển khai gói ưu đãi đồng hành cùng Shop online và Doanh nghiệp phân phối:
 
-            NewsArticleEntity n3 = new NewsArticleEntity();
-            n3.setId("news-seed-03");
-            n3.setSlug("rut-ngan-thoi-gian-tuyen-duong-bo-bac-nam-xuong-24h");
-            n3.setTitle("SUPER FAST DELIVERY MỞ RỘNG TUYẾN CAO TỐC BẮC – NAM RÚT NGẮN CÒN 24–36H");
-            n3.setSummary("Kết nối trục Diễn Châu – Bãi Vọt – Cam Lộ – Quy Nhơn cùng luồng điều phối 3 chặng minh bạch giúp đơn liên miền giao nhanh vượt trội.");
-            n3.setContent("""
-                    Đội xe đường dài Super Fast Delivery chính thức đưa vào vận hành luồng chạy thẳng trên tuyến Cao tốc Bắc – Nam (CT01), tối ưu điểm trung chuyển Nghệ An và Đà Nẵng.
+                        - Hạng Shop TMĐT: Chiết khấu trực tiếp 8% trên bảng giá chuẩn, hỗ trợ import file Excel tới 500 đơn/lượt.
+                        - Hạng Doanh nghiệp B2B: Chiết khấu 15%, cấp hạn mức công nợ cuối tháng minh bạch và ưu tiên điều xe tải 5T–Container.
+                        - Tích hợp Trợ lý AI điền đơn nhanh từ đoạn chat Zalo/Facebook chỉ trong 1 giây.
+                        """,
+                "/banners/banner-cod-network.jpg",
+                "Ưu đãi",
+                "12/12/2026",
+                false,
+                baseCreatedAt.minusSeconds(180)
+        );
 
-                    Khách hàng theo dõi trực tiếp vị trí xe tải, lộ trình tài xế chọn và chứng từ e-POD ngay trên trang Tra cứu vận đơn toàn quốc.
-                    """);
-            n3.setThumbnailUrl("/banners/banner-highway-express.jpg");
-            n3.setCategory("Vận tải đường bộ");
-            n3.setPublishedDate("05/12/2026");
-            n3.setFeatured(false);
-            n3.setActive(true);
-            newsArticleRepository.save(n3);
+        seedCuratedExternalNews(baseCreatedAt);
 
-            NewsArticleEntity n4 = new NewsArticleEntity();
-            n4.setId("news-seed-04");
-            n4.setSlug("kinh-nghiem-dong-goi-hang-de-vo-an-toan-khi-van-chuyen");
-            n4.setTitle("QUY CHUẨN ĐÓNG GÓI HÀNG DỄ VỠ & HÀNG CỒNG KỀNH ĐƯỜNG BỘ 2026");
-            n4.setSummary("Hướng dẫn chèn xốp nổ 3 lớp, dán tem cảnh báo và chọn đúng xe Van/Tải 2T giúp giảm tối đa tỷ lệ hư hại khi vận chuyển liên tỉnh.");
-            n4.setContent("""
-                    Với các mặt hàng thủy tinh, gốm sứ, thiết bị điện tử (FRAGILE) hoặc hàng cồng kềnh (BULKY), Super Fast Delivery khuyến nghị:
+        saveNewsIfAbsent(
+                "news-seed-03",
+                "rut-ngan-thoi-gian-tuyen-duong-bo-bac-nam-xuong-24h",
+                "SUPER FAST DELIVERY MỞ RỘNG TUYẾN CAO TỐC BẮC – NAM RÚT NGẮN CÒN 24–36H",
+                "Kết nối trục Diễn Châu – Bãi Vọt – Cam Lộ – Quy Nhơn cùng luồng điều phối 3 chặng minh bạch giúp đơn liên miền giao nhanh vượt trội.",
+                """
+                        Đội xe đường dài Super Fast Delivery chính thức đưa vào vận hành luồng chạy thẳng trên tuyến Cao tốc Bắc – Nam (CT01), tối ưu điểm trung chuyển Nghệ An và Đà Nẵng.
 
-                    1. Bọc chống sốc ít nhất 2 lớp quanh sản phẩm và chèn kín khoảng trống thùng carton 5 lớp.
-                    2. Khai báo đúng phân loại FRAGILE / BULKY để hệ thống tự động chặn ghép xe máy nhỏ không phù hợp, đảm bảo phân bổ cho xe Van hoặc Xe tải 2T–5T an toàn.
-                    3. Với kiện hàng có giá trị khai báo trên 3 triệu đồng, hệ thống kích hoạt bảo hiểm vận tải đường bộ tự động.
-                    """);
-            n4.setThumbnailUrl("/banners/banner-smart-warehouse.jpg");
-            n4.setCategory("Kiến thức logistics");
-            n4.setPublishedDate("28/11/2026");
-            n4.setFeatured(false);
-            n4.setActive(true);
-            newsArticleRepository.save(n4);
+                        Khách hàng theo dõi trực tiếp vị trí xe tải, lộ trình tài xế chọn và chứng từ e-POD ngay trên trang Tra cứu vận đơn toàn quốc.
+                        """,
+                "/banners/banner-highway-express.jpg",
+                "Vận tải đường bộ",
+                "05/12/2026",
+                false,
+                baseCreatedAt.minusSeconds(3000)
+        );
+
+        saveNewsIfAbsent(
+                "news-seed-04",
+                "kinh-nghiem-dong-goi-hang-de-vo-an-toan-khi-van-chuyen",
+                "QUY CHUẨN ĐÓNG GÓI HÀNG DỄ VỠ & HÀNG CỒNG KỀNH ĐƯỜNG BỘ 2026",
+                "Hướng dẫn chèn xốp nổ 3 lớp, dán tem cảnh báo và chọn đúng xe Van/Tải 2T giúp giảm tối đa tỷ lệ hư hại khi vận chuyển liên tỉnh.",
+                """
+                        Với các mặt hàng thủy tinh, gốm sứ, thiết bị điện tử (FRAGILE) hoặc hàng cồng kềnh (BULKY), Super Fast Delivery khuyến nghị:
+
+                        1. Bọc chống sốc ít nhất 2 lớp quanh sản phẩm và chèn kín khoảng trống thùng carton 5 lớp.
+                        2. Khai báo đúng phân loại FRAGILE / BULKY để hệ thống tự động chặn ghép xe máy nhỏ không phù hợp, đảm bảo phân bổ cho xe Van hoặc Xe tải 2T–5T an toàn.
+                        3. Với kiện hàng có giá trị khai báo trên 3 triệu đồng, hệ thống kích hoạt bảo hiểm vận tải đường bộ tự động.
+                        """,
+                "/banners/banner-smart-warehouse.jpg",
+                "Kiến thức logistics",
+                "28/11/2026",
+                false,
+                baseCreatedAt.minusSeconds(3060)
+        );
+    }
+
+    private void seedCuratedExternalNews(Instant baseCreatedAt) {
+        ClassPathResource resource = new ClassPathResource("seed/curated-news.json");
+        if (!resource.exists()) {
+            log.warn("Không tìm thấy seed/curated-news.json — bỏ qua seed tin tức đối tác.");
+            return;
         }
+        try (InputStream in = resource.getInputStream()) {
+            ObjectMapper mapper = new ObjectMapper();
+            List<Map<String, Object>> items = mapper.readValue(in, new TypeReference<>() {});
+            for (int i = 0; i < items.size(); i++) {
+                Map<String, Object> item = items.get(i);
+                long offsetSeconds = (i < 2) ? (i + 1) * 60L : 240L + (i - 2) * 60L;
+                saveNewsIfAbsent(
+                        String.valueOf(item.get("id")),
+                        String.valueOf(item.get("slug")),
+                        String.valueOf(item.get("title")),
+                        String.valueOf(item.get("summary")),
+                        String.valueOf(item.get("content")),
+                        String.valueOf(item.get("thumbnailUrl")),
+                        String.valueOf(item.get("category")),
+                        String.valueOf(item.get("publishedDate")),
+                        Boolean.TRUE.equals(item.get("featured")),
+                        baseCreatedAt.minusSeconds(offsetSeconds)
+                );
+            }
+        } catch (Exception ex) {
+            log.error("Không thể đọc seed/curated-news.json: {}", ex.getMessage());
+        }
+    }
+
+    private void saveNewsIfAbsent(
+            String id,
+            String slug,
+            String title,
+            String summary,
+            String content,
+            String thumbnailUrl,
+            String category,
+            String publishedDate,
+            boolean featured,
+            Instant timestamp) {
+        if (newsArticleRepository.existsById(id) || newsArticleRepository.existsBySlugIgnoreCase(slug)) {
+            return;
+        }
+        NewsArticleEntity entity = new NewsArticleEntity();
+        entity.setId(id);
+        entity.setSlug(slug);
+        entity.setTitle(title);
+        entity.setSummary(summary);
+        entity.setContent(content);
+        entity.setThumbnailUrl(thumbnailUrl);
+        entity.setCategory(category);
+        entity.setPublishedDate(publishedDate);
+        entity.setFeatured(featured);
+        entity.setActive(true);
+        entity.setCreatedAt(timestamp);
+        entity.setUpdatedAt(timestamp);
+        newsArticleRepository.save(entity);
     }
 }

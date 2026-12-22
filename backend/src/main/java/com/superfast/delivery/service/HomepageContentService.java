@@ -39,12 +39,12 @@ public class HomepageContentService {
         this.auditService = auditService;
     }
 
-    @Cacheable(CacheConfig.CACHE_BANNERS_RAM)
+    @Cacheable(value = CacheConfig.CACHE_BANNERS_RAM, unless = "#result.isEmpty()")
     public List<HeroBannerEntity> getActiveBanners() {
         return bannerRepository.findAllByActiveTrueOrderByDisplayOrderAscCreatedAtAsc();
     }
 
-    @Cacheable(CacheConfig.CACHE_NEWS_RAM)
+    @Cacheable(value = CacheConfig.CACHE_NEWS_RAM, unless = "#result.isEmpty()")
     public List<NewsArticleEntity> getActiveNews() {
         return newsRepository.findAllByActiveTrueOrderByFeaturedDescCreatedAtDesc();
     }

@@ -116,4 +116,26 @@ describe('Public Portal & GHN-Style Vietnam Map Pages', () => {
     expect(screen.queryByText(/405\/15 Xô Viết Nghệ Tĩnh/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/LinkedIn/i)).not.toBeInTheDocument();
   });
+
+  it('displays 14 curated articles each from logistics.gov.vn and vlr.vn on /tin-tuc with source filters and pagination', () => {
+    render(
+      <OmniLogiXStoreProvider>
+        <MemoryRouter initialEntries={['/tin-tuc']}>
+          <Routes>
+            <Route path="/tin-tuc" element={<NewsListPage />} />
+          </Routes>
+        </MemoryRouter>
+      </OmniLogiXStoreProvider>,
+    );
+
+    expect(screen.getByText(/32 bài viết phù hợp/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /logistics\.gov\.vn \(14\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /vlr\.vn \(14\)/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /vlr\.vn \(14\)/i }));
+    expect(screen.getByText(/14 bài viết phù hợp/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /logistics\.gov\.vn \(14\)/i }));
+    expect(screen.getByText(/14 bài viết phù hợp/i)).toBeInTheDocument();
+  });
 });
