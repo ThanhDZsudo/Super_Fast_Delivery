@@ -4,9 +4,11 @@ import type {
   CustomerProfile,
   DriverProfile,
   FailedCallLog,
+  HeroBanner,
   Hub,
   Invoice,
   Manifest,
+  NewsArticle,
   Order,
   OrderStatusHistory,
   PricingRule,
@@ -18,11 +20,14 @@ import type {
 } from '../types/domain';
 import { INITIAL_HUBS } from './hubs';
 import { PROVINCES_63 } from './provinces63';
+import { INITIAL_HERO_BANNERS, INITIAL_NEWS_ARTICLES } from './seedCms';
 import { buildVietnamCorridorPolyline } from './vietnamMapGeo';
 
 export interface OmniLogiXState {
   provinces: Province[];
   hubs: Hub[];
+  heroBanners: HeroBanner[];
+  newsArticles: NewsArticle[];
   users: User[];
   customerProfiles: CustomerProfile[];
   driverProfiles: DriverProfile[];
@@ -1615,6 +1620,8 @@ export function createInitialSeedState(): OmniLogiXState {
   return {
     provinces: PROVINCES_63,
     hubs: INITIAL_HUBS,
+    heroBanners: INITIAL_HERO_BANNERS,
+    newsArticles: INITIAL_NEWS_ARTICLES,
     users,
     customerProfiles,
     driverProfiles,

@@ -1,5 +1,11 @@
 import type { FieldValues, Path, UseFormSetError } from 'react-hook-form';
-import type { AdminPermission, ManagedRegion, UserRole } from '../types/domain';
+import type {
+  AdminPermission,
+  HeroBanner,
+  ManagedRegion,
+  NewsArticle,
+  UserRole,
+} from '../types/domain';
 
 export interface BackendUserDto {
   id: string;
@@ -311,5 +317,87 @@ export const backendApi = {
       method: 'POST',
       body: JSON.stringify({ text }),
     });
+  },
+
+  listPublicBanners() {
+    return apiFetch<HeroBanner[]>('/api/public/banners');
+  },
+
+  listPublicNews() {
+    return apiFetch<NewsArticle[]>('/api/public/news');
+  },
+
+  getPublicNewsBySlug(slug: string) {
+    return apiFetch<NewsArticle>(`/api/public/news/${encodeURIComponent(slug)}`);
+  },
+
+  listAdminBanners() {
+    return apiFetch<HeroBanner[]>('/api/admin/cms/banners');
+  },
+
+  createAdminBanner(payload: Omit<HeroBanner, 'id' | 'updatedBy' | 'updatedAt'>) {
+    return apiFetch<HeroBanner>('/api/admin/cms/banners', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateAdminBanner(
+    id: string,
+    payload: Omit<HeroBanner, 'id' | 'updatedBy' | 'updatedAt'>,
+  ) {
+    return apiFetch<HeroBanner>(`/api/admin/cms/banners/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  toggleAdminBanner(id: string) {
+    return apiFetch<HeroBanner>(
+      `/api/admin/cms/banners/${encodeURIComponent(id)}/toggle`,
+      { method: 'PATCH' },
+    );
+  },
+
+  deleteAdminBanner(id: string) {
+    return apiFetch<{ message: string }>(
+      `/api/admin/cms/banners/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  listAdminNews() {
+    return apiFetch<NewsArticle[]>('/api/admin/cms/news');
+  },
+
+  createAdminNews(payload: Omit<NewsArticle, 'id' | 'slug'> & { slug?: string }) {
+    return apiFetch<NewsArticle>('/api/admin/cms/news', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateAdminNews(
+    id: string,
+    payload: Omit<NewsArticle, 'id' | 'slug'> & { slug?: string },
+  ) {
+    return apiFetch<NewsArticle>(`/api/admin/cms/news/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  toggleAdminNews(id: string) {
+    return apiFetch<NewsArticle>(
+      `/api/admin/cms/news/${encodeURIComponent(id)}/toggle`,
+      { method: 'PATCH' },
+    );
+  },
+
+  deleteAdminNews(id: string) {
+    return apiFetch<{ message: string }>(
+      `/api/admin/cms/news/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    );
   },
 };

@@ -398,3 +398,33 @@ export interface QuoteBreakdown {
     reason?: string;
   };
 }
+
+export interface HeroBanner {
+  id: string;
+  title: string;
+  subtitle: string;
+  imageUrl: string;
+  occasionTag: string;
+  ctaLabel: string;
+  ctaLink: string;
+  secondaryCtaLabel?: string | null;
+  secondaryCtaLink?: string | null;
+  displayOrder: number;
+  active: boolean;
+  updatedBy?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface NewsArticle {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  content: string;
+  thumbnailUrl: string;
+  category: string;
+  publishedDate: string;
+  featured: boolean;
+  active: boolean;
+}
+

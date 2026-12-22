@@ -33,6 +33,7 @@ interface VietnamHubMapProps {
   userLocation?: { lat: number; lng: number } | null;
   mode?: 'ghn' | 'admin';
   leftOverlayPadding?: number;
+  scrollZoom?: boolean;
 }
 
 function buildTeardropImageData(
@@ -101,6 +102,7 @@ function VietnamHubMapInner({
   userLocation = null,
   mode = 'ghn',
   leftOverlayPadding = 396,
+  scrollZoom = true,
 }: VietnamHubMapProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -196,6 +198,7 @@ function VietnamHubMapInner({
         fadeDuration: 0,
         renderWorldCopies: false,
         maxTileCacheSize: 80,
+        scrollZoom,
         maxBounds: [
           [VIETNAM_BOUNDS.minLng, VIETNAM_BOUNDS.minLat],
           [VIETNAM_BOUNDS.maxLng, VIETNAM_BOUNDS.maxLat],
@@ -419,7 +422,7 @@ function VietnamHubMapInner({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [scrollZoom]);
 
   // Push updated GeoJSON data directly into MapLibre GPU worker (<1ms, no DOM churn)
   useEffect(() => {

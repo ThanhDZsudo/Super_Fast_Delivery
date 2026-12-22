@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   BadgeDollarSign,
   Bot,
+  Images,
   Landmark,
   LayoutDashboard,
   MapPinned,
@@ -64,6 +65,12 @@ export function AdminLayout({ children }: { children: ReactNode }) {
       icon: <Landmark className="h-4 w-4" />,
     });
   }
+
+  navItems.push({
+    to: '/admin/cms',
+    label: 'Banner & Tin tức',
+    icon: <Images className="h-4 w-4" />,
+  });
 
   if (currentUser?.isSuperAdmin) {
     navItems.push({

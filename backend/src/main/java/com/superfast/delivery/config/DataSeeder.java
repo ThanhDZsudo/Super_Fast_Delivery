@@ -4,8 +4,10 @@ import com.superfast.delivery.entity.AuditLogEntity;
 import com.superfast.delivery.entity.CodSettlementEntity;
 import com.superfast.delivery.entity.CustomerProfileEntity;
 import com.superfast.delivery.entity.DriverProfileEntity;
+import com.superfast.delivery.entity.HeroBannerEntity;
 import com.superfast.delivery.entity.HubEntity;
 import com.superfast.delivery.entity.InvoiceEntity;
+import com.superfast.delivery.entity.NewsArticleEntity;
 import com.superfast.delivery.entity.OrderEntity;
 import com.superfast.delivery.entity.OrderStatusHistoryEntity;
 import com.superfast.delivery.entity.PricingRuleEntity;
@@ -18,8 +20,10 @@ import com.superfast.delivery.repository.AuditLogRepository;
 import com.superfast.delivery.repository.CodSettlementRepository;
 import com.superfast.delivery.repository.CustomerProfileRepository;
 import com.superfast.delivery.repository.DriverProfileRepository;
+import com.superfast.delivery.repository.HeroBannerRepository;
 import com.superfast.delivery.repository.HubRepository;
 import com.superfast.delivery.repository.InvoiceRepository;
+import com.superfast.delivery.repository.NewsArticleRepository;
 import com.superfast.delivery.repository.OrderRepository;
 import com.superfast.delivery.repository.OrderStatusHistoryRepository;
 import com.superfast.delivery.repository.PricingRuleRepository;
@@ -79,6 +83,8 @@ public class DataSeeder implements ApplicationRunner {
     private final CodSettlementRepository codSettlementRepository;
     private final InvoiceRepository invoiceRepository;
     private final AuditLogRepository auditLogRepository;
+    private final HeroBannerRepository heroBannerRepository;
+    private final NewsArticleRepository newsArticleRepository;
     private final PasswordEncoder passwordEncoder;
 
     private final String superAdminEmail;
@@ -99,6 +105,8 @@ public class DataSeeder implements ApplicationRunner {
             CodSettlementRepository codSettlementRepository,
             InvoiceRepository invoiceRepository,
             AuditLogRepository auditLogRepository,
+            HeroBannerRepository heroBannerRepository,
+            NewsArticleRepository newsArticleRepository,
             PasswordEncoder passwordEncoder,
             @Value("${app.super-admin.email:}") String superAdminEmail,
             @Value("${app.super-admin.password:}") String superAdminPassword) {
@@ -116,6 +124,8 @@ public class DataSeeder implements ApplicationRunner {
         this.codSettlementRepository = codSettlementRepository;
         this.invoiceRepository = invoiceRepository;
         this.auditLogRepository = auditLogRepository;
+        this.heroBannerRepository = heroBannerRepository;
+        this.newsArticleRepository = newsArticleRepository;
         this.passwordEncoder = passwordEncoder;
         this.superAdminEmail = superAdminEmail == null ? "" : superAdminEmail.trim();
         this.superAdminPassword = superAdminPassword == null ? "" : superAdminPassword.trim();
@@ -134,6 +144,7 @@ public class DataSeeder implements ApplicationRunner {
         seedDrivers(provinces, hubs);
         seedOrders90(customers, provinces);
         seedSampleCodAndAudit(customers);
+        seedHeroBannersAndNews();
         log.info("Super Fast Delivery DataSeeder ready: {} provinces, {} hubs, {} users, {} orders",
                 provinceRepository.count(), hubRepository.count(), userRepository.count(), orderRepository.count());
     }
@@ -632,6 +643,155 @@ public class DataSeeder implements ApplicationRunner {
             logEntry.setCategory("STAFF");
             logEntry.setCreatedAt("22/12/2026 09:00");
             auditLogRepository.save(logEntry);
+        }
+    }
+
+    private void seedHeroBannersAndNews() {
+        if (heroBannerRepository.count() == 0) {
+            HeroBannerEntity b1 = new HeroBannerEntity();
+            b1.setId("bnr-seed-01");
+            b1.setTitle("Vận tải Đường bộ Toàn quốc — Siêu Tốc & Minh Bạch");
+            b1.setSubtitle("Kết nối 63 Tỉnh/Thành phố bằng mạng lưới cao tốc Bắc – Nam, cước phí tự động theo mốc Tỉnh và theo dõi thời gian thực từng chặng.");
+            b1.setImageUrl("/banners/banner-highway-express.jpg");
+            b1.setOccasionTag("Mặc định");
+            b1.setCtaLabel("Tạo đơn ngay");
+            b1.setCtaLink("/portal/orders/create");
+            b1.setSecondaryCtaLabel("Ước tính cước");
+            b1.setSecondaryCtaLink("/uoc-tinh-cuoc");
+            b1.setDisplayOrder(1);
+            b1.setActive(true);
+            b1.setUpdatedBy("Hệ thống Super Fast Delivery");
+            heroBannerRepository.save(b1);
+
+            HeroBannerEntity b2 = new HeroBannerEntity();
+            b2.setId("bnr-seed-02");
+            b2.setTitle("Hệ Thống Trung Chuyển & 139+ Bưu Cục Phủ Sóng Toàn Quốc");
+            b2.setSubtitle("Quét mã phân luồng tự động trong vài giây, tối ưu tải trọng 5 dòng xe đường bộ từ Xe máy đến Container FTL.");
+            b2.setImageUrl("/banners/banner-smart-warehouse.jpg");
+            b2.setOccasionTag("Vận hành 24/7");
+            b2.setCtaLabel("Tìm bưu cục gần bạn");
+            b2.setCtaLink("/mang-luoi-buu-cuc");
+            b2.setSecondaryCtaLabel("Tra cứu vận đơn");
+            b2.setSecondaryCtaLink("/tra-cuu");
+            b2.setDisplayOrder(2);
+            b2.setActive(true);
+            b2.setUpdatedBy("Hệ thống Super Fast Delivery");
+            heroBannerRepository.save(b2);
+
+            HeroBannerEntity b3 = new HeroBannerEntity();
+            b3.setId("bnr-seed-03");
+            b3.setTitle("Đối Soát COD Minh Bạch — Chiết Khấu Tới 15% Cho Shop & B2B");
+            b3.setSubtitle("Chốt phiên chuyển khoản nhanh hàng ngày, hỗ trợ nhập file Excel 500 đơn chỉ 1 chạm và AI bóc tách tin nhắn khách.");
+            b3.setImageUrl("/banners/banner-cod-network.jpg");
+            b3.setOccasionTag("Ưu đãi Shop TMĐT");
+            b3.setCtaLabel("Đăng ký Shop ngay");
+            b3.setCtaLink("/register");
+            b3.setSecondaryCtaLabel("Xem tin ưu đãi");
+            b3.setSecondaryCtaLink("/tin-tuc");
+            b3.setDisplayOrder(3);
+            b3.setActive(true);
+            b3.setUpdatedBy("Hệ thống Super Fast Delivery");
+            heroBannerRepository.save(b3);
+
+            HeroBannerEntity b4 = new HeroBannerEntity();
+            b4.setId("bnr-seed-tet-01");
+            b4.setTitle("Chiến Dịch Giao Hàng Xuyên Tết 2027 — Không Nghỉ Lễ");
+            b4.setSubtitle("Banner mẫu lưu kho theo dịp Lễ/Tết để Admin kích hoạt lại chỉ với 1 bấm khi vào mùa cao điểm cuối năm.");
+            b4.setImageUrl("/banners/banner-tet-campaign.jpg");
+            b4.setOccasionTag("Tết Nguyên Đán");
+            b4.setCtaLabel("Xem lịch vận hành Tết");
+            b4.setCtaLink("/tin-tuc/super-fast-delivery-thong-bao-lich-van-hanh-tet-duong-lich-2027");
+            b4.setSecondaryCtaLabel("Tạo đơn ngay");
+            b4.setSecondaryCtaLink("/portal/orders/create");
+            b4.setDisplayOrder(4);
+            b4.setActive(false);
+            b4.setUpdatedBy("Hệ thống Super Fast Delivery");
+            heroBannerRepository.save(b4);
+        }
+
+        if (newsArticleRepository.count() == 0) {
+            NewsArticleEntity n1 = new NewsArticleEntity();
+            n1.setId("news-seed-01");
+            n1.setSlug("super-fast-delivery-thong-bao-lich-van-hanh-tet-duong-lich-2027");
+            n1.setTitle("SUPER FAST DELIVERY THÔNG BÁO LỊCH HOẠT ĐỘNG TẾT DƯƠNG LỊCH 2027");
+            n1.setSummary("Nhằm giúp Quý Khách an tâm gửi hàng, duy trì hoạt động kinh doanh thuận lợi dịp Tết Dương lịch 2027, Super Fast Delivery duy trì tiếp nhận & luân chuyển xuyên lễ.");
+            n1.setContent("""
+                    Kính gửi Quý Khách hàng, Chủ Shop TMĐT và Đối tác B2B,
+
+                    Nhằm bảo đảm chuỗi cung ứng và lưu thông hàng hóa xuyên suốt dịp Tết Dương lịch 2027, Super Fast Delivery trân trọng thông báo kế hoạch vận hành đường bộ toàn quốc 63 Tỉnh/Thành phố:
+
+                    1. Thời gian lấy hàng và nhận gửi tại Bưu cục:
+                    Các bưu cục trung tâm tại Hà Nội, Đà Nẵng, TP. Hồ Chí Minh và Cần Thơ vẫn mở cửa tiếp nhận đơn hàng từ 08:00 đến 18:00 hằng ngày trong kỳ nghỉ lễ.
+
+                    2. Tuyến trung chuyển cao tốc Bắc – Nam (CT01):
+                    Các chuyến xe tải 2T, 5T và Container liên miền chạy tăng cường 2 ca/ngày để hạn chế tồn kho đầu năm mới.
+
+                    3. Lịch đối soát & chuyển khoản COD:
+                    Các phiên COD phát thành công ngày 31/12/2026 và 01/01/2027 sẽ được tự động tổng hợp và giải ngân ngay trong ngày làm việc kế tiếp qua chuyển khoản ngân hàng.
+
+                    Mọi yêu cầu hỗ trợ khẩn cấp vui lòng liên hệ Hotline 0368318206 hoặc Email cskhsfdk6@gmail.com.
+                    """);
+            n1.setThumbnailUrl("/banners/banner-tet-campaign.jpg");
+            n1.setCategory("Lịch vận hành");
+            n1.setPublishedDate("18/12/2026");
+            n1.setFeatured(true);
+            n1.setActive(true);
+            newsArticleRepository.save(n1);
+
+            NewsArticleEntity n2 = new NewsArticleEntity();
+            n2.setId("news-seed-02");
+            n2.setSlug("uu-dai-cuoc-den-15-phan-tram-cho-shop-tmdt-va-doanh-nghiep");
+            n2.setTitle("Ưu đãi chiết khấu đến 15% & đối soát COD hằng ngày cho Shop TMĐT");
+            n2.setSummary("Đăng ký tài khoản Hạng SHOP hoặc ENTERPRISE ngay hôm nay để nhận chiết khấu cước đường bộ tự động và công cụ AI điền đơn nhanh từ tin nhắn.");
+            n2.setContent("""
+                    Super Fast Delivery triển khai gói ưu đãi đồng hành cùng Shop online và Doanh nghiệp phân phối:
+
+                    - Hạng Shop TMĐT: Chiết khấu trực tiếp 8% trên bảng giá chuẩn, hỗ trợ import file Excel tới 500 đơn/lượt.
+                    - Hạng Doanh nghiệp B2B: Chiết khấu 15%, cấp hạn mức công nợ cuối tháng minh bạch và ưu tiên điều xe tải 5T–Container.
+                    - Tích hợp Trợ lý AI điền đơn nhanh từ đoạn chat Zalo/Facebook chỉ trong 1 giây.
+                    """);
+            n2.setThumbnailUrl("/banners/banner-cod-network.jpg");
+            n2.setCategory("Ưu đãi");
+            n2.setPublishedDate("12/12/2026");
+            n2.setFeatured(false);
+            n2.setActive(true);
+            newsArticleRepository.save(n2);
+
+            NewsArticleEntity n3 = new NewsArticleEntity();
+            n3.setId("news-seed-03");
+            n3.setSlug("rut-ngan-thoi-gian-tuyen-duong-bo-bac-nam-xuong-24h");
+            n3.setTitle("SUPER FAST DELIVERY MỞ RỘNG TUYẾN CAO TỐC BẮC – NAM RÚT NGẮN CÒN 24–36H");
+            n3.setSummary("Kết nối trục Diễn Châu – Bãi Vọt – Cam Lộ – Quy Nhơn cùng luồng điều phối 3 chặng minh bạch giúp đơn liên miền giao nhanh vượt trội.");
+            n3.setContent("""
+                    Đội xe đường dài Super Fast Delivery chính thức đưa vào vận hành luồng chạy thẳng trên tuyến Cao tốc Bắc – Nam (CT01), tối ưu điểm trung chuyển Nghệ An và Đà Nẵng.
+
+                    Khách hàng theo dõi trực tiếp vị trí xe tải, lộ trình tài xế chọn và chứng từ e-POD ngay trên trang Tra cứu vận đơn toàn quốc.
+                    """);
+            n3.setThumbnailUrl("/banners/banner-highway-express.jpg");
+            n3.setCategory("Vận tải đường bộ");
+            n3.setPublishedDate("05/12/2026");
+            n3.setFeatured(false);
+            n3.setActive(true);
+            newsArticleRepository.save(n3);
+
+            NewsArticleEntity n4 = new NewsArticleEntity();
+            n4.setId("news-seed-04");
+            n4.setSlug("kinh-nghiem-dong-goi-hang-de-vo-an-toan-khi-van-chuyen");
+            n4.setTitle("QUY CHUẨN ĐÓNG GÓI HÀNG DỄ VỠ & HÀNG CỒNG KỀNH ĐƯỜNG BỘ 2026");
+            n4.setSummary("Hướng dẫn chèn xốp nổ 3 lớp, dán tem cảnh báo và chọn đúng xe Van/Tải 2T giúp giảm tối đa tỷ lệ hư hại khi vận chuyển liên tỉnh.");
+            n4.setContent("""
+                    Với các mặt hàng thủy tinh, gốm sứ, thiết bị điện tử (FRAGILE) hoặc hàng cồng kềnh (BULKY), Super Fast Delivery khuyến nghị:
+
+                    1. Bọc chống sốc ít nhất 2 lớp quanh sản phẩm và chèn kín khoảng trống thùng carton 5 lớp.
+                    2. Khai báo đúng phân loại FRAGILE / BULKY để hệ thống tự động chặn ghép xe máy nhỏ không phù hợp, đảm bảo phân bổ cho xe Van hoặc Xe tải 2T–5T an toàn.
+                    3. Với kiện hàng có giá trị khai báo trên 3 triệu đồng, hệ thống kích hoạt bảo hiểm vận tải đường bộ tự động.
+                    """);
+            n4.setThumbnailUrl("/banners/banner-smart-warehouse.jpg");
+            n4.setCategory("Kiến thức logistics");
+            n4.setPublishedDate("28/11/2026");
+            n4.setFeatured(false);
+            n4.setActive(true);
+            newsArticleRepository.save(n4);
         }
     }
 }

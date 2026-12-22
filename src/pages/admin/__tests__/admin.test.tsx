@@ -9,6 +9,7 @@ import { AdminCodSettlementsPage } from '../AdminCodSettlementsPage';
 import { AdminProvincesHubsPage } from '../AdminProvincesHubsPage';
 import { AdminDashboardPage } from '../AdminDashboardPage';
 import { AdminAiSettingsPage } from '../AdminAiSettingsPage';
+import { AdminContentPage } from '../AdminContentPage';
 import { AiChatbotWidget } from '../../../components/shared/AiChatbotWidget';
 
 function SubAdminWrapper({
@@ -206,5 +207,30 @@ describe('Admin Governance, Pricing Matrix, Fleet Approval & COD Workflows', () 
       screen.getByRole('button', { name: /Mở Trợ lý AI Chatbot/i }),
     );
     expect(screen.getByText(/AI Copilot & MCP Tools/i)).toBeInTheDocument();
+  });
+
+  it('allows Admin to add unlimited sliding banners and reactivate archived occasion banners', async () => {
+    const { container } = render(
+      <OmniLogiXStoreProvider>
+        <SubAdminWrapper email="subadmin.north@superfast.vn">
+          <MemoryRouter initialEntries={['/admin/cms']}>
+            <Routes>
+              <Route path="/admin/cms" element={<AdminContentPage />} />
+            </Routes>
+          </MemoryRouter>
+        </SubAdminWrapper>
+      </OmniLogiXStoreProvider>,
+    );
+
+    expect(
+      screen.getByText(/Quản trị Banner Trượt Trang chủ & Tin tức Logistics/i),
+    ).toBeInTheDocument();
+    expect(container.querySelector('form')?.hasAttribute('novalidate')).toBe(true);
+
+    // Seeded Tet banner is archived by default so Admin can reuse it with 1 click
+    const reactivateBtn = screen.getByRole('button', { name: /Kích hoạt lại/i });
+    fireEvent.click(reactivateBtn);
+
+    expect(await screen.findByText(/trượt lại trên Trang chủ/i)).toBeInTheDocument();
   });
 });

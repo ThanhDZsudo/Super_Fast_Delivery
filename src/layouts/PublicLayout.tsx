@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { BrandLogo } from '../components/ui/BrandLogo';
+import { SiteFooter } from '../components/shared/SiteFooter';
 import { useOmniLogiXStore } from '../store/OmniLogiXContext';
 
 const PUBLIC_NAV_ITEMS = [
@@ -8,6 +9,7 @@ const PUBLIC_NAV_ITEMS = [
   { to: '/tra-cuu/SFD-2612-88412', label: 'Tra cứu vận đơn', end: false },
   { to: '/uoc-tinh-cuoc', label: 'Ước tính cước', end: true },
   { to: '/mang-luoi-buu-cuc', label: 'Mạng lưới bưu cục', end: true },
+  { to: '/tin-tuc', label: 'Tin tức', end: false },
 ] as const;
 
 const ROLE_PORTAL_LINK = {
@@ -19,8 +21,10 @@ const ROLE_PORTAL_LINK = {
 
 export const PublicLayout = memo(function PublicLayout({
   children,
+  hideFooter = false,
 }: {
   children: ReactNode;
+  hideFooter?: boolean;
 }) {
   const { currentUser, logout } = useOmniLogiXStore();
 
@@ -89,6 +93,7 @@ export const PublicLayout = memo(function PublicLayout({
       </header>
 
       <div className="flex-1">{children}</div>
+      {!hideFooter && <SiteFooter />}
     </div>
   );
 });

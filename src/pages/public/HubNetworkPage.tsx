@@ -189,7 +189,7 @@ export function HubNetworkPage() {
   };
 
   return (
-    <PublicLayout>
+    <PublicLayout hideFooter>
       <div className="relative h-[calc(100vh-64px)] w-full overflow-hidden">
         {/* Full-bleed Vietnam-only GHN-style GPU-clustered Map */}
         <VietnamHubMap

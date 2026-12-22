@@ -104,6 +104,10 @@ public class DynamicRedisCacheService {
 
     public void clearAllCaches(ReferenceCatalogService catalogService) {
         catalogService.evictAllReferenceCaches();
+        for (String name : java.util.List.of(CacheConfig.CACHE_BANNERS_RAM, CacheConfig.CACHE_NEWS_RAM)) {
+            org.springframework.cache.Cache c = cacheManager.getCache(name);
+            if (c != null) c.clear();
+        }
         fallbackMap.clear();
         l2Evictions.incrementAndGet();
         if (redisTemplate != null) {
@@ -125,12 +129,14 @@ public class DynamicRedisCacheService {
         long l1TotalMisses = 0;
         long l1TotalSize = 0;
 
-        for (String name : List.of(
+        for (String name : java.util.List.of(
                 CacheConfig.CACHE_PROVINCES_RAM,
                 CacheConfig.CACHE_HUBS_RAM,
                 CacheConfig.CACHE_PRICING_RAM,
                 CacheConfig.CACHE_SURCHARGES_RAM,
-                CacheConfig.CACHE_AI_CONFIG_RAM)) {
+                CacheConfig.CACHE_AI_CONFIG_RAM,
+                CacheConfig.CACHE_BANNERS_RAM,
+                CacheConfig.CACHE_NEWS_RAM)) {
             org.springframework.cache.Cache springCache = cacheManager.getCache(name);
             if (springCache instanceof CaffeineCache cc) {
                 Cache<Object, Object> nativeCache = cc.getNativeCache();
@@ -154,7 +160,7 @@ public class DynamicRedisCacheService {
         return Map.of(
                 "l1Ram", Map.of(
                         "engine", "Caffeine JVM RAM (Static Master Data)",
-                        "datasets", java.util.List.of("63 Tỉnh/TP", "139+ Kho/Bưu cục", "Bảng giá 3 chiến lược", "Phụ phí", "Cấu hình AI"),
+                        "datasets", java.util.List.of("63 Tỉnh/TP", "139+ Kho/Bưu cục", "Bảng giá 3 chiến lược", "Phụ phí", "Cấu hình AI", "Banner Trang chủ", "Tin tức Logistics"),
                         "totalEntries", l1TotalSize,
                         "hits", l1TotalHits,
                         "misses", l1TotalMisses,

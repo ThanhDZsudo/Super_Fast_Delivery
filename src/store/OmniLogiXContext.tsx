@@ -18,9 +18,11 @@ import type {
   DeliveryModel,
   DriverProfile,
   FeePayer,
+  HeroBanner,
   Hub,
   ManagedRegion,
   Manifest,
+  NewsArticle,
   Order,
   OrderStatus,
   PricingModel,
@@ -35,6 +37,7 @@ import type {
   CargoType,
 } from '../types/domain';
 import { createInitialSeedState, type OmniLogiXState } from '../data/seed';
+import { INITIAL_HERO_BANNERS, INITIAL_NEWS_ARTICLES } from '../data/seedCms';
 import {
   calculatePricingQuote,
   validatePricingRuleOverlap,
@@ -256,6 +259,17 @@ interface OmniLogiXContextValue {
     bankRef: string,
     cutoffDate: string,
   ) => ActionResult<CodSettlement>;
+  syncAdminCmsFromBackend: () => Promise<void>;
+  saveHeroBanner: (
+    payload: Omit<HeroBanner, 'id' | 'updatedBy' | 'updatedAt'> & { id?: string },
+  ) => Promise<ActionResult<HeroBanner>>;
+  toggleHeroBanner: (id: string) => Promise<ActionResult<HeroBanner>>;
+  deleteHeroBanner: (id: string) => Promise<ActionResult<void>>;
+  saveNewsArticle: (
+    payload: Omit<NewsArticle, 'id' | 'slug'> & { id?: string; slug?: string },
+  ) => Promise<ActionResult<NewsArticle>>;
+  toggleNewsArticle: (id: string) => Promise<ActionResult<NewsArticle>>;
+  deleteNewsArticle: (id: string) => Promise<ActionResult<void>>;
   resetDemoData: () => void;
 }
 
@@ -269,7 +283,17 @@ function loadStateFromStorage(): OmniLogiXState {
     if (!parsed || !Array.isArray(parsed.provinces) || parsed.provinces.length < 63) {
       return createInitialSeedState();
     }
-    return parsed;
+    return {
+      ...parsed,
+      heroBanners:
+        Array.isArray(parsed.heroBanners) && parsed.heroBanners.length > 0
+          ? parsed.heroBanners
+          : INITIAL_HERO_BANNERS,
+      newsArticles:
+        Array.isArray(parsed.newsArticles) && parsed.newsArticles.length > 0
+          ? parsed.newsArticles
+          : INITIAL_NEWS_ARTICLES,
+    };
   } catch {
     return createInitialSeedState();
   }
@@ -310,6 +334,46 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
       // Ignore quota errors in restricted environments
     }
   }, [state]);
+
+  // Gently sync public active banners & news from L1 RAM cache on backend if running
+  useEffect(() => {
+    const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+    if (typeof window === 'undefined' || mode === 'test') return;
+    let alive = true;
+    Promise.allSettled([
+      backendApi.listPublicBanners(),
+      backendApi.listPublicNews(),
+    ]).then(([bannersRes, newsRes]) => {
+      if (!alive) return;
+      commitState((prev) => {
+        let next = prev;
+        if (bannersRes.status === 'fulfilled' && Array.isArray(bannersRes.value)) {
+          const activeIds = new Set(bannersRes.value.map((b) => b.id));
+          const archivedLocals = prev.heroBanners.filter(
+            (b) => !b.active && !activeIds.has(b.id),
+          );
+          next = {
+            ...next,
+            heroBanners: [...bannersRes.value, ...archivedLocals],
+          };
+        }
+        if (newsRes.status === 'fulfilled' && Array.isArray(newsRes.value)) {
+          const activeIds = new Set(newsRes.value.map((n) => n.id));
+          const hiddenLocals = prev.newsArticles.filter(
+            (n) => !n.active && !activeIds.has(n.id),
+          );
+          next = {
+            ...next,
+            newsArticles: [...newsRes.value, ...hiddenLocals],
+          };
+        }
+        return next;
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [commitState]);
 
   const currentUser = useMemo(
     () => state.users.find((u) => u.id === state.currentUserId) ?? null,
@@ -2561,6 +2625,255 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
     [commitState],
   );
 
+  const syncAdminCmsFromBackend = useCallback(async () => {
+    if (!getAuthToken()) return;
+    try {
+      const [banners, news] = await Promise.all([
+        backendApi.listAdminBanners(),
+        backendApi.listAdminNews(),
+      ]);
+      commitState((prev) => ({
+        ...prev,
+        heroBanners: banners,
+        newsArticles: news,
+      }));
+    } catch {
+      // Keep local snapshot in offline mode
+    }
+  }, [commitState]);
+
+  const saveHeroBanner = useCallback(
+    async (
+      payload: Omit<HeroBanner, 'id' | 'updatedBy' | 'updatedAt'> & { id?: string },
+    ): Promise<ActionResult<HeroBanner>> => {
+      if (getAuthToken()) {
+        try {
+          const { id, ...body } = payload;
+          const saved = id
+            ? await backendApi.updateAdminBanner(id, body)
+            : await backendApi.createAdminBanner(body);
+          commitState((prev) => {
+            const exists = prev.heroBanners.some((b) => b.id === saved.id);
+            return {
+              ...prev,
+              heroBanners: exists
+                ? prev.heroBanners.map((b) => (b.id === saved.id ? saved : b))
+                : [saved, ...prev.heroBanners],
+            };
+          });
+          return { ok: true, data: saved };
+        } catch (err) {
+          if (err instanceof ApiRequestError) {
+            return { ok: false, error: err.message, fieldErrors: err.fieldErrors };
+          }
+          return { ok: false, error: 'Không thể lưu banner lên máy chủ.' };
+        }
+      }
+
+      const id = payload.id || `bnr-${Date.now()}`;
+      const entity: HeroBanner = {
+        ...payload,
+        id,
+        updatedBy: stateRef.current.users.find((u) => u.id === stateRef.current.currentUserId)?.fullName ?? 'Admin',
+        updatedAt: nowIso(),
+      };
+      commitState((prev) => {
+        const exists = prev.heroBanners.some((b) => b.id === id);
+        return {
+          ...prev,
+          heroBanners: exists
+            ? prev.heroBanners.map((b) => (b.id === id ? entity : b))
+            : [entity, ...prev.heroBanners],
+          auditLogs: [
+            appendAudit(prev, {
+              action: exists ? 'UPDATE_HERO_BANNER' : 'CREATE_HERO_BANNER',
+              entity: `hero_banners #${id}`,
+              detail: `${entity.title} (Dịp: ${entity.occasionTag}, active=${entity.active})`,
+              category: 'PRICING',
+            }),
+            ...prev.auditLogs,
+          ],
+        };
+      });
+      return { ok: true, data: entity };
+    },
+    [commitState],
+  );
+
+  const toggleHeroBanner = useCallback(
+    async (id: string): Promise<ActionResult<HeroBanner>> => {
+      if (getAuthToken()) {
+        try {
+          const updated = await backendApi.toggleAdminBanner(id);
+          commitState((prev) => ({
+            ...prev,
+            heroBanners: prev.heroBanners.map((b) => (b.id === id ? updated : b)),
+          }));
+          return { ok: true, data: updated };
+        } catch (err) {
+          if (err instanceof ApiRequestError) {
+            return { ok: false, error: err.message };
+          }
+          return { ok: false, error: 'Không thể cập nhật trạng thái banner.' };
+        }
+      }
+
+      let updatedItem: HeroBanner | undefined;
+      commitState((prev) => ({
+        ...prev,
+        heroBanners: prev.heroBanners.map((b) => {
+          if (b.id !== id) return b;
+          updatedItem = { ...b, active: !b.active, updatedAt: nowIso() };
+          return updatedItem;
+        }),
+      }));
+      return updatedItem
+        ? { ok: true, data: updatedItem }
+        : { ok: false, error: 'Không tìm thấy banner.' };
+    },
+    [commitState],
+  );
+
+  const deleteHeroBanner = useCallback(
+    async (id: string): Promise<ActionResult<void>> => {
+      if (getAuthToken()) {
+        try {
+          await backendApi.deleteAdminBanner(id);
+          commitState((prev) => ({
+            ...prev,
+            heroBanners: prev.heroBanners.filter((b) => b.id !== id),
+          }));
+          return { ok: true };
+        } catch (err) {
+          if (err instanceof ApiRequestError) {
+            return { ok: false, error: err.message };
+          }
+          return { ok: false, error: 'Không thể xóa banner.' };
+        }
+      }
+      commitState((prev) => ({
+        ...prev,
+        heroBanners: prev.heroBanners.filter((b) => b.id !== id),
+      }));
+      return { ok: true };
+    },
+    [commitState],
+  );
+
+  const saveNewsArticle = useCallback(
+    async (
+      payload: Omit<NewsArticle, 'id' | 'slug'> & { id?: string; slug?: string },
+    ): Promise<ActionResult<NewsArticle>> => {
+      if (getAuthToken()) {
+        try {
+          const { id, ...body } = payload;
+          const saved = id
+            ? await backendApi.updateAdminNews(id, body)
+            : await backendApi.createAdminNews(body);
+          commitState((prev) => {
+            const exists = prev.newsArticles.some((n) => n.id === saved.id);
+            return {
+              ...prev,
+              newsArticles: exists
+                ? prev.newsArticles.map((n) => (n.id === saved.id ? saved : n))
+                : [saved, ...prev.newsArticles],
+            };
+          });
+          return { ok: true, data: saved };
+        } catch (err) {
+          if (err instanceof ApiRequestError) {
+            return { ok: false, error: err.message, fieldErrors: err.fieldErrors };
+          }
+          return { ok: false, error: 'Không thể lưu bài viết lên máy chủ.' };
+        }
+      }
+
+      const id = payload.id || `news-${Date.now()}`;
+      const slug =
+        payload.slug?.trim() ||
+        payload.title
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[đĐ]/g, 'd')
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '') ||
+        `tin-tuc-${Date.now()}`;
+      const entity: NewsArticle = {
+        ...payload,
+        id,
+        slug,
+        publishedDate: payload.publishedDate?.trim() || makeDisplayTimestamp().split(' ')[0],
+      };
+      commitState((prev) => {
+        const exists = prev.newsArticles.some((n) => n.id === id);
+        return {
+          ...prev,
+          newsArticles: exists
+            ? prev.newsArticles.map((n) => (n.id === id ? entity : n))
+            : [entity, ...prev.newsArticles],
+        };
+      });
+      return { ok: true, data: entity };
+    },
+    [commitState],
+  );
+
+  const toggleNewsArticle = useCallback(
+    async (id: string): Promise<ActionResult<NewsArticle>> => {
+      if (getAuthToken()) {
+        try {
+          const updated = await backendApi.toggleAdminNews(id);
+          commitState((prev) => ({
+            ...prev,
+            newsArticles: prev.newsArticles.map((n) => (n.id === id ? updated : n)),
+          }));
+          return { ok: true, data: updated };
+        } catch (err) {
+          if (err instanceof ApiRequestError) return { ok: false, error: err.message };
+          return { ok: false, error: 'Không thể đổi trạng thái bài viết.' };
+        }
+      }
+      let updatedItem: NewsArticle | undefined;
+      commitState((prev) => ({
+        ...prev,
+        newsArticles: prev.newsArticles.map((n) => {
+          if (n.id !== id) return n;
+          updatedItem = { ...n, active: !n.active };
+          return updatedItem;
+        }),
+      }));
+      return updatedItem
+        ? { ok: true, data: updatedItem }
+        : { ok: false, error: 'Không tìm thấy bài viết.' };
+    },
+    [commitState],
+  );
+
+  const deleteNewsArticle = useCallback(
+    async (id: string): Promise<ActionResult<void>> => {
+      if (getAuthToken()) {
+        try {
+          await backendApi.deleteAdminNews(id);
+          commitState((prev) => ({
+            ...prev,
+            newsArticles: prev.newsArticles.filter((n) => n.id !== id),
+          }));
+          return { ok: true };
+        } catch (err) {
+          if (err instanceof ApiRequestError) return { ok: false, error: err.message };
+          return { ok: false, error: 'Không thể xóa bài viết.' };
+        }
+      }
+      commitState((prev) => ({
+        ...prev,
+        newsArticles: prev.newsArticles.filter((n) => n.id !== id),
+      }));
+      return { ok: true };
+    },
+    [commitState],
+  );
+
   const resetDemoData = useCallback(() => {
     const fresh = createInitialSeedState();
     localStorage.removeItem(STORAGE_KEY);
@@ -2618,6 +2931,13 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
     upsertHub,
     updateProvince,
     confirmCodSettlement,
+    syncAdminCmsFromBackend,
+    saveHeroBanner,
+    toggleHeroBanner,
+    deleteHeroBanner,
+    saveNewsArticle,
+    toggleNewsArticle,
+    deleteNewsArticle,
     resetDemoData,
   };
 

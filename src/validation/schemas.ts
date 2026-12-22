@@ -402,3 +402,75 @@ export const aiChatInputSchema = z.object({
     .max(2000, 'Tin nhắn tối đa 2000 ký tự'),
 });
 export type AiChatInputValues = z.infer<typeof aiChatInputSchema>;
+
+export const heroBannerFormSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(4, 'Tiêu đề banner tối thiểu 4 ký tự')
+    .max(180, 'Tiêu đề tối đa 180 ký tự'),
+  subtitle: z
+    .string()
+    .trim()
+    .min(8, 'Mô tả ngắn tối thiểu 8 ký tự')
+    .max(400, 'Mô tả ngắn tối đa 400 ký tự'),
+  imageUrl: z
+    .string()
+    .trim()
+    .min(5, 'Vui lòng chọn, dán URL hoặc tải ảnh từ máy'),
+  occasionTag: z
+    .string()
+    .trim()
+    .min(2, 'Vui lòng nhập nhãn dịp sử dụng (VD: Tết 2027, Mặc định)')
+    .max(80, 'Nhãn dịp tối đa 80 ký tự'),
+  ctaLabel: z
+    .string()
+    .trim()
+    .min(2, 'Nhãn nút chính tối thiểu 2 ký tự')
+    .max(80, 'Nhãn nút chính tối đa 80 ký tự'),
+  ctaLink: z
+    .string()
+    .trim()
+    .min(1, 'Đường dẫn nút chính không được để trống')
+    .max(160, 'Đường dẫn tối đa 160 ký tự'),
+  secondaryCtaLabel: z.string().trim().max(80).optional(),
+  secondaryCtaLink: z.string().trim().max(160).optional(),
+  displayOrder: z
+    .number({ message: 'Thứ tự hiển thị phải là số nguyên từ 1 đến 999' })
+    .int()
+    .min(1, 'Thứ tự hiển thị tối thiểu là 1')
+    .max(999, 'Thứ tự hiển thị tối đa 999'),
+  active: z.boolean(),
+});
+export type HeroBannerFormValues = z.infer<typeof heroBannerFormSchema>;
+
+export const newsArticleFormSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(6, 'Tiêu đề tin tức tối thiểu 6 ký tự')
+    .max(220, 'Tiêu đề tối đa 220 ký tự'),
+  summary: z
+    .string()
+    .trim()
+    .min(10, 'Tóm tắt tối thiểu 10 ký tự')
+    .max(500, 'Tóm tắt tối đa 500 ký tự'),
+  content: z
+    .string()
+    .trim()
+    .min(20, 'Nội dung chi tiết tối thiểu 20 ký tự'),
+  thumbnailUrl: z
+    .string()
+    .trim()
+    .min(5, 'Vui lòng chọn hoặc tải ảnh bài viết'),
+  category: z
+    .string()
+    .trim()
+    .min(2, 'Vui lòng chọn chuyên mục')
+    .max(64),
+  publishedDate: z.string().trim().max(32).optional(),
+  featured: z.boolean(),
+  active: z.boolean(),
+});
+export type NewsArticleFormValues = z.infer<typeof newsArticleFormSchema>;
+

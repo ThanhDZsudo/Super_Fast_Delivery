@@ -1,15 +1,21 @@
-import { useMemo, useState } from 'react';
+import { memo, useDeferredValue, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeftRight,
   ArrowRight,
   CheckCircle2,
   Clock,
+  LocateFixed,
+  MapPin,
+  Navigation,
+  PackageSearch,
+  Phone,
   QrCode,
   Search,
   Truck,
+  X,
 } from 'lucide-react';
-import type { CargoType, RoadVehicleType, ServiceSpeed } from '../../types/domain';
+import type { CargoType, Hub, RoadVehicleType, ServiceSpeed } from '../../types/domain';
 import { PublicLayout } from '../../layouts/PublicLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import {
@@ -22,6 +28,14 @@ import {
 } from '../../domain/pricing';
 import { formatDateTimeVi, formatVnd, maskPhone } from '../../utils/format';
 import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
+import { VietnamHubMap } from '../../components/maps/VietnamHubMap';
+import {
+  extractDistrictsForProvince,
+  filterHubs,
+  isInsideVietnamBbox,
+  sortHubsByDistance,
+} from '../../components/maps/hubFilter';
+import { HeroBannerCarousel } from '../../components/shared/HeroBannerCarousel';
 import { ToneBadge } from '../../components/ui/StatusBadge';
 
 const VEHICLES: RoadVehicleType[] = [
@@ -39,12 +53,98 @@ const TRACKED_TRUCK_MARKER = {
   label: 'Diễn Châu, Nghệ An (CT01)',
 };
 
+const EMBED_HUB_PAGE_SIZE = 18;
+
+const EmbeddedHubCard = memo(function EmbeddedHubCard({
+  hub,
+  active,
+  distKm,
+  onSelect,
+}: {
+  hub: Hub;
+  active: boolean;
+  distKm?: number;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <div
+      onClick={() => onSelect(hub.id)}
+      className={`cursor-pointer rounded-xl border p-3 transition ${
+        active
+          ? 'border-[#FDBA74] bg-[#FFF7F3]'
+          : 'border-[#E4E4E7] bg-white hover:border-[#CBD5E1]'
+      }`}
+    >
+      <h3 className="line-clamp-2 text-[13.5px] leading-snug font-bold text-[#18181B]">
+        {hub.name}
+      </h3>
+      <div className="mt-1 flex items-start gap-1.5 text-xs text-[#52525B]">
+        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#71717A]" />
+        <span>{hub.address}</span>
+      </div>
+      <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[#71717A]">
+        <Clock className="h-3 w-3 shrink-0" />
+        <span>{hub.workingHours}</span>
+      </div>
+      <div className="mt-2 flex items-center justify-between border-t border-dashed border-[#E4E4E7] pt-2">
+        {typeof distKm === 'number' ? (
+          <span className="text-[11px] font-semibold text-[#52525B]">
+            Cách {distKm} km
+          </span>
+        ) : (
+          <span />
+        )}
+        <a
+          href={`https://www.google.com/maps/dir/?api=1&destination=${hub.lat},${hub.lng}`}
+          target="_blank"
+          rel="noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex items-center gap-1 text-[11.5px] font-bold text-[#C2410C] hover:underline"
+        >
+          Chỉ đường
+          <Navigation className="h-3 w-3" />
+        </a>
+      </div>
+    </div>
+  );
+});
+
 export function HomePage() {
   const { state, currentUser } = useOmniLogiXStore();
   const navigate = useNavigate();
 
+  // Active Hero Carousel slides (unlimited, Admin-managed + occasion reusable)
+  const activeHeroBanners = useMemo(
+    () =>
+      [...state.heroBanners]
+        .filter((b) => b.active)
+        .sort((a, b) => a.displayOrder - b.displayOrder),
+    [state.heroBanners],
+  );
+
+  // Waybill lookup bar inside hero
   const [waybillQuery, setWaybillQuery] = useState('SFD-2612-88412');
   const [trackError, setTrackError] = useState<string | null>(null);
+
+  // Quick Lookup section tabs (Image 2: Tìm bưu cục | Ước tính cước phí | Theo dõi hành trình)
+  const [lookupTab, setLookupTab] = useState<'HUBS' | 'QUOTE' | 'TRACKING'>('HUBS');
+
+  // Embedded GHN-style Hub Network state
+  const [hubQuery, setHubQuery] = useState('');
+  const deferredHubQuery = useDeferredValue(hubQuery);
+  const [hubProvinceId, setHubProvinceId] = useState<string>('ALL');
+  const [hubDistrict, setHubDistrict] = useState<string>('ALL');
+  const [selectedHubId, setSelectedHubId] = useState<string | null>(null);
+  const [hubLocation, setHubLocation] = useState<{ lat: number; lng: number } | null>(
+    null,
+  );
+  const [hubGpsStatus, setHubGpsStatus] = useState<string | null>(null);
+  const [hubWindow, setHubWindow] = useState<{ key: string; limit: number }>({
+    key: '',
+    limit: EMBED_HUB_PAGE_SIZE,
+  });
+
+  // Embedded Road Fee Estimator state
   const [originId, setOriginId] = useState('prov-hn');
   const [destId, setDestId] = useState('prov-dn');
   const [weightKg, setWeightKg] = useState(12.5);
@@ -52,6 +152,53 @@ export function HomePage() {
   const [cargoType, setCargoType] = useState<CargoType>('FRAGILE');
   const [vehicleType, setVehicleType] = useState<RoadVehicleType>('TRUCK_2T');
   const [selectedSpeed, setSelectedSpeed] = useState<ServiceSpeed>('FAST');
+
+  const activeHubs = useMemo(
+    () => state.hubs.filter((h) => h.active),
+    [state.hubs],
+  );
+  const hubDistricts = useMemo(
+    () => extractDistrictsForProvince(state.hubs, hubProvinceId),
+    [state.hubs, hubProvinceId],
+  );
+  const filteredHubs = useMemo(() => {
+    const list = filterHubs(state.hubs, {
+      query: deferredHubQuery,
+      provinceId: hubProvinceId,
+      district: hubDistrict,
+    });
+    if (hubLocation) {
+      return sortHubsByDistance(list, hubLocation.lat, hubLocation.lng, 10).map(
+        (s) => s.hub,
+      );
+    }
+    return list;
+  }, [state.hubs, deferredHubQuery, hubProvinceId, hubDistrict, hubLocation]);
+
+  const hubFilterKey = `${deferredHubQuery}|${hubProvinceId}|${hubDistrict}|${hubLocation?.lat ?? ''}`;
+  const visibleHubLimit =
+    hubWindow.key === hubFilterKey ? hubWindow.limit : EMBED_HUB_PAGE_SIZE;
+  const visibleHubs = useMemo(
+    () => filteredHubs.slice(0, visibleHubLimit),
+    [filteredHubs, visibleHubLimit],
+  );
+  const filteredHubIdSet = useMemo(
+    () => new Set(filteredHubs.map((h) => h.id)),
+    [filteredHubs],
+  );
+  const distanceLookup = useMemo(() => {
+    const m = new Map<string, number>();
+    if (!hubLocation) return m;
+    for (const item of sortHubsByDistance(
+      state.hubs,
+      hubLocation.lat,
+      hubLocation.lng,
+      state.hubs.length,
+    )) {
+      m.set(item.hub.id, item.distanceKm);
+    }
+    return m;
+  }, [state.hubs, hubLocation]);
 
   const parsedDims = useMemo(() => {
     const nums = dimText
@@ -89,11 +236,38 @@ export function HomePage() {
         state.surchargeConfigs,
       ),
     }));
-  }, [originId, destId, parsedDims, weightKg, cargoType, vehicleType, state.provinces, state.pricingRules, state.surchargeConfigs]);
+  }, [
+    originId,
+    destId,
+    parsedDims,
+    weightKg,
+    cargoType,
+    vehicleType,
+    state.provinces,
+    state.pricingRules,
+    state.surchargeConfigs,
+  ]);
 
   const activeQuote =
     speedQuotes.find((q) => q.speed === selectedSpeed)?.quote ??
     speedQuotes[1].quote;
+
+  const quoteOriginProv = useMemo(
+    () => state.provinces.find((p) => p.id === originId) ?? state.provinces[0],
+    [state.provinces, originId],
+  );
+  const quoteDestProv = useMemo(
+    () => state.provinces.find((p) => p.id === destId) ?? state.provinces[1],
+    [state.provinces, destId],
+  );
+  const quoteOriginPoint = useMemo<[number, number]>(
+    () => [quoteOriginProv.centerLng, quoteOriginProv.centerLat],
+    [quoteOriginProv.centerLng, quoteOriginProv.centerLat],
+  );
+  const quoteDestPoint = useMemo<[number, number]>(
+    () => [quoteDestProv.centerLng, quoteDestProv.centerLat],
+    [quoteDestProv.centerLng, quoteDestProv.centerLat],
+  );
 
   const trackedOrder = useMemo(() => {
     const clean = waybillQuery.trim().toUpperCase();
@@ -139,11 +313,28 @@ export function HomePage() {
     [state.statusHistories, trackedOrder.id],
   );
 
+  // News articles for Section 3 (Image 3: 1 featured left + 3 right)
+  const publishedNews = useMemo(
+    () => state.newsArticles.filter((n) => n.active),
+    [state.newsArticles],
+  );
+  const featuredArticle =
+    publishedNews.find((n) => n.featured) ?? publishedNews[0] ?? null;
+  const secondaryArticles = useMemo(
+    () =>
+      publishedNews
+        .filter((n) => n.id !== featuredArticle?.id)
+        .slice(0, 3),
+    [publishedNews, featuredArticle?.id],
+  );
+
   const handleTrackSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = waybillQuery.trim();
     if (cleaned.length < 3) {
-      setTrackError('Vui lòng nhập mã vận đơn tối thiểu 3 ký tự (VD: SFD-2612-88412).');
+      setTrackError(
+        'Vui lòng nhập mã vận đơn tối thiểu 3 ký tự (VD: SFD-2612-88412).',
+      );
       document.getElementById('home-waybill-query')?.focus();
       return;
     }
@@ -151,276 +342,514 @@ export function HomePage() {
     navigate(`/tra-cuu/${encodeURIComponent(cleaned)}`);
   };
 
+  const handleHubUseLocation = () => {
+    setHubGpsStatus(null);
+    if (!navigator.geolocation) {
+      setHubLocation({ lat: 21.0368, lng: 105.7824 });
+      setHubProvinceId('prov-hn');
+      setHubGpsStatus('Hiển thị 10 bưu cục gần khu vực Cầu Giấy, Hà Nội.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        if (!isInsideVietnamBbox(latitude, longitude)) {
+          setHubGpsStatus(
+            'Vị trí GPS ngoài phạm vi Việt Nam — hiển thị khu vực Hà Nội.',
+          );
+          setHubLocation({ lat: 21.0368, lng: 105.7824 });
+          return;
+        }
+        setHubLocation({ lat: latitude, lng: longitude });
+      },
+      () => {
+        setHubLocation({ lat: 21.0368, lng: 105.7824 });
+        setHubGpsStatus(
+          'Không truy cập được GPS — hiển thị tọa độ mẫu Cầu Giấy, Hà Nội.',
+        );
+      },
+      { timeout: 3500 },
+    );
+  };
+
   return (
     <PublicLayout>
-      <div className="mx-auto max-w-[1320px] space-y-6 px-6 py-6">
-        {/* Hero Banner + Waybill Tracking Search Bar (Stitch 1A) */}
-        <section className="rounded-2xl bg-gradient-to-br from-[#0F4C81] to-[#0B3A63] px-8 py-9 text-white shadow-sm">
-          <div className="mx-auto max-w-4xl text-center">
-            <h1 className="text-3xl font-extrabold tracking-tight lg:text-4xl">
-              Vận tải Đường bộ Toàn quốc — Minh bạch từng chặng tuyến
-            </h1>
-            <p className="mt-2.5 text-sm text-slate-200">
-              Kết nối 63 Tỉnh/Thành phố • Tính cước tự động theo mốc Tỉnh • Tài xế chủ động chọn tuyến trên Google Maps
-            </p>
+      {/* SECTION 1 (Ảnh 1): Full-Width Sliding Hero Banner + Quick Waybill Search */}
+      <HeroBannerCarousel banners={activeHeroBanners}>
+        <form
+          noValidate
+          onSubmit={handleTrackSubmit}
+          className={`flex items-center gap-2 rounded-xl border-2 bg-white/95 p-1.5 shadow-xl backdrop-blur-xs ${
+            trackError ? 'border-[#DC2626]' : 'border-white/70'
+          }`}
+        >
+          <Search className="ml-3 h-4 w-4 shrink-0 text-[#64748B]" />
+          <input
+            id="home-waybill-query"
+            type="text"
+            value={waybillQuery}
+            onChange={(e) => {
+              setWaybillQuery(e.target.value);
+              if (e.target.value.trim().length >= 3) setTrackError(null);
+            }}
+            onBlur={() => {
+              if (waybillQuery.trim().length < 3) {
+                setTrackError(
+                  'Vui lòng nhập mã vận đơn tối thiểu 3 ký tự (VD: SFD-2612-88412).',
+                );
+              }
+            }}
+            placeholder="Nhập mã vận đơn để tra cứu hành trình (VD: SFD-2612-88412)..."
+            className="h-9 flex-1 bg-transparent px-2 text-sm text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-hidden"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setWaybillQuery('SFD-2612-88412');
+              setTrackError(null);
+            }}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs font-semibold text-[#475569] hover:bg-slate-50"
+          >
+            <QrCode className="h-4 w-4 text-[#0F4C81]" />
+            QR Mẫu
+          </button>
+          <button
+            type="submit"
+            className="h-9 rounded-lg bg-[#F97316] px-5 text-xs font-bold text-white hover:bg-[#EA580C]"
+          >
+            Tra cứu ngay
+          </button>
+        </form>
+        {trackError && (
+          <p role="alert" className="mt-1.5 text-center text-xs font-semibold text-red-200">
+            {trackError}
+          </p>
+        )}
+      </HeroBannerCarousel>
 
-            <form
-              noValidate
-              onSubmit={handleTrackSubmit}
-              className={`mt-6 flex items-center gap-2 rounded-xl bg-white p-2 shadow-lg border-2 ${
-                trackError ? 'border-[#DC2626]' : 'border-transparent'
+      {/* SECTION 2 (Ảnh 2): TRA CỨU NHANH — Tìm bưu cục / Ước tính cước phí / Hành trình */}
+      <section id="tra-cuu-nhanh" className="mx-auto max-w-[1320px] px-6 py-10">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-2xl font-extrabold tracking-tight text-[#0F172A] uppercase">
+              Tra cứu nhanh
+            </h2>
+            <p className="mt-1 text-xs text-[#64748B]">
+              Tìm kiếm 139+ điểm trung chuyển &amp; bưu cục toàn quốc, ước tính
+              cước đường bộ hoặc theo dõi lộ trình trực tiếp
+            </p>
+          </div>
+
+          <div className="inline-flex flex-wrap gap-1.5 rounded-xl border border-[#E2E8F0] bg-white p-1.5 shadow-xs">
+            <button
+              type="button"
+              onClick={() => setLookupTab('HUBS')}
+              className={`rounded-lg px-4 py-2 text-xs font-bold transition ${
+                lookupTab === 'HUBS'
+                  ? 'bg-[#EFF6FF] text-[#0F4C81]'
+                  : 'text-[#475569] hover:bg-slate-50'
               }`}
             >
-              <Search className="ml-3 h-5 w-5 shrink-0 text-[#64748B]" />
-              <input
-                id="home-waybill-query"
-                type="text"
-                value={waybillQuery}
-                onChange={(e) => {
-                  setWaybillQuery(e.target.value);
-                  if (e.target.value.trim().length >= 3) setTrackError(null);
-                }}
-                onBlur={() => {
-                  if (waybillQuery.trim().length < 3) {
-                    setTrackError('Vui lòng nhập mã vận đơn tối thiểu 3 ký tự (VD: SFD-2612-88412).');
-                  }
-                }}
-                placeholder="Nhập mã vận đơn (VD: SFD-2612-88412) hoặc quét mã QR..."
-                className="h-10 flex-1 bg-transparent px-2 text-sm text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-hidden"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  setWaybillQuery('SFD-2612-88412');
-                  setTrackError(null);
-                }}
-                title="Quét nhanh mã mẫu"
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#E2E8F0] px-3 text-xs font-semibold text-[#475569] hover:bg-slate-50"
-              >
-                <QrCode className="h-4 w-4 text-[#0F4C81]" />
-                QR Mẫu
-              </button>
-              <button
-                type="submit"
-                className="h-10 rounded-lg bg-[#F97316] px-6 text-sm font-bold text-white hover:bg-[#EA580C]"
-              >
-                Tra cứu ngay
-              </button>
-            </form>
-            {trackError && (
-              <p role="alert" className="mt-2 text-xs font-semibold text-red-200">
-                {trackError}
-              </p>
-            )}
+              Tìm bưu cục
+            </button>
+            <button
+              type="button"
+              onClick={() => setLookupTab('QUOTE')}
+              className={`rounded-lg px-4 py-2 text-xs font-bold transition ${
+                lookupTab === 'QUOTE'
+                  ? 'bg-[#EFF6FF] text-[#0F4C81]'
+                  : 'text-[#475569] hover:bg-slate-50'
+              }`}
+            >
+              Ước tính cước phí
+            </button>
+            <button
+              type="button"
+              onClick={() => setLookupTab('TRACKING')}
+              className={`rounded-lg px-4 py-2 text-xs font-bold transition ${
+                lookupTab === 'TRACKING'
+                  ? 'bg-[#EFF6FF] text-[#0F4C81]'
+                  : 'text-[#475569] hover:bg-slate-50'
+              }`}
+            >
+              Theo dõi hành trình
+            </button>
           </div>
-        </section>
+        </div>
 
-        {/* Interactive 2-Column Quote & Live Tracking Preview */}
-        <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* LEFT 45% (5 cols) — Quick Road Estimator */}
-          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs lg:col-span-5">
-            <div className="flex items-start justify-between gap-2">
-              <h2 className="text-lg font-bold text-[#0F172A]">
-                Ước tính cước Đường bộ nhanh
-              </h2>
-              <ToneBadge tone="navy">
-                {ZONE_LABELS[activeQuote.zoneType]} • ~{activeQuote.standardDistanceKm} km
-              </ToneBadge>
-            </div>
+        {/* TAB 1: Embedded GHN-style Post Office / Hub Map */}
+        {lookupTab === 'HUBS' && (
+          <div className="relative mt-5 h-[560px] w-full overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-sm">
+            <VietnamHubMap
+              allHubs={activeHubs}
+              filteredHubIds={filteredHubIdSet}
+              selectedHubId={selectedHubId}
+              onSelectHub={setSelectedHubId}
+              userLocation={hubLocation}
+              mode="ghn"
+              leftOverlayPadding={372}
+              scrollZoom={false}
+            />
 
-            {/* Origin -> Dest Province Milestones */}
-            <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-end gap-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#475569]">
-                  Mốc Tỉnh đi
-                </label>
-                <select
-                  aria-label="Mốc Tỉnh đi"
-                  value={originId}
-                  onChange={(e) => setOriginId(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-sm font-medium"
+            {/* Floating Left Search Card inside Embedded Map (Image 2) */}
+            <aside className="absolute top-4 bottom-4 left-4 z-10 flex w-[348px] flex-col overflow-hidden rounded-xl bg-white shadow-[0_8px_28px_rgba(16,24,40,0.16)]">
+              <div className="space-y-2.5 px-4 pt-4 pb-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-bold text-[#0F4C81]">
+                    Tra cứu bưu cục
+                  </h3>
+                  <Link
+                    to="/mang-luoi-buu-cuc"
+                    className="text-[11px] font-bold text-[#C2410C] hover:underline"
+                  >
+                    Mở toàn màn hình →
+                  </Link>
+                </div>
+
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-[#71717A]" />
+                  <input
+                    type="text"
+                    value={hubQuery}
+                    onChange={(e) => setHubQuery(e.target.value)}
+                    placeholder="Tìm theo tên, địa chỉ bưu cục"
+                    className="h-9 w-full rounded-lg border border-[#E4E4E7] bg-white pr-8 pl-9 text-xs text-[#18181B] placeholder:text-[#71717A] focus:border-[#0F4C81] focus:outline-hidden"
+                  />
+                  {hubQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setHubQuery('')}
+                      aria-label="Xóa từ khóa bưu cục"
+                      className="absolute top-2 right-2 text-[#71717A]"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    aria-label="Chọn Tỉnh/Thành phố"
+                    value={hubProvinceId}
+                    onChange={(e) => {
+                      setHubProvinceId(e.target.value);
+                      setHubDistrict('ALL');
+                      setSelectedHubId(null);
+                    }}
+                    className="h-9 rounded-lg border border-[#E4E4E7] bg-white px-2 text-xs font-medium text-[#18181B]"
+                  >
+                    <option value="ALL">Tất cả tỉnh/thành</option>
+                    {state.provinces.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Chọn Quận/Huyện"
+                    disabled={hubProvinceId === 'ALL'}
+                    value={hubDistrict}
+                    onChange={(e) => {
+                      setHubDistrict(e.target.value);
+                      setSelectedHubId(null);
+                    }}
+                    className="h-9 rounded-lg border border-[#E4E4E7] bg-white px-2 text-xs font-medium text-[#18181B] disabled:bg-slate-100 disabled:text-[#A1A1AA]"
+                  >
+                    <option value="ALL">Tất cả quận/huyện</option>
+                    {hubDistricts.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleHubUseLocation}
+                  className="flex h-8 w-full items-center justify-center gap-1.5 rounded-full border border-[#D4D4D8] bg-white text-xs font-semibold text-[#0F4C81] hover:bg-slate-50"
                 >
-                  {state.provinces.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
+                  <LocateFixed className="h-3.5 w-3.5 text-[#F97316]" />
+                  Vị trí của tôi
+                </button>
+                {hubGpsStatus && (
+                  <p className="text-[11px] font-medium text-[#0F4C81]">
+                    {hubGpsStatus}
+                  </p>
+                )}
               </div>
-              <button
-                type="button"
-                aria-label="Đảo mốc Tỉnh"
-                onClick={() => {
-                  setOriginId(destId);
-                  setDestId(originId);
-                }}
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#E2E8F0] text-[#475569] hover:bg-slate-50"
-              >
-                <ArrowLeftRight className="h-4 w-4" />
-              </button>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#475569]">
-                  Mốc Tỉnh đến
-                </label>
-                <select
-                  aria-label="Mốc Tỉnh đến"
-                  value={destId}
-                  onChange={(e) => setDestId(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-sm font-medium"
-                >
-                  {state.provinces.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
 
-            {/* Weight, Dimensions, Cargo */}
-            <div className="mt-3.5 grid grid-cols-[88px_104px_minmax(0,1fr)] gap-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#475569]">
-                  Khối lượng (kg)
-                </label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  value={weightKg}
-                  onChange={(e) => setWeightKg(Number(e.target.value) || 1)}
-                  className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-sm font-semibold tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#475569]">
-                  D×R×C (cm)
-                </label>
-                <input
-                  type="text"
-                  value={dimText}
-                  onChange={(e) => setDimText(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-sm tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#475569]">
-                  Loại hàng hóa
-                </label>
-                <select
-                  value={cargoType}
-                  onChange={(e) => setCargoType(e.target.value as CargoType)}
-                  className="h-10 w-full rounded-lg border border-[#CBD5E1] bg-white px-2 text-xs font-medium"
+              <div className="flex items-center justify-between border-y border-[#E4E4E7] px-4 py-2 text-xs">
+                <span className="font-semibold text-[#52525B]">
+                  {filteredHubs.length} bưu cục
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHubQuery('');
+                    setHubProvinceId('ALL');
+                    setHubDistrict('ALL');
+                    setHubLocation(null);
+                    setHubGpsStatus(null);
+                    setSelectedHubId(null);
+                  }}
+                  className="font-bold text-[#C2410C] hover:underline"
                 >
-                  {(Object.keys(CARGO_LABELS) as CargoType[]).map((c) => (
-                    <option key={c} value={c}>
-                      {CARGO_LABELS[c]}
-                    </option>
-                  ))}
-                </select>
+                  Xoá bộ lọc
+                </button>
               </div>
-            </div>
 
-            {/* 5 Road Vehicles */}
-            <div className="mt-4">
-              <div className="mb-1.5 text-xs font-medium text-[#475569]">
-                Phương tiện vận tải đường bộ
+              <div className="thin-scroll flex-1 space-y-2.5 overflow-y-auto px-4 py-3">
+                {visibleHubs.map((hub) => (
+                  <EmbeddedHubCard
+                    key={hub.id}
+                    hub={hub}
+                    active={hub.id === selectedHubId}
+                    distKm={distanceLookup.get(hub.id)}
+                    onSelect={setSelectedHubId}
+                  />
+                ))}
+                {visibleHubLimit < filteredHubs.length && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setHubWindow({
+                        key: hubFilterKey,
+                        limit: Math.min(
+                          filteredHubs.length,
+                          visibleHubLimit + EMBED_HUB_PAGE_SIZE,
+                        ),
+                      })
+                    }
+                    className="w-full rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] py-2 text-xs font-semibold text-[#0F4C81] hover:bg-slate-100"
+                  >
+                    Xem thêm ({filteredHubs.length - visibleHubLimit} bưu cục)
+                  </button>
+                )}
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {VEHICLES.map((v) => {
-                  const check = isVehicleAllowed(v, {
-                    cargoType,
-                    actualWeightKg: weightKg,
-                    lengthCm: parsedDims.l,
-                    widthCm: parsedDims.w,
-                    heightCm: parsedDims.h,
-                  });
-                  const active = vehicleType === v && check.allowed;
+            </aside>
+          </div>
+        )}
+
+        {/* TAB 2: Embedded Road Fee Estimator */}
+        {lookupTab === 'QUOTE' && (
+          <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs lg:col-span-6">
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="text-base font-bold text-[#0F172A]">
+                  Ước tính cước Đường bộ nhanh
+                </h3>
+                <ToneBadge tone="navy">
+                  {ZONE_LABELS[activeQuote.zoneType]} • ~
+                  {activeQuote.standardDistanceKm} km
+                </ToneBadge>
+              </div>
+
+              <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#475569]">
+                    Mốc Tỉnh đi
+                  </label>
+                  <select
+                    aria-label="Mốc Tỉnh đi"
+                    value={originId}
+                    onChange={(e) => setOriginId(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-sm font-medium"
+                  >
+                    {state.provinces.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Đảo mốc Tỉnh"
+                  onClick={() => {
+                    setOriginId(destId);
+                    setDestId(originId);
+                  }}
+                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#E2E8F0] text-[#475569] hover:bg-slate-50"
+                >
+                  <ArrowLeftRight className="h-4 w-4" />
+                </button>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#475569]">
+                    Mốc Tỉnh đến
+                  </label>
+                  <select
+                    aria-label="Mốc Tỉnh đến"
+                    value={destId}
+                    onChange={(e) => setDestId(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-sm font-medium"
+                  >
+                    {state.provinces.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="mt-3.5 grid grid-cols-[96px_124px_minmax(0,1fr)] gap-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#475569]">
+                    Khối lượng (kg)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    value={weightKg}
+                    onChange={(e) => setWeightKg(Number(e.target.value) || 1)}
+                    className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-sm font-semibold tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#475569]">
+                    D×R×C (cm)
+                  </label>
+                  <input
+                    type="text"
+                    value={dimText}
+                    onChange={(e) => setDimText(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-sm tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#475569]">
+                    Loại hàng hóa
+                  </label>
+                  <select
+                    value={cargoType}
+                    onChange={(e) => setCargoType(e.target.value as CargoType)}
+                    className="h-10 w-full rounded-lg border border-[#CBD5E1] bg-white px-2 text-xs font-medium"
+                  >
+                    {(Object.keys(CARGO_LABELS) as CargoType[]).map((c) => (
+                      <option key={c} value={c}>
+                        {CARGO_LABELS[c]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="mt-4">
+                <div className="mb-1.5 text-xs font-medium text-[#475569]">
+                  Phương tiện vận tải đường bộ
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {VEHICLES.map((v) => {
+                    const check = isVehicleAllowed(v, {
+                      cargoType,
+                      actualWeightKg: weightKg,
+                      lengthCm: parsedDims.l,
+                      widthCm: parsedDims.w,
+                      heightCm: parsedDims.h,
+                    });
+                    const active = vehicleType === v && check.allowed;
+                    return (
+                      <button
+                        key={v}
+                        type="button"
+                        disabled={!check.allowed}
+                        title={check.reason}
+                        onClick={() => setVehicleType(v)}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                          !check.allowed
+                            ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 line-through'
+                            : active
+                              ? 'border-[#0F4C81] bg-[#0F4C81] text-white'
+                              : 'border-[#E2E8F0] bg-white text-[#334155] hover:border-[#0F4C81]'
+                        }`}
+                      >
+                        {VEHICLE_LABELS[v]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-2.5">
+                {speedQuotes.map(({ speed, quote }) => {
+                  const active = selectedSpeed === speed;
                   return (
                     <button
-                      key={v}
+                      key={speed}
                       type="button"
-                      disabled={!check.allowed}
-                      title={check.reason}
-                      onClick={() => setVehicleType(v)}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                        !check.allowed
-                          ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 line-through'
-                          : active
-                            ? 'border-[#0F4C81] bg-[#0F4C81] text-white'
-                            : 'border-[#E2E8F0] bg-white text-[#334155] hover:border-[#0F4C81]'
+                      onClick={() => setSelectedSpeed(speed)}
+                      className={`relative rounded-xl border p-3 text-left transition ${
+                        active
+                          ? 'border-[#F97316] bg-[#FFF7ED]'
+                          : 'border-[#E2E8F0] bg-white hover:border-[#CBD5E1]'
                       }`}
                     >
-                      {VEHICLE_LABELS[v]}
-                      {!check.allowed && (
-                        <span className="rounded bg-red-100 px-1.5 py-0.2 text-[10px] font-bold text-red-700 no-underline">
-                          Chặn hàng lớn
+                      {speed === 'FAST' && (
+                        <span className="absolute top-2 right-2 rounded-full bg-[#F97316] px-2 py-0.5 text-[10px] font-bold text-white">
+                          Phổ biến
                         </span>
                       )}
+                      <div className="text-xs font-bold text-[#0F172A]">
+                        {SPEED_LABELS[speed].split(' (')[0]}
+                      </div>
+                      <div className="mt-1 text-lg font-extrabold text-[#0F4C81] tabular-nums">
+                        {formatVnd(quote.totalShippingFee)}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#64748B]">
+                        {quote.etaLabel}
+                      </div>
                     </button>
                   );
                 })}
               </div>
+
+              <div className="mt-4 flex items-center gap-2">
+                <Link
+                  to={`/portal/orders/create?origin=${originId}&dest=${destId}&speed=${selectedSpeed}&vehicle=${vehicleType}&weight=${weightKg}`}
+                  className="flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-[#F97316] px-4 text-xs font-bold text-white shadow-xs hover:bg-[#EA580C]"
+                >
+                  Tạo vận đơn với gói này
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+                <Link
+                  to="/uoc-tinh-cuoc"
+                  className="flex h-10 items-center justify-center rounded-xl border border-[#CBD5E1] px-4 text-xs font-semibold text-[#0F4C81] hover:bg-slate-50"
+                >
+                  3 Chiến lược FTL
+                </Link>
+              </div>
             </div>
 
-            {/* 4 Speed Tier Pricing Cards (2x2 Grid) */}
-            <div className="mt-4 grid grid-cols-2 gap-2.5">
-              {speedQuotes.map(({ speed, quote }) => {
-                const active = selectedSpeed === speed;
-                return (
-                  <button
-                    key={speed}
-                    type="button"
-                    onClick={() => setSelectedSpeed(speed)}
-                    className={`relative rounded-xl border p-3 text-left transition ${
-                      active
-                        ? 'border-[#F97316] bg-[#FFF7ED]'
-                        : 'border-[#E2E8F0] bg-white hover:border-[#CBD5E1]'
-                    }`}
-                  >
-                    {speed === 'FAST' && (
-                      <span className="absolute top-2 right-2 rounded-full bg-[#F97316] px-2 py-0.5 text-[10px] font-bold text-white">
-                        Phổ biến
-                      </span>
-                    )}
-                    <div className="text-xs font-semibold text-[#475569]">
-                      {SPEED_LABELS[speed]}
-                    </div>
-                    <div className="mt-1 text-lg font-extrabold text-[#0F4C81] tabular-nums">
-                      {formatVnd(quote.totalShippingFee)}
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-1 text-[11px] text-[#64748B]">
-                      <Clock className="h-3 w-3" />
-                      {quote.etaLabel}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="mt-4 flex gap-2">
-              <Link
-                to={`/portal/orders/create?origin=${originId}&dest=${destId}&speed=${selectedSpeed}&vehicle=${vehicleType}&weight=${weightKg}`}
-                className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#F97316] text-sm font-bold text-white hover:bg-[#EA580C]"
-              >
-                Tạo vận đơn với gói này
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-              <Link
-                to="/uoc-tinh-cuoc"
-                className="flex h-11 items-center justify-center rounded-xl border border-[#CBD5E1] px-4 text-xs font-semibold text-[#0F4C81] hover:bg-slate-50"
-              >
-                3 Chiến lược FTL
-              </Link>
+            <div className="flex flex-col rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs lg:col-span-6">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-base font-bold text-[#0F172A]">
+                  Tuyến đường bộ chuẩn cặp Tỉnh
+                </h3>
+                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-[#334155]">
+                  {quoteOriginProv.name} → {quoteDestProv.name}
+                </span>
+              </div>
+              <VietnamCorridorMap
+                originName={quoteOriginProv.name}
+                destName={quoteDestProv.name}
+                originPoint={quoteOriginPoint}
+                destPoint={quoteDestPoint}
+                heightClass="h-[360px]"
+              />
             </div>
           </div>
+        )}
 
-          {/* RIGHT 55% (7 cols) — Live Waybill Journey Card */}
-          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs lg:col-span-7">
+        {/* TAB 3: Embedded Waybill Corridor Tracker */}
+        {lookupTab === 'TRACKING' && (
+          <div className="mt-5 rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-bold text-[#0F172A]">
+              <h3 className="text-lg font-bold text-[#0F172A]">
                 Theo dõi hành trình thực tế — Mã: {trackedOrder.waybillCode}
-              </h2>
+              </h3>
               <div className="flex items-center gap-2 text-xs">
                 <ToneBadge tone="navy">Đang vận chuyển liên tỉnh</ToneBadge>
                 <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-[#334155]">
@@ -447,50 +876,164 @@ export function HomePage() {
               </Link>
             </div>
 
-            <div className="relative mt-3">
-              <VietnamCorridorMap
-                originName={trackedOrigin.name}
-                destName={trackedDest.name}
-                originPoint={trackedOriginPoint}
-                destPoint={trackedDestPoint}
-                activePolyline={driverChosenLeg?.selectedPolyline}
-                truckMarker={TRACKED_TRUCK_MARKER}
-                heightClass="h-72"
-              />
-              {driverChosenLeg?.selectedRouteName && (
-                <div className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white/95 px-3 py-1.5 text-xs font-semibold text-[#0F172A] shadow-sm">
-                  <Truck className="h-3.5 w-3.5 text-[#F97316]" />
-                  Tuyến tài xế chọn: {driverChosenLeg.selectedRouteName} (
-                  {driverChosenLeg.selectedDistanceKm} km)
-                </div>
-              )}
-            </div>
+            <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-12">
+              <div className="relative lg:col-span-7">
+                <VietnamCorridorMap
+                  originName={trackedOrigin.name}
+                  destName={trackedDest.name}
+                  originPoint={trackedOriginPoint}
+                  destPoint={trackedDestPoint}
+                  activePolyline={driverChosenLeg?.selectedPolyline}
+                  truckMarker={TRACKED_TRUCK_MARKER}
+                  heightClass="h-80"
+                />
+                {driverChosenLeg?.selectedRouteName && (
+                  <div className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white/95 px-3 py-1.5 text-xs font-semibold text-[#0F172A] shadow-sm">
+                    <Truck className="h-3.5 w-3.5 text-[#F97316]" />
+                    Tuyến tài xế chọn: {driverChosenLeg.selectedRouteName} (
+                    {driverChosenLeg.selectedDistanceKm} km)
+                  </div>
+                )}
+              </div>
 
-            <div className="mt-4 space-y-2.5">
-              {trackedHistory.map((ev, idx) => (
-                <div
-                  key={ev.id}
-                  className="flex items-center justify-between gap-3 rounded-lg bg-[#F8FAFC] px-3 py-2 text-xs"
-                >
-                  <div className="flex items-center gap-2.5">
-                    {idx === 0 ? (
-                      <span className="h-2.5 w-2.5 rounded-full bg-[#F97316] ring-4 ring-[#F97316]/20" />
-                    ) : (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                    )}
-                    <span className="font-semibold text-[#0F172A]">
-                      {ev.title}
+              <div className="space-y-2.5 lg:col-span-5">
+                {trackedHistory.map((ev, idx) => (
+                  <div
+                    key={ev.id}
+                    className="flex items-center justify-between gap-3 rounded-lg bg-[#F8FAFC] px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      {idx === 0 ? (
+                        <span className="h-2.5 w-2.5 rounded-full bg-[#F97316] ring-4 ring-[#F97316]/20" />
+                      ) : (
+                        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                      )}
+                      <span className="font-semibold text-[#0F172A]">
+                        {ev.title}
+                      </span>
+                    </div>
+                    <span className="shrink-0 text-[#64748B] tabular-nums">
+                      {formatDateTimeVi(ev.createdAt)}
                     </span>
                   </div>
-                  <span className="shrink-0 text-[#64748B] tabular-nums">
-                    {formatDateTimeVi(ev.createdAt)}
-                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* SECTION 3 (Ảnh 3): TIN TỨC MỚI */}
+      {featuredArticle && (
+        <section className="mx-auto max-w-[1320px] px-6 pt-2 pb-12">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="text-2xl font-extrabold tracking-tight text-[#0F172A] uppercase">
+              Tin tức mới
+            </h2>
+            <Link
+              to="/tin-tuc"
+              className="inline-flex h-9 items-center rounded-lg bg-[#0F4C81] px-5 text-xs font-bold text-white shadow-xs transition hover:bg-[#0B3A63]"
+            >
+              Xem thêm
+            </Link>
+          </div>
+
+          <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Left 50%: Large Featured Article */}
+            <Link
+              to={`/tin-tuc/${featuredArticle.slug}`}
+              className="group overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xs transition hover:border-[#FDBA74] hover:shadow-md lg:col-span-6"
+            >
+              <div className="relative aspect-16/10 w-full overflow-hidden bg-slate-100">
+                <img
+                  src={featuredArticle.thumbnailUrl}
+                  alt={featuredArticle.title}
+                  className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                />
+                <span className="absolute top-3 left-3 rounded-full bg-[#F97316] px-3 py-1 text-[10px] font-bold text-white">
+                  {featuredArticle.category}
+                </span>
+              </div>
+              <div className="p-5">
+                <div className="flex items-center gap-1.5 text-xs text-[#64748B]">
+                  <Clock className="h-3.5 w-3.5" />
+                  <span>{featuredArticle.publishedDate}</span>
                 </div>
+                <h3 className="mt-2 line-clamp-2 text-lg leading-snug font-extrabold text-[#0F172A] group-hover:text-[#0F4C81]">
+                  {featuredArticle.title}
+                </h3>
+                <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[#475569]">
+                  {featuredArticle.summary}
+                </p>
+              </div>
+            </Link>
+
+            {/* Right 50%: 3 Stacked Compact News Cards */}
+            <div className="flex flex-col justify-between gap-4 lg:col-span-6">
+              {secondaryArticles.map((item) => (
+                <Link
+                  key={item.id}
+                  to={`/tin-tuc/${item.slug}`}
+                  className="group flex flex-1 items-center gap-4 overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white p-3.5 shadow-xs transition hover:border-[#FDBA74] hover:shadow-md"
+                >
+                  <div className="aspect-16/10 w-44 shrink-0 overflow-hidden rounded-xl bg-slate-100 sm:w-48">
+                    <img
+                      src={item.thumbnailUrl}
+                      alt={item.title}
+                      className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 text-xs text-[#64748B]">
+                      <Clock className="h-3.5 w-3.5" />
+                      <span>{item.publishedDate}</span>
+                      <span className="rounded bg-[#EFF6FF] px-2 py-0.5 text-[10px] font-bold text-[#0F4C81]">
+                        {item.category}
+                      </span>
+                    </div>
+                    <h3 className="mt-2 line-clamp-2 text-sm leading-snug font-bold text-[#0F172A] group-hover:text-[#0F4C81]">
+                      {item.title}
+                    </h3>
+                  </div>
+                </Link>
               ))}
             </div>
           </div>
         </section>
-      </div>
+      )}
+
+      {/* Right-Edge Floating Quick Action Dock (matching Image 2) */}
+      <aside
+        aria-label="Lối tắt tra cứu nhanh"
+        className="fixed top-1/2 right-4 z-20 hidden -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white/95 shadow-lg backdrop-blur-xs xl:flex"
+      >
+        <Link
+          to="/tra-cuu"
+          className="flex flex-col items-center gap-1 border-b border-[#E2E8F0] px-3 py-3 text-center text-[11px] font-semibold text-[#0F172A] hover:bg-[#FFF7ED] hover:text-[#C2410C]"
+        >
+          <PackageSearch className="h-5 w-5 text-[#F97316]" />
+          <span>Tra cứu</span>
+          <span>đơn hàng</span>
+        </Link>
+        <a
+          href="#tra-cuu-nhanh"
+          onClick={() => setLookupTab('HUBS')}
+          className="flex flex-col items-center gap-1 border-b border-[#E2E8F0] px-3 py-3 text-center text-[11px] font-semibold text-[#0F172A] hover:bg-[#FFF7ED] hover:text-[#C2410C]"
+        >
+          <MapPin className="h-5 w-5 text-[#F97316]" />
+          <span>Tra cứu</span>
+          <span>bưu cục</span>
+        </a>
+        <a
+          href="tel:0368318206"
+          title="Gọi Hotline 0368318206"
+          className="flex flex-col items-center gap-1 px-3 py-3 text-center text-[11px] font-semibold text-[#0F172A] hover:bg-[#EFF6FF] hover:text-[#0F4C81]"
+        >
+          <Phone className="h-5 w-5 text-[#F97316]" />
+          <span>Hotline</span>
+          <span className="text-[10px] font-bold text-[#0F4C81]">0368318206</span>
+        </a>
+      </aside>
     </PublicLayout>
   );
 }

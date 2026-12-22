@@ -22,6 +22,8 @@ public class CacheConfig {
     public static final String CACHE_PRICING_RAM = "pricing_rules_ram";
     public static final String CACHE_SURCHARGES_RAM = "surcharges_ram";
     public static final String CACHE_AI_CONFIG_RAM = "ai_config_ram";
+    public static final String CACHE_BANNERS_RAM = "hero_banners_ram";
+    public static final String CACHE_NEWS_RAM = "news_articles_ram";
 
     @Bean
     public CacheManager cacheManager() {
@@ -30,7 +32,9 @@ public class CacheConfig {
                 CACHE_HUBS_RAM,
                 CACHE_PRICING_RAM,
                 CACHE_SURCHARGES_RAM,
-                CACHE_AI_CONFIG_RAM
+                CACHE_AI_CONFIG_RAM,
+                CACHE_BANNERS_RAM,
+                CACHE_NEWS_RAM
         );
         manager.setCaffeine(Caffeine.newBuilder()
                 .maximumSize(1000)

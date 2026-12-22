@@ -2,9 +2,11 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { OmniLogiXStoreProvider } from '../../../store/OmniLogiXContext';
+import { HomePage } from '../HomePage';
 import { HubNetworkPage } from '../HubNetworkPage';
 import { WaybillTrackingPage } from '../WaybillTrackingPage';
 import { QuoteEstimatorPage } from '../QuoteEstimatorPage';
+import { NewsListPage } from '../NewsListPage';
 
 describe('Public Portal & GHN-Style Vietnam Map Pages', () => {
   beforeEach(() => {
@@ -78,5 +80,40 @@ describe('Public Portal & GHN-Style Vietnam Map Pages', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /TRUCK_CHARTER/i }));
     expect(screen.getByText(/Thuê nguyên chuyến/i)).toBeInTheDocument();
+  });
+
+  it('renders HomePage hero slider, quick hub lookup, logistics news, and Super Fast Delivery footer without forbidden items', () => {
+    render(
+      <OmniLogiXStoreProvider>
+        <MemoryRouter initialEntries={['/']}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/tin-tuc" element={<NewsListPage />} />
+          </Routes>
+        </MemoryRouter>
+      </OmniLogiXStoreProvider>,
+    );
+
+    expect(
+      screen.getByRole('heading', { name: /Vận tải Đường bộ Toàn quốc/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Banner tiếp theo/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Tra cứu nhanh/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tìm bưu cục/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ước tính cước phí/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Tin tức mới/i })).toBeInTheDocument();
+
+    // Verify footer contact details and removed items
+    expect(screen.getAllByText(/0368318206/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/cskhsfdk6@gmail\.com/).length).toBeGreaterThanOrEqual(1);
+    const fbLink = screen.getByRole('link', { name: /Facebook Super Fast Delivery/i });
+    expect(fbLink).toHaveAttribute('href', 'https://www.facebook.com/thanhankeo.2906');
+    const ytLink = screen.getByRole('link', { name: /YouTube Super Fast Delivery/i });
+    expect(ytLink).toHaveAttribute('href', 'https://www.youtube.com/@thanhbithongminh');
+
+    expect(screen.queryByText(/Tải App/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Bộ Công Thương/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/405\/15 Xô Viết Nghệ Tĩnh/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/LinkedIn/i)).not.toBeInTheDocument();
   });
 });

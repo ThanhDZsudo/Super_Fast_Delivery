@@ -21,6 +21,16 @@ const QuoteEstimatorPage = lazy(() =>
     default: m.QuoteEstimatorPage,
   })),
 );
+const NewsListPage = lazy(() =>
+  import('./pages/public/NewsListPage').then((m) => ({
+    default: m.NewsListPage,
+  })),
+);
+const NewsDetailPage = lazy(() =>
+  import('./pages/public/NewsDetailPage').then((m) => ({
+    default: m.NewsDetailPage,
+  })),
+);
 
 const LoginPage = lazy(() =>
   import('./pages/auth/LoginPage').then((m) => ({ default: m.LoginPage })),
@@ -100,6 +110,11 @@ const AdminAiSettingsPage = lazy(() =>
     default: m.AdminAiSettingsPage,
   })),
 );
+const AdminContentPage = lazy(() =>
+  import('./pages/admin/AdminContentPage').then((m) => ({
+    default: m.AdminContentPage,
+  })),
+);
 
 function RouteLoadingFallback() {
   return (
@@ -122,6 +137,8 @@ export function AppRoutes() {
         <Route path="/tra-cuu" element={<WaybillTrackingPage />} />
         <Route path="/tra-cuu/:waybillCode" element={<WaybillTrackingPage />} />
         <Route path="/uoc-tinh-cuoc" element={<QuoteEstimatorPage />} />
+        <Route path="/tin-tuc" element={<NewsListPage />} />
+        <Route path="/tin-tuc/:slug" element={<NewsDetailPage />} />
 
         {/* Auth */}
         <Route path="/login" element={<LoginPage />} />
@@ -299,6 +316,14 @@ export function AppRoutes() {
           element={
             <ProtectedRoute allowedRoles={['ADMIN']} requireSuperAdmin>
               <AdminAiSettingsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/cms"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN']}>
+              <AdminContentPage />
             </ProtectedRoute>
           }
         />

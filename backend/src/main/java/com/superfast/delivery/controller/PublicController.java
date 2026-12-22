@@ -7,6 +7,7 @@ import com.superfast.delivery.repository.OrderRepository;
 import com.superfast.delivery.repository.OrderStatusHistoryRepository;
 import com.superfast.delivery.repository.ShipmentLegRepository;
 import com.superfast.delivery.service.DynamicRedisCacheService;
+import com.superfast.delivery.service.HomepageContentService;
 import com.superfast.delivery.service.ReferenceCatalogService;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -24,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 public class PublicController {
 
     private final ReferenceCatalogService referenceCatalogService;
+    private final HomepageContentService homepageContentService;
     private final DynamicRedisCacheService dynamicRedisCacheService;
     private final OrderRepository orderRepository;
     private final ShipmentLegRepository legRepository;
@@ -31,11 +33,13 @@ public class PublicController {
 
     public PublicController(
             ReferenceCatalogService referenceCatalogService,
+            HomepageContentService homepageContentService,
             DynamicRedisCacheService dynamicRedisCacheService,
             OrderRepository orderRepository,
             ShipmentLegRepository legRepository,
             OrderStatusHistoryRepository historyRepository) {
         this.referenceCatalogService = referenceCatalogService;
+        this.homepageContentService = homepageContentService;
         this.dynamicRedisCacheService = dynamicRedisCacheService;
         this.orderRepository = orderRepository;
         this.legRepository = legRepository;
@@ -49,11 +53,32 @@ public class PublicController {
                 "provinces", referenceCatalogService.getAllProvinces(),
                 "hubs", referenceCatalogService.getAllHubs(),
                 "pricingRules", referenceCatalogService.getAllPricingRules(),
-                "surchargeConfigs", referenceCatalogService.getAllSurcharges()
+                "surchargeConfigs", referenceCatalogService.getAllSurcharges(),
+                "banners", homepageContentService.getActiveBanners(),
+                "news", homepageContentService.getActiveNews()
         );
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.maxAge(5, TimeUnit.MINUTES).cachePublic())
                 .body(body);
+    }
+
+    @GetMapping("/banners")
+    public ResponseEntity<?> activeBanners() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(2, TimeUnit.MINUTES).cachePublic())
+                .body(homepageContentService.getActiveBanners());
+    }
+
+    @GetMapping("/news")
+    public ResponseEntity<?> activeNews() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(2, TimeUnit.MINUTES).cachePublic())
+                .body(homepageContentService.getActiveNews());
+    }
+
+    @GetMapping("/news/{slug}")
+    public ResponseEntity<?> newsDetail(@PathVariable String slug) {
+        return ResponseEntity.ok(homepageContentService.getPublishedNewsBySlug(slug));
     }
 
     @GetMapping("/tracking/{waybillCode}")

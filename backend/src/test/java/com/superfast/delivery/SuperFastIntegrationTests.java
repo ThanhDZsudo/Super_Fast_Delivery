@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -331,6 +332,94 @@ class SuperFastIntegrationTests {
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.isError").value(false));
+    }
+
+    @Test
+    @Order(7)
+    void homepageHeroBannerSliderArchiveReuseAndLogisticsNewsCrud() throws Exception {
+        // Public endpoints serve seeded 3 active banners & 4 news articles
+        mockMvc.perform(get("/api/public/banners"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3));
+
+        mockMvc.perform(get("/api/public/news"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(4));
+
+        String adminToken = loginAndGetToken("thanhadmink6@gmail.com", "Thanh29062@6");
+        String custToken = loginAndGetToken("khachhang01@superfast.vn", "SfdCustomer@2026!");
+
+        // Customer blocked 403 from Admin CMS
+        mockMvc.perform(get("/api/admin/cms/banners")
+                        .header("Authorization", "Bearer " + custToken))
+                .andExpect(status().isForbidden());
+
+        // Admin sees all 4 seeded banners (including archived Tet campaign ready for reuse)
+        mockMvc.perform(get("/api/admin/cms/banners")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(4));
+
+        // Create a new holiday campaign banner
+        MvcResult createBannerRes = mockMvc.perform(post("/api/admin/cms/banners")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "title", "Ưu Đãi Black Friday — Đồng Giá Nội Miền",
+                                "subtitle", "Áp dụng toàn quốc cho đơn hàng TMĐT đặt qua cổng Super Fast Delivery.",
+                                "imageUrl", "/banners/banner-cod-network.jpg",
+                                "occasionTag", "Black Friday",
+                                "ctaLabel", "Tạo đơn ngay",
+                                "ctaLink", "/portal/orders/create",
+                                "secondaryCtaLabel", "Ước tính cước",
+                                "secondaryCtaLink", "/uoc-tinh-cuoc",
+                                "displayOrder", 4,
+                                "active", true
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String newBannerId = (String) objectMapper.readValue(createBannerRes.getResponse().getContentAsString(), Map.class).get("id");
+
+        // Public banners immediately evicts L1 RAM cache -> now 4 active slides
+        mockMvc.perform(get("/api/public/banners"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(4));
+
+        // Archive banner for reuse on next occasion -> public goes back to 3, admin still keeps all 5
+        mockMvc.perform(patch("/api/admin/cms/banners/" + newBannerId + "/toggle")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.active").value(false));
+
+        mockMvc.perform(get("/api/public/banners"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3));
+
+        mockMvc.perform(delete("/api/admin/cms/banners/" + newBannerId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        // Create and verify published news article detail
+        MvcResult createNewsRes = mockMvc.perform(post("/api/admin/cms/news")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "title", "Mở rộng bưu cục Tây Nguyên 2027",
+                                "summary", "Tăng cường năng lực giao nhận tuyến Đắk Lắk – Gia Lai – Lâm Đồng.",
+                                "content", "Chi tiết mở rộng 15 bưu cục mới tại khu vực Tây Nguyên phục vụ mùa cao điểm.",
+                                "thumbnailUrl", "/banners/banner-smart-warehouse.jpg",
+                                "category", "Vận tải đường bộ",
+                                "publishedDate", "22/12/2026",
+                                "featured", false,
+                                "active", true
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String newSlug = (String) objectMapper.readValue(createNewsRes.getResponse().getContentAsString(), Map.class).get("slug");
+
+        mockMvc.perform(get("/api/public/news/" + newSlug))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Mở rộng bưu cục Tây Nguyên 2027"));
     }
 
     private String loginAndGetToken(String identifier, String password) throws Exception {
