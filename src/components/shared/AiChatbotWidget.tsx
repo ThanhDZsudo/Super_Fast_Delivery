@@ -4,14 +4,12 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   ArrowRight,
-  Bot,
   Eye,
   EyeOff,
   KeyRound,
   RotateCcw,
   Send,
   Settings,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -338,9 +336,14 @@ export function AiChatbotWidget() {
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Mở Trợ lý AI Chatbot Super Fast Delivery"
-          className="inline-flex h-12 items-center gap-2 rounded-full bg-gradient-to-r from-[#0F4C81] to-[#0B3A63] px-4 text-xs font-bold text-white shadow-xl ring-2 ring-[#F97316]/60 transition hover:scale-[1.02]"
+          className="inline-flex h-12 items-center gap-2.5 rounded-full bg-gradient-to-r from-[#0F4C81] to-[#0B3A63] pr-4 pl-1.5 text-xs font-bold text-white shadow-xl ring-2 ring-[#F97316]/75 transition hover:scale-[1.02]"
         >
-          <Sparkles className="h-4 w-4 text-[#F97316]" />
+          <img
+            src="/images/ai-chatbot-avatar.jpg"
+            alt=""
+            aria-hidden="true"
+            className="h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-white/25"
+          />
           <span>Trợ lý AI Super Fast</span>
           {userMsgCount > 0 && (
             <span className="rounded-full bg-[#F97316] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
@@ -354,10 +357,12 @@ export function AiChatbotWidget() {
         <div className="flex h-[560px] w-[400px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[#CBD5E1] bg-white shadow-2xl dark:border-slate-700 dark:bg-[#111827]">
           {/* Header */}
           <div className="flex items-center justify-between bg-gradient-to-r from-[#0F4C81] to-[#0B3A63] px-4 py-3 text-white">
-            <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/15">
-                <Bot className="h-4 w-4 text-[#F97316]" />
-              </div>
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/images/ai-chatbot-avatar.jpg"
+                alt="Super Fast AI Bot"
+                className="h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-white/30"
+              />
               <div>
                 <div className="text-xs font-extrabold">
                   AI Copilot &amp; MCP Tools
@@ -479,13 +484,27 @@ export function AiChatbotWidget() {
                 }`}
               >
                 <div
-                  className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 leading-relaxed whitespace-pre-line shadow-2xs ${
-                    m.role === 'user'
-                      ? 'bg-[#0F4C81] text-white'
-                      : 'border border-[#E2E8F0] bg-white text-[#0F172A] dark:border-slate-700 dark:bg-[#1E293B] dark:text-slate-100'
+                  className={`flex max-w-[92%] items-end gap-2 ${
+                    m.role === 'user' ? 'flex-row-reverse' : 'flex-row'
                   }`}
                 >
-                  {m.text}
+                  {m.role === 'assistant' && (
+                    <img
+                      src="/images/ai-chatbot-avatar.jpg"
+                      alt=""
+                      aria-hidden="true"
+                      className="mb-0.5 h-6 w-6 shrink-0 rounded-full object-cover ring-1 ring-[#CBD5E1] dark:ring-slate-600"
+                    />
+                  )}
+                  <div
+                    className={`rounded-2xl px-3.5 py-2.5 leading-relaxed whitespace-pre-line shadow-2xs ${
+                      m.role === 'user'
+                        ? 'bg-[#0F4C81] text-white'
+                        : 'border border-[#E2E8F0] bg-white text-[#0F172A] dark:border-slate-700 dark:bg-[#1E293B] dark:text-slate-100'
+                    }`}
+                  >
+                    {m.text}
+                  </div>
                 </div>
 
                 {m.role === 'assistant' && m.extractedOrder && (
