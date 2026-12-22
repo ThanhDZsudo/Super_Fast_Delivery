@@ -208,7 +208,7 @@ export function ForgotPasswordModal({
                   id="forgot-email"
                   type="email"
                   autoComplete="email"
-                  placeholder="vd: thannhk6@gmail.com"
+                  placeholder="Nhập email tài khoản"
                   {...emailForm.register('email')}
                   className={`h-11 w-full rounded-lg border bg-white pr-3 pl-10 text-sm text-[#0F172A] focus:outline-hidden ${errorInputClass(Boolean(emailForm.formState.errors.email))}`}
                 />
@@ -295,9 +295,8 @@ export function ForgotPasswordModal({
                   inputMode="numeric"
                   maxLength={6}
                   autoComplete="one-time-code"
-                  placeholder="Nhập 6 chữ số (vd: 482910)"
                   {...resetForm.register('otp')}
-                  className={`h-11 w-full rounded-lg border bg-white pr-3 pl-10 font-mono text-sm font-bold tracking-[0.25em] text-[#0F172A] focus:outline-hidden ${errorInputClass(Boolean(resetForm.formState.errors.otp))}`}
+                  className={`h-11 w-full rounded-lg border bg-white pr-3 pl-10 font-mono text-sm font-bold tracking-[0.25em] placeholder:font-sans placeholder:font-normal placeholder:tracking-normal text-[#0F172A] focus:outline-hidden ${errorInputClass(Boolean(resetForm.formState.errors.otp))}`}
                 />
               </div>
               <FieldError message={resetForm.formState.errors.otp?.message} />
@@ -316,7 +315,6 @@ export function ForgotPasswordModal({
                   id="forgot-new-password"
                   type={showNewPwd ? 'text' : 'password'}
                   autoComplete="new-password"
-                  placeholder="Ít nhất 8 ký tự gồm chữ hoa, thường, số, ký tự đặc biệt"
                   {...resetForm.register('newPassword')}
                   className={`h-11 w-full rounded-lg border bg-white pr-10 pl-10 text-sm text-[#0F172A] focus:outline-hidden ${errorInputClass(Boolean(resetForm.formState.errors.newPassword))}`}
                 />
@@ -345,7 +343,6 @@ export function ForgotPasswordModal({
                   id="forgot-confirm-password"
                   type={showConfirmPwd ? 'text' : 'password'}
                   autoComplete="new-password"
-                  placeholder="Nhập lại mật khẩu mới"
                   {...resetForm.register('confirmPassword')}
                   className={`h-11 w-full rounded-lg border bg-white pr-10 pl-10 text-sm text-[#0F172A] focus:outline-hidden ${errorInputClass(Boolean(resetForm.formState.errors.confirmPassword))}`}
                 />
