@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeft, Eye, EyeOff, Info, Lock, Mail } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, Info, Lock, Mail } from 'lucide-react';
 import type { UserRole } from '../../types/domain';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import { BrandLogo } from '../../components/ui/BrandLogo';
 import { FieldError } from '../../components/ui/FieldError';
+import { ForgotPasswordModal } from '../../components/auth/ForgotPasswordModal';
 import {
   errorInputClass,
   loginSchema,
@@ -27,12 +28,15 @@ export function LoginPage() {
 
   const [showPwd, setShowPwd] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [forgotOpen, setForgotOpen] = useState(false);
 
   const {
     register,
     handleSubmit,
     setError,
+    setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -46,8 +50,11 @@ export function LoginPage() {
     },
   });
 
+  const currentIdentifier = watch('identifier');
+
   const onSubmit = async (values: LoginFormValues) => {
     setServerError(null);
+    setSuccessMessage(null);
     const res = await loginRemoteOrLocal(values.identifier, values.password);
     if (!res.ok || !res.data) {
       if (res.fieldErrors) {
@@ -204,6 +211,16 @@ export function LoginPage() {
             </p>
           </div>
 
+          {successMessage && (
+            <div
+              role="status"
+              className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800"
+            >
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+              <span>{successMessage}</span>
+            </div>
+          )}
+
           {serverError && (
             <div
               role="alert"
@@ -275,18 +292,12 @@ export function LoginPage() {
               </label>
               <button
                 type="button"
-                onClick={() => setForgotOpen((v) => !v)}
+                onClick={() => setForgotOpen(true)}
                 className="font-semibold text-[#0F4C81] hover:underline"
               >
                 Quên mật khẩu?
               </button>
             </div>
-
-            {forgotOpen && (
-              <div className="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-[#0F4C81]">
-                Vui lòng liên hệ Admin tổng hoặc Admin phụ phụ trách bưu cục của bạn để được đặt lại mật khẩu an toàn.
-              </div>
-            )}
 
             <button
               type="submit"
@@ -296,6 +307,18 @@ export function LoginPage() {
               {isSubmitting ? 'Đang xác thực...' : 'Đăng nhập'}
             </button>
           </form>
+
+          <ForgotPasswordModal
+            open={forgotOpen}
+            initialEmail={currentIdentifier}
+            onClose={() => setForgotOpen(false)}
+            onResetSuccess={(email, msg) => {
+              setValue('identifier', email, { shouldValidate: false });
+              setValue('password', '', { shouldValidate: false });
+              setServerError(null);
+              setSuccessMessage(msg);
+            }}
+          />
 
           {/* Polite Activation Policy Note */}
           <div className="flex items-start gap-2.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 text-xs leading-relaxed text-[#475569]">

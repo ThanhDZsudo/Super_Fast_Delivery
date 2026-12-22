@@ -7,24 +7,37 @@ import com.superfast.delivery.repository.OrderRepository;
 import com.superfast.delivery.repository.ProvinceRepository;
 import com.superfast.delivery.repository.UserRepository;
 import com.superfast.delivery.service.RateLimitService;
+import jakarta.mail.BodyPart;
+import jakarta.mail.Multipart;
+import jakarta.mail.Part;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -50,10 +63,12 @@ class SuperFastIntegrationTests {
     @Autowired private OrderRepository orderRepository;
     @Autowired private ProvinceRepository provinceRepository;
     @Autowired private RateLimitService rateLimitService;
+    @MockitoBean private JavaMailSender javaMailSender;
 
     @BeforeEach
     void resetRateLimiter() {
         rateLimitService.clearAllInMemory();
+        when(javaMailSender.createMimeMessage()).thenAnswer(inv -> new MimeMessage((Session) null));
     }
 
     @Test
@@ -444,6 +459,112 @@ class SuperFastIntegrationTests {
         mockMvc.perform(get("/api/public/news/" + newSlug))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("Mở rộng bưu cục Tây Nguyên 2027"));
+    }
+
+    @Test
+    @Order(8)
+    void forgotPasswordOtpFlowSendsEmailVerifiesAttemptsAndResetsPassword() throws Exception {
+        // Register dedicated customer account for OTP reset verification
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "fullName", "Khách Quên Mật Khẩu",
+                                "email", "forgot-otp-test@superfast.vn",
+                                "phone", "0909555666",
+                                "password", "InitialOtp@2026!",
+                                "role", "CUSTOMER",
+                                "tier", "INDIVIDUAL"
+                        ))))
+                .andExpect(status().isCreated());
+
+        // Unregistered email fails with clear Vietnamese validation error
+        mockMvc.perform(post("/api/auth/forgot-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "missing-account@superfast.vn"
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.email").exists());
+
+        // Valid registered email triggers OTP email via JavaMailSender (OTP never exposed in HTTP response)
+        MvcResult forgotRes = mockMvc.perform(post("/api/auth/forgot-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "forgot-otp-test@superfast.vn"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("forgot-otp-test@superfast.vn"))
+                .andExpect(jsonPath("$.expiresInMinutes").value(10))
+                .andReturn();
+
+        ArgumentCaptor<MimeMessage> mailCaptor = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(javaMailSender, atLeastOnce()).send(mailCaptor.capture());
+        String emailBody = extractPlainOrHtmlText(mailCaptor.getValue());
+        Matcher otpMatcher = Pattern.compile("(?<!\\d)(\\d{6})(?!\\d)").matcher(
+                emailBody.replace("0368318206", "").replace("#0F4C81", ""));
+        assertThat(otpMatcher.find()).isTrue();
+        String otp = otpMatcher.group(1);
+        assertThat(forgotRes.getResponse().getContentAsString()).doesNotContain(otp);
+
+        // Wrong OTP decrements remaining attempts without rollback
+        mockMvc.perform(post("/api/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "forgot-otp-test@superfast.vn",
+                                "otp", otp.equals("000000") ? "111111" : "000000",
+                                "newPassword", "UpdatedOtpPass@2026!"
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.otp").value(org.hamcrest.Matchers.containsString("còn 4 lần thử")));
+
+        // Valid OTP resets password cleanly
+        mockMvc.perform(post("/api/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "forgot-otp-test@superfast.vn",
+                                "otp", otp,
+                                "newPassword", "UpdatedOtpPass@2026!"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("forgot-otp-test@superfast.vn"));
+
+        // Old password no longer works, new password logs in cleanly
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "identifier", "forgot-otp-test@superfast.vn",
+                                "password", "InitialOtp@2026!"
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        String newToken = loginAndGetToken("forgot-otp-test@superfast.vn", "UpdatedOtpPass@2026!");
+        assertThat(newToken).isNotBlank();
+
+        // Reusing the same OTP is rejected
+        mockMvc.perform(post("/api/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "forgot-otp-test@superfast.vn",
+                                "otp", otp,
+                                "newPassword", "AnotherPass@2026!"
+                        ))))
+                .andExpect(status().isBadRequest());
+    }
+
+    private String extractPlainOrHtmlText(Part part) throws Exception {
+        Object content = part.getContent();
+        if (content instanceof String s) {
+            return s;
+        }
+        if (content instanceof Multipart mp) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < mp.getCount(); i++) {
+                BodyPart bp = mp.getBodyPart(i);
+                sb.append(extractPlainOrHtmlText(bp)).append('\n');
+            }
+            return sb.toString();
+        }
+        return "";
     }
 
     private String loginAndGetToken(String identifier, String password) throws Exception {

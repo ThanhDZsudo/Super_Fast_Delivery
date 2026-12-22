@@ -474,3 +474,30 @@ export const newsArticleFormSchema = z.object({
 });
 export type NewsArticleFormValues = z.infer<typeof newsArticleFormSchema>;
 
+export const OTP_CODE_REGEX = /^\d{6}$/;
+
+export const forgotPasswordSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(1, 'Vui lòng nhập Email đã đăng ký')
+    .email('Email không đúng định dạng')
+    .max(160, 'Email tối đa 160 ký tự'),
+});
+export type ForgotPasswordFormValues = z.infer<typeof forgotPasswordSchema>;
+
+export const resetPasswordOtpSchema = z
+  .object({
+    otp: z
+      .string()
+      .trim()
+      .regex(OTP_CODE_REGEX, 'Mã OTP phải gồm đúng 6 chữ số'),
+    newPassword: z.string().regex(PASSWORD_REGEX, PASSWORD_MESSAGE),
+    confirmPassword: z.string().min(1, 'Vui lòng xác nhận mật khẩu mới'),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: 'Mật khẩu xác nhận không khớp',
+    path: ['confirmPassword'],
+  });
+export type ResetPasswordOtpFormValues = z.infer<typeof resetPasswordOtpSchema>;
+

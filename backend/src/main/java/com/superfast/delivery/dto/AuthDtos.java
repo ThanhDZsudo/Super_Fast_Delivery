@@ -69,6 +69,32 @@ public final class AuthDtos {
             String newPassword
     ) {}
 
+    public record ForgotPasswordRequest(
+            @NotBlank(message = "Vui lòng nhập Email đã đăng ký")
+            @Email(message = "Email không đúng định dạng")
+            String email
+    ) {}
+
+    public record ResetPasswordRequest(
+            @NotBlank(message = "Vui lòng nhập Email")
+            @Email(message = "Email không đúng định dạng")
+            String email,
+
+            @NotBlank(message = "Vui lòng nhập mã OTP gồm 6 chữ số")
+            @Pattern(regexp = "^\\d{6}$", message = "Mã OTP phải gồm đúng 6 chữ số")
+            String otp,
+
+            @NotBlank(message = "Vui lòng nhập mật khẩu mới")
+            @Pattern(regexp = ValidationRules.PASSWORD_REGEX, message = ValidationRules.PASSWORD_MESSAGE)
+            String newPassword
+    ) {}
+
+    public record ForgotPasswordResponse(
+            String message,
+            String email,
+            int expiresInMinutes
+    ) {}
+
     public record UserDto(
             String id,
             String email,

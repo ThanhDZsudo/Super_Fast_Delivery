@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OmniLogiXStoreProvider } from '../../../store/OmniLogiXContext';
 import { ProtectedRoute } from '../../../components/auth/ProtectedRoute';
 import { LoginPage } from '../LoginPage';
@@ -9,6 +9,10 @@ import { RegisterPage } from '../RegisterPage';
 describe('Auth, No-Demo Login, Zod Validation & RBAC Workflows', () => {
   beforeEach(() => {
     localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('removes all Quick Demo Login buttons on /login and enforces noValidate + Zod validation', async () => {
@@ -141,5 +145,131 @@ describe('Auth, No-Demo Login, Zod Validation & RBAC Workflows', () => {
 
     expect(screen.getByText(/Đăng nhập hệ thống/i)).toBeInTheDocument();
     expect(screen.queryByText(/Chuyển sang vai trò/i)).toBeNull();
+  });
+
+  it('supports Email OTP Forgot Password 2-step flow with noValidate + Zod validation', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input) => {
+        const url =
+          typeof input === 'string'
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        if (url.endsWith('/api/auth/forgot-password')) {
+          return new Response(
+            JSON.stringify({
+              message: 'Đã gửi mã xác thực OTP gồm 6 chữ số tới cust01@superfast.vn.',
+              email: 'cust01@superfast.vn',
+              expiresInMinutes: 10,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url.endsWith('/api/auth/reset-password')) {
+          return new Response(
+            JSON.stringify({
+              message: 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập bằng mật khẩu mới ngay bây giờ.',
+              email: 'cust01@superfast.vn',
+              expiresInMinutes: 0,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ message: 'Not found' }), { status: 404 });
+      });
+
+    render(
+      <OmniLogiXStoreProvider>
+        <MemoryRouter initialEntries={['/login']}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+          </Routes>
+        </MemoryRouter>
+      </OmniLogiXStoreProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Quên mật khẩu\?/i }));
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Quên mật khẩu — Xác thực OTP Gmail/i),
+      ).toBeInTheDocument();
+    });
+
+    const dialog = screen.getByRole('dialog');
+    const step1Form = dialog.querySelector('form');
+    expect(step1Form?.hasAttribute('novalidate')).toBe(true);
+
+    // Step 1 empty email validation
+    fireEvent.click(screen.getByRole('button', { name: /^Gửi mã OTP$/i }));
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Vui lòng nhập Email đã đăng ký/i),
+      ).toBeInTheDocument();
+    });
+
+    // Submit valid email -> transitions to Step 2
+    fireEvent.change(screen.getByLabelText(/Email tài khoản/i), {
+      target: { value: 'cust01@superfast.vn' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Gửi mã OTP$/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByLabelText(/Mã xác thực OTP \(6 chữ số\)/i),
+      ).toBeInTheDocument();
+    });
+
+    const step2Form = dialog.querySelector('form');
+    expect(step2Form?.hasAttribute('novalidate')).toBe(true);
+
+    // Step 2 invalid OTP & mismatched passwords caught by Zod
+    fireEvent.change(screen.getByLabelText(/Mã xác thực OTP \(6 chữ số\)/i), {
+      target: { value: '1234' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Mật khẩu mới$/i), {
+      target: { value: 'weak' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Xác nhận mật khẩu mới$/i), {
+      target: { value: 'different' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: /Xác nhận đặt lại mật khẩu/i }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Mã OTP phải gồm đúng 6 chữ số/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Mật khẩu phải dài 8–72 ký tự/i),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/Mật khẩu xác nhận không khớp/i),
+      ).toBeInTheDocument();
+    });
+
+    // Submit valid OTP + strong matching password
+    fireEvent.change(screen.getByLabelText(/Mã xác thực OTP \(6 chữ số\)/i), {
+      target: { value: '482910' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Mật khẩu mới$/i), {
+      target: { value: 'NewStrongPwd@2026!' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Xác nhận mật khẩu mới$/i), {
+      target: { value: 'NewStrongPwd@2026!' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: /Xác nhận đặt lại mật khẩu/i }),
+    );
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(
+        screen.getByText(/Đặt lại mật khẩu thành công/i),
+      ).toBeInTheDocument();
+    });
+    expect(
+      (screen.getByLabelText(/Email hoặc Số điện thoại/i) as HTMLInputElement).value,
+    ).toBe('cust01@superfast.vn');
   });
 });

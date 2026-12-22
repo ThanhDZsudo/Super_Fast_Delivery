@@ -215,6 +215,30 @@ export const backendApi = {
     });
   },
 
+  forgotPassword(email: string) {
+    return apiFetch<{ message: string; email: string; expiresInMinutes: number }>(
+      '/api/auth/forgot-password',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      },
+    );
+  },
+
+  resetPasswordWithOtp(payload: {
+    email: string;
+    otp: string;
+    newPassword: string;
+  }) {
+    return apiFetch<{ message: string; email: string; expiresInMinutes: number }>(
+      '/api/auth/reset-password',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
   createOrder(payload: Record<string, unknown>) {
     return apiFetch<Record<string, unknown>>('/api/orders', {
       method: 'POST',

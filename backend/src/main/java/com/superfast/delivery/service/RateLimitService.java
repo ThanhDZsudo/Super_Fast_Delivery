@@ -19,6 +19,7 @@ public class RateLimitService {
     private final int singleOrderPerMin;
     private final int bulkImportPerMin;
     private final int registerPerMin;
+    private final int forgotPasswordPerMin;
 
     private final Map<String, Deque<Long>> memoryBuckets = new ConcurrentHashMap<>();
 
@@ -26,11 +27,13 @@ public class RateLimitService {
             @Autowired(required = false) StringRedisTemplate redisTemplate,
             @Value("${app.rate-limit.single-order-per-min:5}") int singleOrderPerMin,
             @Value("${app.rate-limit.bulk-import-per-min:2}") int bulkImportPerMin,
-            @Value("${app.rate-limit.register-per-min:10}") int registerPerMin) {
+            @Value("${app.rate-limit.register-per-min:10}") int registerPerMin,
+            @Value("${app.rate-limit.forgot-password-per-min:5}") int forgotPasswordPerMin) {
         this.redisTemplate = redisTemplate;
         this.singleOrderPerMin = singleOrderPerMin;
         this.bulkImportPerMin = bulkImportPerMin;
         this.registerPerMin = registerPerMin;
+        this.forgotPasswordPerMin = forgotPasswordPerMin;
     }
 
     public void checkSingleOrderLimit(String customerId) {
@@ -54,6 +57,14 @@ public class RateLimitService {
                 "rl:auth:register:" + (clientIp == null ? "unknown" : clientIp),
                 registerPerMin,
                 "Thao tác đăng ký quá nhanh từ IP của bạn. Vui lòng thử lại sau 1 phút."
+        );
+    }
+
+    public void checkForgotPasswordLimit(String key) {
+        consumeOrThrow(
+                "rl:auth:forgot:" + (key == null ? "unknown" : key),
+                forgotPasswordPerMin,
+                "Bạn đã yêu cầu gửi/kiểm tra mã OTP quá nhiều lần. Vui lòng thử lại sau 1 phút."
         );
     }
 

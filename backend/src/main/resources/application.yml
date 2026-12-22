@@ -26,6 +26,22 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       timeout: 500ms
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          connectiontimeout: 8000
+          timeout: 8000
+          writetimeout: 8000
 
 app:
   jwt:
@@ -38,6 +54,12 @@ app:
     single-order-per-min: 5
     bulk-import-per-min: 2
     register-per-min: 10
+    forgot-password-per-min: 5
+  mail:
+    from: ${MAIL_FROM:${MAIL_USERNAME:cskhsfdk6@gmail.com}}
+    from-name: ${MAIL_FROM_NAME:Super Fast Delivery}
+    otp-expiry-minutes: 10
+    otp-max-attempts: 5
   ai:
     default-model: ${GEMINI_MODEL:gemini-3.8-flash}
     encryption-secret: ${AI_KEY_SECRET:${app.jwt.secret}}
