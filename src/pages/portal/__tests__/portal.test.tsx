@@ -64,7 +64,7 @@ describe('Customer Portal Workflows (Orders, A5/A6 Label, FR-09 Lock & Excel Imp
     expect(screen.getByText(/SUPER FAST DELIVERY/i)).toBeInTheDocument();
   });
 
-  it('loads demo 100-row Excel validation preview and highlights cell errors on /portal/orders/import', () => {
+  it('starts empty on /portal/orders/import without fake prefilled rows and validates sample preview on demand', () => {
     render(
       <OmniLogiXStoreProvider>
         <CustomerAuthWrapper>
@@ -78,6 +78,11 @@ describe('Customer Portal Workflows (Orders, A5/A6 Label, FR-09 Lock & Excel Imp
     );
 
     expect(screen.getByText(/Nhập vận đơn Đường bộ hàng loạt/i)).toBeInTheDocument();
+    expect(screen.getByText(/Chưa có tệp Excel \/ CSV nào được tải lên/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tất cả \(0\)/i)).toBeInTheDocument();
+
+    // Only when user clicks optional preview button does sample validation populate
+    fireEvent.click(screen.getByRole('button', { name: /Xem thử dữ liệu mẫu/i }));
     expect(screen.getByText(/Dòng lỗi cần sửa/i)).toBeInTheDocument();
     expect(screen.getByText(/Không khớp Mốc Tỉnh/i)).toBeInTheDocument();
   });

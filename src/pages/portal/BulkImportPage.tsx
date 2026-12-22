@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CheckCircle2, Download, FileSpreadsheet, UploadCloud } from 'lucide-react';
+import { CheckCircle2, Download, FileSpreadsheet, RotateCcw, UploadCloud } from 'lucide-react';
 import { CustomerLayout } from '../../layouts/CustomerLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import {
@@ -15,6 +15,14 @@ import { formatVnd } from '../../utils/format';
 import { ToneBadge } from '../../components/ui/StatusBadge';
 import { VEHICLE_LABELS } from '../../domain/pricing';
 
+const EMPTY_IMPORT_RESULT: ImportParseResult = {
+  rows: [],
+  validCount: 0,
+  errorCount: 0,
+  totalEstimatedFee: 0,
+  totalCodAmount: 0,
+};
+
 export function BulkImportPage() {
   const {
     state,
@@ -26,16 +34,8 @@ export function BulkImportPage() {
 
   const tier = currentCustomerProfile?.tier ?? 'SHOP';
 
-  const [fileName, setFileName] = useState('don_hang_thang12_shop.xlsx (Mẫu kiểm thử)');
-  const [parseResult, setParseResult] = useState<ImportParseResult>(() =>
-    parseAndValidateOrderRows(
-      createSampleDemoImportRows(),
-      state.provinces,
-      state.pricingRules,
-      state.surchargeConfigs,
-      tier,
-    ),
-  );
+  const [fileName, setFileName] = useState('');
+  const [parseResult, setParseResult] = useState<ImportParseResult>(EMPTY_IMPORT_RESULT);
   const [filterTab, setFilterTab] = useState<'ALL' | 'VALID' | 'ERROR'>('ALL');
   const [fileError, setFileError] = useState<string | null>(null);
   const [createdCount, setCreatedCount] = useState<number | null>(null);
@@ -66,6 +66,29 @@ export function BulkImportPage() {
     } catch (err) {
       setFileError(err instanceof Error ? err.message : 'Lỗi đọc tệp Excel/CSV.');
     }
+  };
+
+  const handleLoadSamplePreview = () => {
+    setFileError(null);
+    setCreatedCount(null);
+    setFileName('don_hang_mau_kiem_thu.xlsx');
+    setParseResult(
+      parseAndValidateOrderRows(
+        createSampleDemoImportRows(),
+        state.provinces,
+        state.pricingRules,
+        state.surchargeConfigs,
+        tier,
+      ),
+    );
+  };
+
+  const handleClearFile = () => {
+    setFileName('');
+    setParseResult(EMPTY_IMPORT_RESULT);
+    setFileError(null);
+    setCreatedCount(null);
+    setFilterTab('ALL');
   };
 
   const defaultAddr = currentUser?.id
@@ -117,15 +140,35 @@ export function BulkImportPage() {
             <ToneBadge tone="navy">Dành cho Hạng SHOP &amp; B2B • Tối đa 500 dòng/lần</ToneBadge>
           </div>
           <div className="flex items-center gap-4 text-xs font-semibold">
-            <span className="inline-flex items-center gap-1.5 text-emerald-700">
-              <CheckCircle2 className="h-4 w-4" />
+            <span
+              className={`inline-flex items-center gap-1.5 ${
+                parseResult.rows.length > 0 ? 'text-emerald-700' : 'text-[#C2410C]'
+              }`}
+            >
+              {parseResult.rows.length > 0 ? (
+                <CheckCircle2 className="h-4 w-4" />
+              ) : (
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#F97316] text-[11px] text-white">
+                  1
+                </span>
+              )}
               1. Tải mẫu &amp; Upload
             </span>
             <span className="text-[#CBD5E1]">›</span>
-            <span className="inline-flex items-center gap-1.5 text-[#C2410C]">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#F97316] text-[11px] text-white">
-                2
-              </span>
+            <span
+              className={`inline-flex items-center gap-1.5 ${
+                createdCount
+                  ? 'text-emerald-700'
+                  : parseResult.rows.length > 0
+                    ? 'text-[#C2410C]'
+                    : 'text-[#64748B]'
+              }`}
+            >
+              {parseResult.rows.length > 0 && !createdCount && (
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#F97316] text-[11px] text-white">
+                  2
+                </span>
+              )}
               Kiểm tra Mốc Tỉnh &amp; Báo giá
             </span>
             <span className="text-[#CBD5E1]">›</span>
@@ -140,7 +183,9 @@ export function BulkImportPage() {
           <div className="flex flex-wrap items-center gap-3">
             <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-dashed border-[#0F4C81] bg-[#EFF6FF] px-4 text-xs font-semibold text-[#0F4C81] hover:bg-[#DBEAFE]">
               <UploadCloud className="h-4 w-4" />
-              <span>{fileName}</span>
+              <span>
+                {fileName || 'Chưa có tệp nào được chọn'}
+              </span>
               <span className="underline">Chọn tệp .xlsx / .csv</span>
               <input
                 type="file"
@@ -149,18 +194,43 @@ export function BulkImportPage() {
                 onChange={handleFileChange}
               />
             </label>
-            <div className="rounded-lg bg-[#EFF6FF] px-3 py-2 text-xs font-medium text-[#0F4C81]">
-              ✓ Đã chuẩn hóa {parseResult.validCount}/{parseResult.rows.length} tọa độ &amp; ánh xạ Mốc Tỉnh
-            </div>
+            {parseResult.rows.length > 0 ? (
+              <>
+                <div className="rounded-lg bg-[#EFF6FF] px-3 py-2 text-xs font-medium text-[#0F4C81]">
+                  ✓ Đã chuẩn hóa {parseResult.validCount}/{parseResult.rows.length} tọa độ &amp; ánh xạ Mốc Tỉnh
+                </div>
+                <button
+                  type="button"
+                  onClick={handleClearFile}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#CBD5E1] px-3 text-xs font-semibold text-[#475569] hover:bg-slate-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Xóa tệp
+                </button>
+              </>
+            ) : (
+              <span className="text-xs text-[#64748B]">
+                Hệ thống không tự chèn dữ liệu giả — chỉ hiển thị khi bạn tải tệp lên.
+              </span>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={downloadSampleTemplateXlsx}
-            className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#0F4C81] px-4 text-xs font-bold text-[#0F4C81] hover:bg-[#EFF6FF]"
-          >
-            <Download className="h-4 w-4" />
-            Tải file mẫu chuẩn (.xlsx)
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleLoadSamplePreview}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#CBD5E1] px-3.5 text-xs font-semibold text-[#475569] hover:bg-slate-50"
+            >
+              Xem thử dữ liệu mẫu
+            </button>
+            <button
+              type="button"
+              onClick={downloadSampleTemplateXlsx}
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#0F4C81] px-4 text-xs font-bold text-[#0F4C81] hover:bg-[#EFF6FF]"
+            >
+              <Download className="h-4 w-4" />
+              Tải file mẫu chuẩn (.xlsx)
+            </button>
+          </div>
         </section>
 
         {fileError && (
@@ -242,7 +312,22 @@ export function BulkImportPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E8F0]">
-              {visibleRows.map((row) => {
+              {visibleRows.length === 0 ? (
+                <tr>
+                  <td colSpan={10} className="px-6 py-12 text-center">
+                    <div className="mx-auto max-w-md space-y-2">
+                      <FileSpreadsheet className="mx-auto h-9 w-9 text-[#94A3B8]" />
+                      <div className="text-sm font-bold text-[#0F172A]">
+                        Chưa có tệp Excel / CSV nào được tải lên
+                      </div>
+                      <p className="text-xs leading-relaxed text-[#64748B]">
+                        Vui lòng chọn tệp <code>.xlsx</code> hoặc <code>.csv</code> từ máy tính của bạn (hoặc tải file mẫu chuẩn về điền đơn) để bắt đầu kiểm tra Mốc Tỉnh và ước tính cước.
+                      </p>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                visibleRows.map((row) => {
                 const hasError = row.errors.length > 0;
                 return (
                   <tr key={row.rowNumber} className={hasError ? 'bg-red-50/45' : ''}>
@@ -315,7 +400,8 @@ export function BulkImportPage() {
                     </td>
                   </tr>
                 );
-              })}
+              })
+              )}
             </tbody>
           </table>
         </div>

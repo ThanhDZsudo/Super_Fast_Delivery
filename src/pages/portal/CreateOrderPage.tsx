@@ -78,18 +78,18 @@ export function CreateOrderPage() {
   );
   const [showPlaceDropdown, setShowPlaceDropdown] = useState(false);
 
-  const [lengthCm, setLengthCm] = useState(40);
-  const [widthCm, setWidthCm] = useState(30);
-  const [heightCm, setHeightCm] = useState(20);
+  const [lengthCm, setLengthCm] = useState(20);
+  const [widthCm, setWidthCm] = useState(15);
+  const [heightCm, setHeightCm] = useState(10);
   const [actualWeightKg, setActualWeightKg] = useState(
-    Number(searchParams.get('weight')) || 5.5,
+    Number(searchParams.get('weight')) || 1,
   );
   const [cargoType, setCargoType] = useState<CargoType>(
-    (searchParams.get('cargoType') as CargoType) || 'FRAGILE',
+    (searchParams.get('cargoType') as CargoType) || 'STANDARD',
   );
-  const [declaredValue, setDeclaredValue] = useState(5_000_000);
+  const [declaredValue, setDeclaredValue] = useState(0);
   const [codAmount, setCodAmount] = useState(
-    Number(searchParams.get('codAmount')) || 1_250_000,
+    Number(searchParams.get('codAmount')) || 0,
   );
 
   const [deliveryModel, setDeliveryModel] = useState<DeliveryModel>('DOOR_TO_DOOR');
