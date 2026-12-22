@@ -1,5 +1,6 @@
 import type {
   CargoType,
+  NewsArticle,
   Order,
   Province,
   RoadVehicleType,
@@ -145,7 +146,12 @@ export function parseOrderFromTextLocal(
 
 export function runOfflineAiChatFallback(
   message: string,
-  opts: { provinces: Province[]; hubs: Hub[]; orders: Order[] },
+  opts: {
+    provinces: Province[];
+    hubs: Hub[];
+    orders: Order[];
+    newsArticles?: NewsArticle[];
+  },
 ): {
   reply: string;
   toolsInvoked: string[];
@@ -171,7 +177,7 @@ export function runOfflineAiChatFallback(
 
   if (
     norm.includes('tao don') ||
-    norm.includes('giao ') ||
+    norm.includes('giao gap') ||
     norm.includes('gui hang') ||
     /0\d{9}/.test(message)
   ) {
@@ -183,7 +189,11 @@ export function runOfflineAiChatFallback(
     );
   }
 
-  if (norm.includes('buu cuc') || norm.includes('kho ')) {
+  if (
+    norm.includes('buu cuc') ||
+    norm.includes('diem gui') ||
+    (norm.includes('kho ') && !norm.includes('kho ngoai quan'))
+  ) {
     toolsInvoked.push('search_hubs (RAM)');
     const hub = opts.hubs.find((h) =>
       norm.includes(removeAccents(h.provinceName)),
@@ -195,9 +205,60 @@ export function runOfflineAiChatFallback(
     }
   }
 
+  if (
+    norm.includes('chon xe') ||
+    norm.includes('loai xe') ||
+    norm.includes('xe may') ||
+    norm.includes('xe van') ||
+    norm.includes('xe tai') ||
+    norm.includes('container') ||
+    norm.includes('dong goi') ||
+    norm.includes('de vo') ||
+    norm.includes('cong kenh') ||
+    norm.includes('so sanh xe')
+  ) {
+    toolsInvoked.push('compare_vehicles_and_packaging');
+    parts.push(
+      '🚚 Đội xe 5 loại & Đóng gói: Xe máy (≤50kg, tự chặn BULKY/>50kg/>80cm); Xe Van (≤800kg) hợp hàng dễ vỡ/nội đô; Tải 2T/5–10T/Container cho hàng nặng/FTL. Hàng dễ vỡ cần quấn xốp nổ 2–3 lớp + thùng carton 5 lớp.',
+    );
+  }
+
+  if (
+    norm.includes('chinh sach') ||
+    norm.includes('chiet khau') ||
+    norm.includes('uu dai') ||
+    norm.includes('cod') ||
+    norm.includes('excel') ||
+    norm.includes('import') ||
+    norm.includes('hoan hang') ||
+    norm.includes('sua don') ||
+    norm.includes('huy don')
+  ) {
+    toolsInvoked.push('get_platform_policies_and_guides');
+    parts.push(
+      '📋 Chính sách: Cá nhân (0%), Shop TMĐT (8%), B2B Enterprise (15% + công nợ tháng). Sửa/hủy đơn trước khi lấy hàng (FR-09), giao lại tối đa 3 lần, Import Excel 500 dòng/lượt. Hotline 0368318206.',
+    );
+  }
+
+  if (
+    norm.includes('tin tuc') ||
+    norm.includes('bai bao') ||
+    norm.includes('kho ngoai quan') ||
+    norm.includes('lich tet') ||
+    norm.includes('acfta')
+  ) {
+    toolsInvoked.push('search_logistics_news');
+    const items = (opts.newsArticles ?? []).filter((n) => n.active).slice(0, 3);
+    if (items.length > 0) {
+      parts.push(
+        `📰 Tin mới (${(opts.newsArticles ?? []).length} bài): ${items.map((n) => `"${n.title}" (${n.publishedDate})`).join(' • ')}. Xem thêm tại /tin-tuc.`,
+      );
+    }
+  }
+
   if (parts.length === 0) {
     parts.push(
-      'Mình là Trợ lý AI Super Fast Delivery (Smart NLP). Hãy thử hỏi: "Tra đơn SFD-2612-88412" hoặc dán tin nhắn đặt hàng để mình điền form giúp bạn!',
+      'Mình là Trợ lý AI Super Fast Delivery (8 kỹ năng: Tra đơn, Tính 4 gói cước, Chọn xe & Đóng gói, Chính sách Shop/COD, Tin tức Logistics, Tìm ~1.000 bưu cục, Bóc tách đơn, Vận hành). Gắn Gemini API Key 3.8 Flash ở nút 🔑 phía trên để mở khóa tư vấn chuyên sâu không giới hạn!',
     );
   }
 

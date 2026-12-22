@@ -34,4 +34,21 @@ describe('AI Vietnamese Logistics NLP Parser & Offline Grounding', () => {
     expect(res.reply).toContain('SFD-2612-88412');
     expect(res.reply).toContain('LINEHAUL_IN_TRANSIT');
   });
+
+  it('answers packaging/vehicle, policy/COD, and logistics news questions cleanly via offline skills', () => {
+    const seed = createInitialSeedState();
+    const res = runOfflineAiChatFallback(
+      'Tư vấn đóng gói hàng dễ vỡ, chính sách chiết khấu Shop và tin tức logistics mới nhất',
+      {
+        provinces: seed.provinces,
+        hubs: seed.hubs,
+        orders: seed.orders,
+        newsArticles: seed.newsArticles,
+      },
+    );
+    expect(res.toolsInvoked).toContain('compare_vehicles_and_packaging');
+    expect(res.toolsInvoked).toContain('get_platform_policies_and_guides');
+    expect(res.toolsInvoked).toContain('search_logistics_news');
+    expect(res.reply).toContain('0368318206');
+  });
 });

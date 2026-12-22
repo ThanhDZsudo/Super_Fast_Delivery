@@ -37,6 +37,9 @@ export interface ChatMessage {
 
 const DEFAULT_PROMPTS = [
   'Tra đơn SFD-2612-80005',
+  'Tư vấn chọn xe & đóng gói hàng dễ vỡ',
+  'Chính sách chiết khấu Shop & hoàn hàng',
+  'Tin tức logistics mới hôm nay',
   'Ước tính cước Hà Nội đi Đà Nẵng 5kg dễ vỡ',
   'Giao gấp 3kg dễ vỡ từ Hà Nội vào 123 Lê Duẩn Đà Nẵng cho anh Nam 0987654321 COD 1tr2',
 ];
@@ -288,6 +291,7 @@ export function AiChatbotWidget() {
         provinces: state.provinces,
         hubs: state.hubs,
         orders: state.orders,
+        newsArticles: state.newsArticles,
       });
       setMessages((prev) => [
         ...prev,

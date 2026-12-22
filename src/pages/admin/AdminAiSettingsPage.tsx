@@ -231,8 +231,8 @@ export function AdminAiSettingsPage() {
           />
           <KpiCard
             title="MCP Server (/api/mcp)"
-            value={config.mcpEnabled ? 'Đang bật (5 Tools)' : 'Đang tắt'}
-            subtitle="JSON-RPC 2.0 • Tra cứu / Giá / Hub"
+            value={config.mcpEnabled ? 'Đang bật (8 Skills)' : 'Đang tắt'}
+            subtitle="JSON-RPC 2.0 • Tra cứu / Giá / Xe / CS / Tin tức"
             accent="navy"
             icon={<Bot className="h-4 w-4 text-[#0F4C81]" />}
           />
@@ -424,10 +424,11 @@ export function AdminAiSettingsPage() {
                 Kết nối MCP Server chuẩn JSON-RPC 2.0 (Claude / Cursor / Antigravity)
               </h2>
               <p className="mt-1 text-xs text-[#64748B]">
-                Dán cấu hình dưới đây vào MCP client ngoài để gọi trực tiếp 5 công cụ{' '}
+                Dán cấu hình dưới đây vào MCP client ngoài để gọi trực tiếp 8 kỹ năng{' '}
                 <code>track_waybill</code>, <code>estimate_shipping_fee</code>,{' '}
                 <code>search_hubs</code>, <code>parse_order_from_text</code>,{' '}
-                <code>get_operations_summary</code>:
+                <code>compare_vehicles_and_packaging</code>, <code>get_platform_policies_and_guides</code>,{' '}
+                <code>search_logistics_news</code>, <code>get_operations_summary</code>:
               </p>
               <pre className="mt-3 overflow-x-auto rounded-xl bg-slate-900 p-3.5 font-mono text-[11px] text-emerald-300">
                 {mcpSnippet}

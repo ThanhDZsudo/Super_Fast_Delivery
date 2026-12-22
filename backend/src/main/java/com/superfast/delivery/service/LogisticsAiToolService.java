@@ -2,6 +2,7 @@ package com.superfast.delivery.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.superfast.delivery.entity.HubEntity;
+import com.superfast.delivery.entity.NewsArticleEntity;
 import com.superfast.delivery.entity.OrderEntity;
 import com.superfast.delivery.entity.ProvinceEntity;
 import com.superfast.delivery.repository.OrderRepository;
@@ -35,6 +36,7 @@ public class LogisticsAiToolService {
 
     private final ReferenceCatalogService referenceCatalogService;
     private final DynamicRedisCacheService dynamicRedisCacheService;
+    private final HomepageContentService homepageContentService;
     private final OrderRepository orderRepository;
     private final ShipmentLegRepository legRepository;
     private final OrderStatusHistoryRepository historyRepository;
@@ -43,12 +45,14 @@ public class LogisticsAiToolService {
     public LogisticsAiToolService(
             ReferenceCatalogService referenceCatalogService,
             DynamicRedisCacheService dynamicRedisCacheService,
+            HomepageContentService homepageContentService,
             OrderRepository orderRepository,
             ShipmentLegRepository legRepository,
             OrderStatusHistoryRepository historyRepository,
             UserRepository userRepository) {
         this.referenceCatalogService = referenceCatalogService;
         this.dynamicRedisCacheService = dynamicRedisCacheService;
+        this.homepageContentService = homepageContentService;
         this.orderRepository = orderRepository;
         this.legRepository = legRepository;
         this.historyRepository = historyRepository;
@@ -103,6 +107,36 @@ public class LogisticsAiToolService {
                         "name", "get_operations_summary",
                         "description", "Xem tổng hợp vận đơn, hồ sơ chờ duyệt và chỉ số Cache RAM/Redis (chỉ dành cho Admin / Nhân viên vận hành)",
                         "inputSchema", Map.of("type", "object", "properties", Map.of())
+                ),
+                Map.of(
+                        "name", "compare_vehicles_and_packaging",
+                        "description", "Tư vấn chọn 5 loại xe đường bộ (Xe máy, Van, Tải 2T, Tải 5-10T, Container), tính trọng lượng quy đổi và quy chuẩn đóng gói theo loại hàng",
+                        "inputSchema", Map.of(
+                                "type", "object",
+                                "properties", Map.of(
+                                        "weightKg", Map.of("type", "number"),
+                                        "cargoType", Map.of("type", "string"),
+                                        "lengthCm", Map.of("type", "number"),
+                                        "widthCm", Map.of("type", "number"),
+                                        "heightCm", Map.of("type", "number")
+                                )
+                        )
+                ),
+                Map.of(
+                        "name", "get_platform_policies_and_guides",
+                        "description", "Tra cứu chính sách hạng thành viên (0%/8%/15%), đối soát COD, công nợ B2B, sửa/hủy đơn FR-09, hoàn hàng 3 lần, import Excel 500 dòng và hỗ trợ CSKH",
+                        "inputSchema", Map.of(
+                                "type", "object",
+                                "properties", Map.of("topic", Map.of("type", "string"))
+                        )
+                ),
+                Map.of(
+                        "name", "search_logistics_news",
+                        "description", "Tìm kiếm tin tức logistics, lịch vận hành Tết, ưu đãi và bản tin thị trường mới nhất từ logistics.gov.vn & vlr.vn",
+                        "inputSchema", Map.of(
+                                "type", "object",
+                                "properties", Map.of("query", Map.of("type", "string"))
+                        )
                 )
         );
     }
@@ -120,6 +154,15 @@ public class LogisticsAiToolService {
             case "search_hubs" -> searchHubs(String.valueOf(args.getOrDefault("query", "")));
             case "parse_order_from_text" -> parseOrderFromText(String.valueOf(args.getOrDefault("text", "")));
             case "get_operations_summary" -> getOperationsSummary(caller);
+            case "compare_vehicles_and_packaging" -> compareVehiclesAndPackaging(
+                    args.get("weightKg") instanceof Number n ? n.doubleValue() : 5.0,
+                    String.valueOf(args.getOrDefault("cargoType", "NORMAL")),
+                    args.get("lengthCm") instanceof Number l ? l.doubleValue() : 0.0,
+                    args.get("widthCm") instanceof Number w ? w.doubleValue() : 0.0,
+                    args.get("heightCm") instanceof Number h ? h.doubleValue() : 0.0
+            );
+            case "get_platform_policies_and_guides" -> getPlatformPoliciesAndGuides(String.valueOf(args.getOrDefault("topic", "")));
+            case "search_logistics_news" -> searchLogisticsNews(String.valueOf(args.getOrDefault("query", "")));
             default -> Map.of("error", "Tool không tồn tại: " + toolName);
         };
     }
@@ -216,8 +259,122 @@ public class LogisticsAiToolService {
         quote.put("suggestedVehicle", suggestedVehicle);
         quote.put("estimatedFeeVnd", totalFee);
         quote.put("etaLabel", "EXPRESS".equalsIgnoreCase(serviceSpeed) ? "12–24 giờ" : "2–3 ngày");
+        quote.put("speedComparisons", Map.of(
+                "EXPRESS", Math.round((Math.round((base + Math.max(0, safeWeight - 2.0) * 8_500.0) * 1.8) + cargoExtra) * 1.05),
+                "FAST", Math.round((Math.round((base + Math.max(0, safeWeight - 2.0) * 8_500.0) * 1.3) + cargoExtra) * 1.05),
+                "STANDARD", Math.round((Math.round((base + Math.max(0, safeWeight - 2.0) * 8_500.0) * 1.0) + cargoExtra) * 1.05),
+                "ECONOMY", Math.round((Math.round((base + Math.max(0, safeWeight - 2.0) * 8_500.0) * 0.8) + cargoExtra) * 1.05)
+        ));
         quote.put("cacheSource", "L1 Caffeine RAM");
         return quote;
+    }
+
+    public Map<String, Object> compareVehiclesAndPackaging(
+            double weightKg,
+            String cargoType,
+            double lengthCm,
+            double widthCm,
+            double heightCm) {
+        String cargo = (cargoType == null || cargoType.isBlank()) ? "NORMAL" : cargoType.trim().toUpperCase();
+        double safeW = Math.max(0.5, weightKg);
+        double volumetricW = (lengthCm > 0 && widthCm > 0 && heightCm > 0)
+                ? Math.round(((lengthCm * widthCm * heightCm) / 4000.0) * 100.0) / 100.0
+                : 0.0;
+        double chargeableW = Math.max(safeW, volumetricW);
+        boolean motorbikeBlocked = "BULKY".equals(cargo) || chargeableW > 50 || lengthCm > 80;
+
+        String recommendedVehicle = motorbikeBlocked
+                ? (chargeableW > 5000 ? "TRUCK_CONTAINER" : chargeableW > 2000 ? "TRUCK_5T" : chargeableW > 800 ? "TRUCK_2T" : "VAN")
+                : (chargeableW <= 30 ? "MOTORBIKE" : "VAN");
+
+        String packagingGuide = switch (cargo) {
+            case "FRAGILE" -> "Hàng dễ vỡ (FRAGILE): Quấn xốp nổ tối thiểu 2–3 lớp quanh từng món, lót mút góc, dùng thùng carton 5 lớp và dán tem 'HÀNG DỄ VỠ - XIN NHẸ TAY'. Hạn chế ghép xe máy đường dài, ưu tiên Van/Tải 2T.";
+            case "COLD_CHAIN" -> "Hàng đông lạnh/thực phẩm (COLD_CHAIN): Dùng thùng xốp giữ nhiệt kín kèm đá gel khô, niêm phong chống rò rỉ và ưu tiên gói Hỏa tốc/Nhanh.";
+            case "BULKY" -> "Hàng cồng kềnh (BULKY): Bắt buộc chặn Xe máy tự động; tính khối lượng quy đổi (D×R×C)/4000 và điều phối tối thiểu từ Xe Van hoặc Tải 2T trở lên.";
+            case "HIGH_VALUE" -> "Hàng giá trị cao (HIGH_VALUE): Bắt buộc nhập giá trị khai báo > 0 để kích hoạt bảo hiểm hàng hóa (0,5% phần giá trị > 3 triệu đồng), niêm phong seal + đối chiếu e-POD ảnh & GPS.";
+            default -> "Hàng thông thường (NORMAL): Đóng thùng carton vừa kích thước để tối ưu trọng lượng quy đổi và gia cố băng keo chữ H ở các mép thùng.";
+        };
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("actualWeightKg", safeW);
+        out.put("volumetricWeightKg", volumetricW);
+        out.put("chargeableWeightKg", chargeableW);
+        out.put("volumetricFormula", "(Dài × Rộng × Cao) / 4000");
+        out.put("cargoType", cargo);
+        out.put("motorbikeBlocked", motorbikeBlocked);
+        out.put("recommendedVehicle", recommendedVehicle);
+        out.put("packagingGuide", packagingGuide);
+        out.put("fleetSpecs", List.of(
+                "MOTORBIKE (≤50kg): Chặng nội thành nhỏ gọn; tự động chặn hàng BULKY / >50kg / >80cm.",
+                "VAN (≤800kg • 5 m³): Giao nội đô giờ cấm tải linh hoạt, phù hợp hàng dễ vỡ/Shop TMĐT.",
+                "TRUCK_2T (≤2.000kg • 10 m³): Trung chuyển tỉnh lân cận & gom hàng bưu cục.",
+                "TRUCK_5T (5–10 tấn • 22 m³): Đường dài cao tốc Bắc – Nam (CT01).",
+                "TRUCK_CONTAINER (≤28 tấn • 65 m³): Thuê nguyên chuyến FTL, hàng công nghiệp/pallet số lượng lớn."
+        ));
+        return out;
+    }
+
+    public Map<String, Object> getPlatformPoliciesAndGuides(String topic) {
+        String t = normalize(topic);
+        List<String> guides = new java.util.ArrayList<>();
+        if (t.isBlank() || t.contains("hang") || t.contains("chiet khau") || t.contains("uu dai") || t.contains("shop") || t.contains("b2b")) {
+            guides.add("Hạng Khách hàng: INDIVIDUAL Cá nhân (0%), SHOP TMĐT (chiết khấu 8% tự động), ENTERPRISE B2B (chiết khấu 15% + hạn mức công nợ MONTHLY_DEBT thanh toán theo kỳ qua VNPay/MoMo HMAC-SHA512).");
+        }
+        if (t.isBlank() || t.contains("cod") || t.contains("doi soat") || t.contains("bao hiem") || t.contains("phi") || t.contains("shop") || t.contains("chinh sach")) {
+            guides.add("COD & Bảo hiểm: Thu hộ COD tối đa 100.000.000đ/đơn (phí thu hộ 1%). Tiền COD sau khi phát thành công (DELIVERED) được chốt phiên và chuyển khoản ngân hàng minh bạch; hàng khai giá > 3 triệu áp dụng bảo hiểm 0,5%.");
+        }
+        if (t.isBlank() || t.contains("sua") || t.contains("huy") || t.contains("hoan") || t.contains("that bai") || t.contains("fr-09")) {
+            guides.add("Sửa/Hủy & Giao lại: Cho phép sửa địa chỉ/hủy đơn ở trạng thái CREATED và PICKUP_REQUESTED (FR-09), khóa khi đã lấy hàng. Khi giao thất bại (DELIVERY_FAILED), hỗ trợ hẹn giao lại tối đa 3 lần trước khi chuyển luồng hoàn (RETURNING/RETURNED).");
+        }
+        if (t.isBlank() || t.contains("excel") || t.contains("import") || t.contains("hang loat") || t.contains("shop") || t.contains("chinh sach")) {
+            guides.add("Tạo đơn & Import Excel: Đơn lẻ tối đa 5 đơn/phút/tài khoản; Import Excel/CSV hỗ trợ tối đa 500 dòng/lượt (tối đa 2 lượt/phút), tự động chuẩn hóa Mốc Tỉnh và bóc lỗi từng ô.");
+        }
+        if (t.isBlank() || t.contains("tai xe") || t.contains("nhan vien") || t.contains("duyet") || t.contains("lien he") || t.contains("hotline")) {
+            guides.add("Tài khoản & Hỗ trợ: Khách hàng tự đăng ký kích hoạt dùng ngay; Tài xế (DRIVER) & Nhân viên Kho (OPERATIONS_STAFF) đăng ký xong ở trạng thái PENDING_APPROVAL chờ Admin duyệt. Hotline 24/7: 0368318206 • Email: cskhsfdk6@gmail.com.");
+        }
+        if (guides.isEmpty()) {
+            guides.add("Chính sách tổng quát: Super Fast Delivery hỗ trợ 63 Tỉnh/TP, 4 gói tốc độ (Hỏa tốc 12–24h, Nhanh, Chuẩn, Tiết kiệm), 3 mô hình tính cước (ZONE_WEIGHT, DISTANCE_TIER, TRUCK_CHARTER) và theo dõi e-POD theo thời gian thực. Hotline: 0368318206.");
+        }
+        return Map.of(
+                "topic", topic == null || topic.isBlank() ? "ALL_POLICIES" : topic,
+                "policies", guides,
+                "supportHotline", "0368318206",
+                "supportEmail", "cskhsfdk6@gmail.com"
+        );
+    }
+
+    public Map<String, Object> searchLogisticsNews(String query) {
+        String normQ = normalize(query);
+        List<NewsArticleEntity> activeNews = homepageContentService.getActiveNews();
+        List<Map<String, Object>> matched = activeNews.stream()
+                .filter(n -> normQ.isBlank()
+                        || normalize(n.getTitle()).contains(normQ)
+                        || normalize(n.getSummary()).contains(normQ)
+                        || normalize(n.getCategory()).contains(normQ))
+                .limit(5)
+                .map(n -> Map.<String, Object>of(
+                        "title", n.getTitle(),
+                        "category", n.getCategory(),
+                        "publishedDate", n.getPublishedDate(),
+                        "summary", n.getSummary(),
+                        "url", "/tin-tuc/" + n.getSlug()
+                ))
+                .toList();
+        if (matched.isEmpty() && !activeNews.isEmpty()) {
+            matched = activeNews.stream().limit(4).map(n -> Map.<String, Object>of(
+                    "title", n.getTitle(),
+                    "category", n.getCategory(),
+                    "publishedDate", n.getPublishedDate(),
+                    "summary", n.getSummary(),
+                    "url", "/tin-tuc/" + n.getSlug()
+            )).toList();
+        }
+        return Map.of(
+                "totalAvailable", activeNews.size(),
+                "matchedCount", matched.size(),
+                "articles", matched,
+                "cacheSource", "L1 Caffeine RAM"
+        );
     }
 
     public Map<String, Object> searchHubs(String query) {

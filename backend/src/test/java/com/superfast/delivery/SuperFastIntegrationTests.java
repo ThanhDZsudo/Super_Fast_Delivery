@@ -294,7 +294,7 @@ class SuperFastIntegrationTests {
                 .andExpect(jsonPath("$.l1Ram.totalEntries").isNumber())
                 .andExpect(jsonPath("$.l2Redis").isMap());
 
-        // Chatbot grounded query + persistent multi-turn history
+        // Chatbot grounded multi-skill queries + persistent multi-turn history
         mockMvc.perform(post("/api/ai/chat")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
@@ -306,9 +306,19 @@ class SuperFastIntegrationTests {
                 .andExpect(jsonPath("$.reply").isNotEmpty())
                 .andExpect(jsonPath("$.toolsInvoked").isArray());
 
+        mockMvc.perform(post("/api/ai/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "sessionId", "test-session-1",
+                                "message", "Tư vấn đóng gói hàng dễ vỡ, chọn xe và chính sách chiết khấu Shop kèm tin tức logistics mới"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply").isNotEmpty())
+                .andExpect(jsonPath("$.toolsInvoked.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(2)));
+
         mockMvc.perform(get("/api/ai/history").param("sessionId", "test-session-1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2));
+                .andExpect(jsonPath("$.length()").value(4));
 
         mockMvc.perform(delete("/api/ai/history").param("sessionId", "test-session-1"))
                 .andExpect(status().isOk())
@@ -318,7 +328,7 @@ class SuperFastIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
 
-        // MCP JSON-RPC 2.0 protocol endpoints
+        // MCP JSON-RPC 2.0 protocol endpoints (now exposes 8 logistics tools/skills)
         mockMvc.perform(post("/api/mcp")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
@@ -327,7 +337,7 @@ class SuperFastIntegrationTests {
                                 "method", "tools/list"
                         ))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.tools.length()").value(5));
+                .andExpect(jsonPath("$.result.tools.length()").value(8));
 
         mockMvc.perform(post("/api/mcp")
                         .contentType(MediaType.APPLICATION_JSON)
