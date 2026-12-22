@@ -4,6 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import Supercluster from 'supercluster';
 import { Navigation, Plus, Minus, X } from 'lucide-react';
 import type { Hub } from '../../types/domain';
+import { useTheme } from '../../store/ThemeContext';
 import {
   HOANG_SA_ISLANDS,
   TRUONG_SA_ISLANDS,
@@ -23,6 +24,8 @@ const VN_VIEW_BOUNDS: [[number, number], [number, number]] = [
 
 const CARTO_VOYAGER_STYLE =
   'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json';
+const CARTO_DARK_MATTER_STYLE =
+  'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 
 interface HubPointProps {
   hubId: string;
@@ -108,6 +111,7 @@ function VietnamHubMapInner({
   leftOverlayPadding,
   scrollZoom = true,
 }: VietnamHubMapProps) {
+  const { isDark } = useTheme();
   const effectiveLeftPadding = leftOverlayPadding ?? (mode === 'admin' ? 0 : 396);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -191,11 +195,12 @@ function VietnamHubMapInner({
 
     let cancelled = false;
     styleLoadedRef.current = false;
+    setStyleLoaded(false);
 
     try {
       const map = new maplibregl.Map({
         container: el,
-        style: CARTO_VOYAGER_STYLE,
+        style: isDark ? CARTO_DARK_MATTER_STYLE : CARTO_VOYAGER_STYLE,
         center: [107.6, 15.8],
         zoom: 4.5,
         minZoom: 3.5,
@@ -401,9 +406,16 @@ function VietnamHubMapInner({
                 : '11.5px';
           labelEl.style.fontStyle = lbl.kind === 'SEA' ? 'italic' : 'normal';
           labelEl.style.letterSpacing = lbl.kind === 'COUNTRY' ? '0.08em' : '0.02em';
-          labelEl.style.color = lbl.kind === 'SEA' ? '#0369A1' : '#0F4C81';
-          labelEl.style.textShadow =
-            '0 1px 3px rgba(255,255,255,0.95), 0 0 6px rgba(255,255,255,0.95)';
+          labelEl.style.color = isDark
+            ? lbl.kind === 'SEA'
+              ? '#7DD3FC'
+              : '#93C5FD'
+            : lbl.kind === 'SEA'
+              ? '#0369A1'
+              : '#0F4C81';
+          labelEl.style.textShadow = isDark
+            ? '0 1px 4px rgba(11,17,32,0.95), 0 0 6px rgba(11,17,32,0.95)'
+            : '0 1px 3px rgba(255,255,255,0.95), 0 0 6px rgba(255,255,255,0.95)';
           labelEl.textContent = lbl.text;
           return new maplibregl.Marker({ element: labelEl, anchor: 'center' })
             .setLngLat([lbl.lng, lbl.lat])
@@ -437,7 +449,7 @@ function VietnamHubMapInner({
     return () => {
       cancelled = true;
     };
-  }, [scrollZoom]);
+  }, [scrollZoom, isDark]);
 
   // Push updated GeoJSON data directly into MapLibre GPU worker (<1ms, no DOM churn)
   useEffect(() => {
@@ -609,7 +621,7 @@ function VietnamHubMapInner({
 
   return (
     <div
-      className="relative h-full w-full overflow-hidden bg-[#E5E3DF]"
+      className={`relative h-full w-full overflow-hidden ${isDark ? 'bg-[#0B192C]' : 'bg-[#E5E3DF]'}`}
       data-testid="vietnam-hub-map"
     >
       {/* MapLibre container (active when WebGL is available) */}
@@ -620,7 +632,9 @@ function VietnamHubMapInner({
 
       {/* Offline / No-WebGL SVG GeoJSON Fallback preserving identical GHN UX */}
       {!webglReady && (
-        <div className="relative h-full w-full bg-[#E0F2FE]">
+        <div
+          className={`relative h-full w-full ${isDark ? 'bg-[#0B192C]' : 'bg-[#E0F2FE]'}`}
+        >
           <svg
             viewBox={`0 0 ${svgWidth} ${svgHeight}`}
             preserveAspectRatio="xMidYMid slice"
@@ -632,6 +646,7 @@ function VietnamHubMapInner({
               height={svgHeight}
               box={activeBox}
               showBackbone={true}
+              isDark={isDark}
             />
 
             {userLocation &&

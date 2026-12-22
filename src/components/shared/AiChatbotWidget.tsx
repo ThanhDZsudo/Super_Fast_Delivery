@@ -351,7 +351,7 @@ export function AiChatbotWidget() {
       )}
 
       {open && (
-        <div className="flex h-[560px] w-[400px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[#CBD5E1] bg-white shadow-2xl">
+        <div className="flex h-[560px] w-[400px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[#CBD5E1] bg-white shadow-2xl dark:border-slate-700 dark:bg-[#111827]">
           {/* Header */}
           <div className="flex items-center justify-between bg-gradient-to-r from-[#0F4C81] to-[#0B3A63] px-4 py-3 text-white">
             <div className="flex items-center gap-2">
@@ -470,7 +470,7 @@ export function AiChatbotWidget() {
           )}
 
           {/* Messages */}
-          <div className="flex-1 space-y-3 overflow-y-auto bg-[#F8FAFC] p-3.5 text-xs">
+          <div className="thin-scroll flex-1 space-y-3 overflow-y-auto bg-[#F8FAFC] p-3.5 text-xs dark:bg-[#0B1120]">
             {messages.map((m) => (
               <div
                 key={m.id}
@@ -482,7 +482,7 @@ export function AiChatbotWidget() {
                   className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 leading-relaxed whitespace-pre-line shadow-2xs ${
                     m.role === 'user'
                       ? 'bg-[#0F4C81] text-white'
-                      : 'border border-[#E2E8F0] bg-white text-[#0F172A]'
+                      : 'border border-[#E2E8F0] bg-white text-[#0F172A] dark:border-slate-700 dark:bg-[#1E293B] dark:text-slate-100'
                   }`}
                 >
                   {m.text}
@@ -499,10 +499,10 @@ export function AiChatbotWidget() {
                   </button>
                 )}
 
-                <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-[#64748B]">
+                <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-[#64748B] dark:text-slate-400">
                   {m.timestamp && <span>{m.timestamp}</span>}
                   {m.role === 'assistant' && m.engineUsed && (
-                    <span className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono font-semibold text-[#0F4C81]">
+                    <span className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono font-semibold text-[#0F4C81] dark:bg-slate-800 dark:text-sky-300">
                       {m.engineUsed}
                     </span>
                   )}
@@ -510,7 +510,7 @@ export function AiChatbotWidget() {
                     m.toolsInvoked?.map((t) => (
                       <span
                         key={t}
-                        className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-700"
+                        className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                       >
                         {t}
                       </span>
@@ -522,13 +522,13 @@ export function AiChatbotWidget() {
           </div>
 
           {/* Quick Prompt Chips */}
-          <div className="flex gap-1.5 overflow-x-auto border-t border-[#E2E8F0] bg-white px-3 py-2">
+          <div className="thin-scroll flex gap-1.5 overflow-x-auto border-t border-[#E2E8F0] bg-white px-3 py-2 dark:border-slate-700 dark:bg-[#111827]">
             {DEFAULT_PROMPTS.map((q) => (
               <button
                 key={q}
                 type="button"
                 onClick={() => void sendMessageText(q)}
-                className="shrink-0 rounded-full border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1 text-[10px] font-semibold text-[#0F4C81] hover:border-[#0F4C81] hover:bg-[#EFF6FF]"
+                className="shrink-0 rounded-full border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1 text-[10px] font-semibold text-[#0F4C81] transition-colors hover:border-[#0F4C81] hover:bg-[#EFF6FF] dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300 dark:hover:border-sky-500 dark:hover:bg-slate-700"
               >
                 {q.length > 34 ? `${q.slice(0, 34)}...` : q}
               </button>

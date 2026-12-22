@@ -56,11 +56,13 @@ export function VietnamSovereigntyLayer({
   height,
   box = FULL_VN_VIEWBOX,
   showBackbone = true,
+  isDark = false,
 }: {
   width: number;
   height: number;
   box?: MapViewportBox;
   showBackbone?: boolean;
+  isDark?: boolean;
 }) {
   const indochinaD = polygonToPath(INDOCHINA_BACKDROP_POLYGON, width, height, box, true);
   const mainlandD = polygonToPath(VIETNAM_MAINLAND_POLYGON, width, height, box, true);
@@ -75,33 +77,38 @@ export function VietnamSovereigntyLayer({
 
   return (
     <g>
-      {/* Ocean canvas matching CARTO Voyager sea tone */}
-      <rect width={width} height={height} fill="#DCEEFB" />
+      {/* Ocean canvas matching CARTO Voyager (light) or Dark Matter (dark) sea tone */}
+      <rect width={width} height={height} fill={isDark ? '#0B192C' : '#DCEEFB'} />
 
       {/* Subtle neighboring Indochina mainland backdrop so Vietnam does not float in ocean */}
-      <path d={indochinaD} fill="#E9EDF2" stroke="#D5DCE4" strokeWidth="0.8" />
+      <path
+        d={indochinaD}
+        fill={isDark ? '#142033' : '#E9EDF2'}
+        stroke={isDark ? '#24354F' : '#D5DCE4'}
+        strokeWidth="0.8"
+      />
 
       {/* Subtle sea grid lines */}
       <path
         d={`M 0 ${height * 0.25} H ${width} M 0 ${height * 0.5} H ${width} M 0 ${height * 0.75} H ${width}`}
-        stroke="#BAE6FD"
+        stroke={isDark ? '#1E3A5F' : '#BAE6FD'}
         strokeWidth="0.6"
         strokeDasharray="4 6"
-        opacity="0.45"
+        opacity={isDark ? '0.6' : '0.45'}
       />
 
       {/* Vietnam Mainland + Phu Quoc */}
       <path
         d={mainlandD}
-        fill="#FFFFFF"
-        stroke="#64748B"
+        fill={isDark ? '#1E293B' : '#FFFFFF'}
+        stroke={isDark ? '#475569' : '#64748B'}
         strokeWidth="1.5"
         strokeLinejoin="round"
       />
       <path
         d={phuQuocD}
-        fill="#FFFFFF"
-        stroke="#64748B"
+        fill={isDark ? '#1E293B' : '#FFFFFF'}
+        stroke={isDark ? '#475569' : '#64748B'}
         strokeWidth="1.1"
       />
 
@@ -110,11 +117,12 @@ export function VietnamSovereigntyLayer({
         <path
           d={backboneD}
           fill="none"
-          stroke="#CBD5E1"
+          stroke={isDark ? '#3B82F6' : '#CBD5E1'}
           strokeWidth="2"
           strokeDasharray="4 3"
           strokeLinecap="round"
           strokeLinejoin="round"
+          opacity={isDark ? '0.55' : '1'}
         />
       )}
 
@@ -159,7 +167,15 @@ export function VietnamSovereigntyLayer({
             x={x}
             y={y + (isArch ? 16 : 0)}
             textAnchor="middle"
-            fill={isCountry ? '#475569' : '#0369A1'}
+            fill={
+              isDark
+                ? isCountry
+                  ? '#CBD5E1'
+                  : '#7DD3FC'
+                : isCountry
+                  ? '#475569'
+                  : '#0369A1'
+            }
             fontSize={isCountry ? 12 : isArch ? 10.5 : 11}
             fontWeight={isCountry ? 700 : 600}
             fontStyle={lbl.kind === 'SEA' ? 'italic' : 'normal'}

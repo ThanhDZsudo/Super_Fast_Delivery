@@ -3,6 +3,7 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Minus, Plus } from 'lucide-react';
 import type { RouteOption, RoutePoint } from '../../types/domain';
+import { useTheme } from '../../store/ThemeContext';
 import {
   buildVietnamCorridorPolyline,
   HOANG_SA_ISLANDS,
@@ -19,6 +20,8 @@ import {
 
 const CARTO_VOYAGER_STYLE =
   'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json';
+const CARTO_DARK_MATTER_STYLE =
+  'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 
 interface VietnamCorridorMapProps {
   originName: string;
@@ -113,6 +116,7 @@ function VietnamCorridorMapInner({
   heightClass = 'h-72',
   scrollZoom = true,
 }: VietnamCorridorMapProps) {
+  const { isDark } = useTheme();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const mapReadyRef = useRef(false);
@@ -197,11 +201,12 @@ function VietnamCorridorMapInner({
     let cancelled = false;
     mapReadyRef.current = false;
     lastCameraSigRef.current = '';
+    setMapReady(false);
 
     try {
       const map = new maplibregl.Map({
         container: el,
-        style: CARTO_VOYAGER_STYLE,
+        style: isDark ? CARTO_DARK_MATTER_STYLE : CARTO_VOYAGER_STYLE,
         center: [107.6, 15.8],
         zoom: 4.5,
         minZoom: 3.2,
@@ -354,9 +359,16 @@ function VietnamCorridorMapInner({
                 ? '10px'
                 : '10.5px';
           labelEl.style.fontStyle = lbl.kind === 'SEA' ? 'italic' : 'normal';
-          labelEl.style.color = lbl.kind === 'SEA' ? '#0369A1' : '#0F4C81';
-          labelEl.style.textShadow =
-            '0 1px 3px rgba(255,255,255,0.95), 0 0 5px rgba(255,255,255,0.95)';
+          labelEl.style.color = isDark
+            ? lbl.kind === 'SEA'
+              ? '#7DD3FC'
+              : '#93C5FD'
+            : lbl.kind === 'SEA'
+              ? '#0369A1'
+              : '#0F4C81';
+          labelEl.style.textShadow = isDark
+            ? '0 1px 4px rgba(11,17,32,0.95), 0 0 6px rgba(11,17,32,0.95)'
+            : '0 1px 3px rgba(255,255,255,0.95), 0 0 5px rgba(255,255,255,0.95)';
           labelEl.textContent = lbl.text;
           return new maplibregl.Marker({ element: labelEl, anchor: 'center' })
             .setLngLat([lbl.lng, lbl.lat])
@@ -383,7 +395,7 @@ function VietnamCorridorMapInner({
     return () => {
       cancelled = true;
     };
-  }, [scrollZoom]);
+  }, [scrollZoom, isDark]);
 
   // Keep GeoJSON routes, pins, and camera synced cleanly when coordinates actually change
   useEffect(() => {
@@ -503,7 +515,7 @@ function VietnamCorridorMapInner({
       });
     } else {
       map.fitBounds(bounds, {
-        padding: { top: 46, bottom: 38, left: 48, right: 72 },
+        padding: { top: 46, bottom: 72, left: 48, right: 86 },
         maxZoom: 11,
         duration: animDuration,
       });
@@ -532,7 +544,7 @@ function VietnamCorridorMapInner({
 
   return (
     <div
-      className={`relative w-full overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#DCEEFB] ${heightClass}`}
+      className={`relative w-full overflow-hidden rounded-xl border border-[#E2E8F0] dark:border-slate-700 ${isDark ? 'bg-[#0B192C]' : 'bg-[#DCEEFB]'} ${heightClass}`}
       data-testid="vietnam-corridor-map"
     >
       <div
@@ -541,12 +553,12 @@ function VietnamCorridorMapInner({
       />
 
       {webglReady && (
-        <div className="absolute top-2.5 right-2.5 z-10 flex flex-col overflow-hidden rounded-lg border border-[#E2E8F0] bg-white/95 shadow-xs">
+        <div className="absolute top-2.5 right-2.5 z-10 flex flex-col overflow-hidden rounded-lg border border-[#E2E8F0] bg-white/95 shadow-xs dark:border-slate-700 dark:bg-[#111827]/95">
           <button
             type="button"
             onClick={() => mapRef.current?.zoomIn({ duration: 220 })}
             aria-label="Phóng to bản đồ tuyến"
-            className="flex h-7 w-7 items-center justify-center border-b border-[#E2E8F0] text-[#334155] hover:bg-slate-50"
+            className="flex h-7 w-7 items-center justify-center border-b border-[#E2E8F0] text-[#334155] hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
@@ -554,7 +566,7 @@ function VietnamCorridorMapInner({
             type="button"
             onClick={() => mapRef.current?.zoomOut({ duration: 220 })}
             aria-label="Thu nhỏ bản đồ tuyến"
-            className="flex h-7 w-7 items-center justify-center text-[#334155] hover:bg-slate-50"
+            className="flex h-7 w-7 items-center justify-center text-[#334155] hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
@@ -567,7 +579,12 @@ function VietnamCorridorMapInner({
           preserveAspectRatio="xMidYMid meet"
           className="h-full w-full"
         >
-          <VietnamSovereigntyLayer width={width} height={height} box={box} />
+          <VietnamSovereigntyLayer
+            width={width}
+            height={height}
+            box={box}
+            isDark={isDark}
+          />
 
           {/* Single corridor mode */}
           {!routes?.length && (
@@ -575,7 +592,7 @@ function VietnamCorridorMapInner({
               <path
                 d={polygonToPath(singleCorridorPoints, width, height, box, false)}
                 fill="none"
-                stroke="#FFFFFF"
+                stroke={isDark ? '#0F172A' : '#FFFFFF'}
                 strokeWidth="6.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"

@@ -1,7 +1,9 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --color-brand-navy: #0f4c81;
@@ -17,11 +19,242 @@
     font-family: var(--font-sans);
     background-color: #f8fafc;
     color: #0f172a;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  html.dark,
+  html.dark body {
+    background-color: #0b1120;
+    color: #f8fafc;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  button,
+  [role="button"],
+  select {
+    cursor: pointer;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #f97316;
+    outline-offset: 2px;
+  }
+
+  html.dark a:focus-visible,
+  html.dark button:focus-visible,
+  html.dark input:focus-visible,
+  html.dark select:focus-visible,
+  html.dark textarea:focus-visible {
+    outline-color: #60a5fa;
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* Accessibility: respect reduced motion preference (UI/UX Pro Max) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* ============================================================================
+ * Enterprise Midnight Dark Mode Surface & Contrast Layer
+ * Preserves brand navy containers, hero scrims, status accents & print sheets.
+ * ========================================================================== */
+html.dark .bg-\[\#F8FAFC\] {
+  background-color: #0b1120;
+}
+
+html.dark .bg-\[\#F1F5F9\],
+html.dark .bg-slate-50,
+html.dark .bg-slate-100 {
+  background-color: #0f172a;
+}
+
+html.dark .bg-white {
+  background-color: #111827;
+}
+
+html.dark .bg-white\/95 {
+  background-color: rgba(17, 24, 39, 0.94);
+}
+
+html.dark .bg-white\/90 {
+  background-color: rgba(17, 24, 39, 0.9);
+}
+
+html.dark .bg-slate-50\/80 {
+  background-color: rgba(15, 23, 42, 0.85);
+}
+
+html.dark .bg-\[\#EFF6FF\],
+html.dark .bg-blue-50 {
+  background-color: rgba(30, 58, 138, 0.28);
+}
+
+html.dark .bg-\[\#DBEAFE\] {
+  background-color: rgba(30, 64, 175, 0.36);
+}
+
+html.dark .bg-\[\#FFF7ED\],
+html.dark .bg-\[\#FFF7F3\],
+html.dark .bg-orange-50 {
+  background-color: rgba(154, 52, 18, 0.26);
+}
+
+html.dark .bg-\[\#FFF1EB\] {
+  background-color: rgba(194, 65, 12, 0.28);
+}
+
+html.dark .bg-emerald-50 {
+  background-color: rgba(6, 78, 59, 0.32);
+}
+
+html.dark .bg-amber-50 {
+  background-color: rgba(120, 53, 15, 0.34);
+}
+
+html.dark .bg-red-50,
+html.dark .bg-red-50\/40 {
+  background-color: rgba(127, 29, 29, 0.32);
+}
+
+/* Text contrast upgrades (WCAG AA >= 4.5:1) */
+html.dark .text-\[\#0F172A\],
+html.dark .text-\[\#18181B\],
+html.dark .text-slate-900 {
+  color: #f8fafc;
+}
+
+html.dark .text-\[\#334155\],
+html.dark .text-slate-800,
+html.dark .text-slate-700 {
+  color: #e2e8f0;
+}
+
+html.dark .text-\[\#475569\],
+html.dark .text-\[\#52525B\],
+html.dark .text-slate-600 {
+  color: #cbd5e1;
+}
+
+html.dark .text-\[\#64748B\],
+html.dark .text-\[\#71717A\],
+html.dark .text-slate-500 {
+  color: #94a3b8;
+}
+
+/* Lift dark navy ink (#0F4C81) text onto sky blue for readability on dark cards */
+html.dark .text-\[\#0F4C81\] {
+  color: #60a5fa;
+}
+
+html.dark .text-\[\#C2410C\],
+html.dark .text-\[\#EA580C\] {
+  color: #fb923c;
+}
+
+html.dark .text-emerald-700,
+html.dark .text-emerald-800 {
+  color: #6ee7b7;
+}
+
+html.dark .text-amber-700,
+html.dark .text-amber-800,
+html.dark .text-amber-900 {
+  color: #fcd34d;
+}
+
+html.dark .text-red-700,
+html.dark .text-red-800,
+html.dark .text-\[\#DC2626\] {
+  color: #fca5a5;
+}
+
+/* Hairline borders */
+html.dark .border-\[\#E2E8F0\],
+html.dark .border-\[\#E4E4E7\],
+html.dark .border-\[\#CBD5E1\],
+html.dark .border-slate-200,
+html.dark .border-slate-300,
+html.dark .border-slate-100 {
+  border-color: #334155;
+}
+
+html.dark .border-\[\#BFDBFE\],
+html.dark .border-blue-200 {
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+html.dark .border-\[\#FDBA74\] {
+  border-color: rgba(251, 146, 60, 0.4);
+}
+
+html.dark .border-emerald-200 {
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+html.dark .border-amber-200 {
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+html.dark .border-red-200 {
+  border-color: rgba(248, 113, 113, 0.38);
+}
+
+/* Interactive hover surfaces */
+html.dark .hover\:bg-slate-50:hover,
+html.dark .hover\:bg-slate-100:hover,
+html.dark tr.hover\:bg-slate-50:hover {
+  background-color: #1e293b;
+}
+
+html.dark .hover\:bg-\[\#DBEAFE\]:hover {
+  background-color: rgba(37, 99, 235, 0.4);
+}
+
+html.dark input:not([type="checkbox"]):not([type="radio"]):not(.dark-preserve),
+html.dark select:not(.dark-preserve),
+html.dark textarea:not(.dark-preserve) {
+  background-color: #0f172a;
+  color: #f8fafc;
+  border-color: #334155;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #64748b;
+}
+
+/* MapLibre popup theming */
+html.dark .maplibregl-popup-content {
+  background-color: #111827 !important;
+  color: #f8fafc !important;
+  border: 1px solid #334155 !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55) !important;
+}
+
+html.dark .maplibregl-popup-tip {
+  border-top-color: #111827 !important;
+  border-bottom-color: #111827 !important;
 }
 
 /* Custom scrollbar aligned with GHN floating panel */
@@ -35,12 +268,20 @@
 }
 
 .thin-scroll::-webkit-scrollbar-thumb {
-  background-color: #d4d4d8;
+  background-color: #cbd5e1;
   border-radius: 999px;
 }
 
 .thin-scroll::-webkit-scrollbar-thumb:hover {
-  background-color: #a1a1aa;
+  background-color: #94a3b8;
+}
+
+html.dark .thin-scroll::-webkit-scrollbar-thumb {
+  background-color: #334155;
+}
+
+html.dark .thin-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: #475569;
 }
 
 /* Print support for A5/A6 Waybill labels & Manifest PDF sheets */
@@ -59,6 +300,7 @@
     inset: 0 !important;
     margin: 0 auto !important;
     background: #ffffff !important;
+    color: #0f172a !important;
     box-shadow: none !important;
   }
 }

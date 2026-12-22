@@ -20,6 +20,13 @@ export function HeroBannerCarousel({
 
   useEffect(() => {
     if (slides.length <= 1 || paused) return;
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
     const timer = window.setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % slides.length);
     }, 5500);

@@ -1,4 +1,5 @@
 import { LocateFixed } from 'lucide-react';
+import { useTheme } from '../../store/ThemeContext';
 
 interface AddressPinMapProps {
   provinceName: string;
@@ -15,6 +16,7 @@ export function AddressPinMap({
   lng,
   onChangeCoords,
 }: AddressPinMapProps) {
+  const { isDark } = useTheme();
   const handleCanvasClick = (e: React.MouseEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const nx = (e.clientX - rect.left) / rect.width;
@@ -45,27 +47,27 @@ export function AddressPinMap({
         className="h-full w-full flex-1 cursor-crosshair"
         onClick={handleCanvasClick}
       >
-        <rect width="600" height="500" fill="#F1F5F9" />
+        <rect width="600" height="500" fill={isDark ? '#0F172A' : '#F1F5F9'} />
         {/* Urban grid blocks */}
         <path
           d="M 0 120 H 600 M 0 245 H 600 M 0 365 H 600 M 150 0 V 500 M 300 0 V 500 M 455 0 V 500"
-          stroke="#FFFFFF"
+          stroke={isDark ? '#1E293B' : '#FFFFFF'}
           strokeWidth="10"
         />
         <path
           d="M 0 245 H 600"
           stroke="#FDBA74"
           strokeWidth="4"
-          opacity="0.7"
+          opacity={isDark ? '0.5' : '0.7'}
         />
-        <rect x="35" y="140" width="95" height="80" rx="8" fill="#DCFCE7" />
-        <text x="82" y="185" textAnchor="middle" fontSize="11" fill="#166534" fontWeight="600">
+        <rect x="35" y="140" width="95" height="80" rx="8" fill={isDark ? '#14532D' : '#DCFCE7'} />
+        <text x="82" y="185" textAnchor="middle" fontSize="11" fill={isDark ? '#86EFAC' : '#166534'} fontWeight="600">
           Nghĩa Đô
         </text>
-        <text x="480" y="238" fontSize="11" fill="#64748B" fontWeight="600">
+        <text x="480" y="238" fontSize="11" fill={isDark ? '#94A3B8' : '#64748B'} fontWeight="600">
           Đường Xuân Thủy – Cầu Giấy
         </text>
-        <text x="310" y="340" fontSize="10" fill="#64748B">
+        <text x="310" y="340" fontSize="10" fill={isDark ? '#94A3B8' : '#64748B'}>
           Trần Thái Tông
         </text>
 
@@ -77,8 +79,8 @@ export function AddressPinMap({
             width="250"
             height="58"
             rx="10"
-            fill="#FFFFFF"
-            stroke="#CBD5E1"
+            fill={isDark ? '#111827' : '#FFFFFF'}
+            stroke={isDark ? '#334155' : '#CBD5E1'}
           />
           <text
             x="0"
@@ -86,7 +88,7 @@ export function AddressPinMap({
             textAnchor="middle"
             fontSize="11"
             fontWeight="700"
-            fill="#0F172A"
+            fill={isDark ? '#F8FAFC' : '#0F172A'}
           >
             Tọa độ đã ghim • Mốc Tỉnh: {provinceName}
           </text>
@@ -96,7 +98,7 @@ export function AddressPinMap({
             textAnchor="middle"
             fontSize="10.5"
             fontFamily="monospace"
-            fill="#334155"
+            fill={isDark ? '#CBD5E1' : '#334155'}
           >
             {lat.toFixed(6)}° N, {lng.toFixed(6)}° E
           </text>
@@ -106,7 +108,7 @@ export function AddressPinMap({
             textAnchor="middle"
             fontSize="10"
             fontWeight="600"
-            fill="#16A34A"
+            fill={isDark ? '#4ADE80' : '#16A34A'}
           >
             Khớp địa chỉ Google Geocoding ✓
           </text>

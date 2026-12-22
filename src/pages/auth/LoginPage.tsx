@@ -7,6 +7,7 @@ import type { UserRole } from '../../types/domain';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import { BrandLogo } from '../../components/ui/BrandLogo';
 import { FieldError } from '../../components/ui/FieldError';
+import { ThemeToggle } from '../../components/ui/ThemeToggle';
 import { ForgotPasswordModal } from '../../components/auth/ForgotPasswordModal';
 import {
   errorInputClass,
@@ -99,17 +100,17 @@ export function LoginPage() {
             </div>
             <svg viewBox="0 0 560 124" className="mt-3 h-28 w-full">
               <path
-                d="M 56 54 Q 145 20 220 48 T 370 36 T 505 56"
+                d="M 56 46 Q 138 28 220 46 Q 295 28 370 46 Q 438 28 505 46"
                 fill="none"
                 stroke="#F97316"
                 strokeWidth="3.5"
                 strokeLinecap="round"
               />
               {[
-                { x: 56, y: 54, city: 'Hà Nội', hub: 'HUB-HN-01', dist: '764 km', dx: 138 },
-                { x: 220, y: 48, city: 'Đà Nẵng', hub: 'HUB-DN-01', dist: '958 km', dx: 295 },
-                { x: 370, y: 36, city: 'TP. Hồ Chí Minh', hub: 'HUB-HCM-01', dist: '169 km', dx: 438 },
-                { x: 505, y: 56, city: 'Cần Thơ', hub: 'HUB-CT-01', dist: '', dx: 0 },
+                { x: 56, y: 46, city: 'Hà Nội', hub: 'HUB-HN-01', dist: '764 km', dx: 138 },
+                { x: 220, y: 46, city: 'Đà Nẵng', hub: 'HUB-DN-01', dist: '958 km', dx: 295 },
+                { x: 370, y: 46, city: 'TP. Hồ Chí Minh', hub: 'HUB-HCM-01', dist: '169 km', dx: 438 },
+                { x: 505, y: 46, city: 'Cần Thơ', hub: 'HUB-CT-01', dist: '', dx: 0 },
               ].map((node) => (
                 <g key={node.hub}>
                   {node.dist && (
@@ -189,15 +190,16 @@ export function LoginPage() {
         </p>
       </div>
 
-      {/* Right 48% Pure White Form (Zero Quick Demo Buttons / Sample Credentials) */}
-      <div className="flex flex-col justify-center bg-white p-8 lg:col-span-6 lg:px-20">
+      {/* Right 48% Form Surface (Light / Midnight Dark, Zero Quick Demo Buttons) */}
+      <div className="flex flex-col justify-center bg-white p-8 transition-colors lg:col-span-6 lg:px-20 dark:bg-[#0B1120]">
         <div className="mx-auto w-full max-w-[440px] space-y-5">
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between gap-3">
+            <ThemeToggle />
             <Link
               to="/"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#475569] hover:text-[#0F4C81]"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#475569] hover:text-[#0F4C81] dark:text-slate-300 dark:hover:text-sky-400"
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Quay lại Trang chủ
             </Link>
           </div>

@@ -15,6 +15,7 @@ import { AdminLayout } from '../../layouts/AdminLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import type { RoadVehicleType } from '../../types/domain';
 import { VEHICLE_LABELS } from '../../domain/pricing';
+import { useTheme } from '../../store/ThemeContext';
 import { formatVnd } from '../../utils/format';
 import { KpiCard } from '../../components/ui/KpiCard';
 
@@ -28,6 +29,7 @@ const VEHICLE_ORDER: RoadVehicleType[] = [
 
 export function AdminDashboardPage() {
   const { state } = useOmniLogiXStore();
+  const { isDark } = useTheme();
 
   const totalRevenue = useMemo(
     () =>
@@ -70,7 +72,10 @@ export function AdminDashboardPage() {
 
   const maxChartVal = Math.max(
     1,
-    ...vehicleStats.flatMap((v) => [v.interProvince, v.intraProvince]),
+    Math.ceil(
+      Math.max(...vehicleStats.flatMap((v) => [v.interProvince, v.intraProvince])) *
+        1.15,
+    ),
   );
 
   const topCorridors = useMemo(() => {
@@ -184,8 +189,12 @@ export function AdminDashboardPage() {
                 </p>
               </div>
               <div className="flex items-center gap-4 text-xs font-semibold">
-                <span className="inline-flex items-center gap-1.5 text-[#0F4C81]">
-                  <span className="h-2.5 w-2.5 rounded-xs bg-[#0F4C81]" />
+                <span className="inline-flex items-center gap-1.5 text-[#0F4C81] dark:text-sky-400">
+                  <span
+                    className={`h-2.5 w-2.5 rounded-xs ${
+                      isDark ? 'bg-[#38BDF8]' : 'bg-[#0F4C81]'
+                    }`}
+                  />
                   Liên tỉnh
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-[#F97316]">
@@ -196,9 +205,9 @@ export function AdminDashboardPage() {
             </div>
 
             <div className="mt-5">
-              <svg viewBox="0 0 600 220" className="w-full">
+              <svg viewBox="0 0 600 226" className="w-full">
                 {[0, 0.25, 0.5, 0.75, 1].map((t) => {
-                  const y = 180 - t * 150;
+                  const y = 186 - t * 144;
                   return (
                     <line
                       key={t}
@@ -206,7 +215,7 @@ export function AdminDashboardPage() {
                       y1={y}
                       x2="585"
                       y2={y}
-                      stroke="#E2E8F0"
+                      stroke={isDark ? '#334155' : '#E2E8F0'}
                       strokeDasharray={t > 0 ? '3 3' : undefined}
                     />
                   );
@@ -219,25 +228,25 @@ export function AdminDashboardPage() {
                     <g key={item.vehicle}>
                       <rect
                         x={cx - 22}
-                        y={180 - hInter}
+                        y={186 - hInter}
                         width={20}
                         height={hInter}
                         rx={4}
-                        fill="#0F4C81"
+                        fill={isDark ? '#38BDF8' : '#0F4C81'}
                       />
                       <text
                         x={cx - 12}
-                        y={174 - hInter}
+                        y={179 - hInter}
                         textAnchor="middle"
                         fontSize="9.5"
                         fontWeight="700"
-                        fill="#0F4C81"
+                        fill={isDark ? '#7DD3FC' : '#0F4C81'}
                       >
                         {item.interProvince}
                       </text>
                       <rect
                         x={cx + 2}
-                        y={180 - hIntra}
+                        y={186 - hIntra}
                         width={20}
                         height={hIntra}
                         rx={4}
@@ -245,21 +254,21 @@ export function AdminDashboardPage() {
                       />
                       <text
                         x={cx + 12}
-                        y={174 - hIntra}
+                        y={179 - hIntra}
                         textAnchor="middle"
                         fontSize="9.5"
                         fontWeight="700"
-                        fill="#C2410C"
+                        fill={isDark ? '#FDBA74' : '#C2410C'}
                       >
                         {item.intraProvince}
                       </text>
                       <text
                         x={cx}
-                        y={198}
+                        y={206}
                         textAnchor="middle"
                         fontSize="10.5"
                         fontWeight="700"
-                        fill="#334155"
+                        fill={isDark ? '#CBD5E1' : '#334155'}
                       >
                         {item.label}
                       </text>
@@ -286,9 +295,9 @@ export function AdminDashboardPage() {
                         {formatVnd(c.revenue)} ({c.count} đơn)
                       </span>
                     </div>
-                    <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
+                    <div className="h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                       <div
-                        className="h-full rounded-full bg-[#0F4C81]"
+                        className="h-full rounded-full bg-[#0F4C81] dark:bg-sky-400"
                         style={{ width: `${pct}%` }}
                       />
                     </div>

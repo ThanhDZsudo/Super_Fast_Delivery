@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { BrandLogo } from '../components/ui/BrandLogo';
+import { ThemeToggle } from '../components/ui/ThemeToggle';
 import { SiteFooter } from '../components/shared/SiteFooter';
 import { useOmniLogiXStore } from '../store/OmniLogiXContext';
 
@@ -29,8 +30,8 @@ export const PublicLayout = memo(function PublicLayout({
   const { currentUser, logout } = useOmniLogiXStore();
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F8FAFC]">
-      <header className="sticky top-0 z-30 h-16 border-b border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+    <div className="flex min-h-screen flex-col bg-[#F8FAFC] dark:bg-[#0B1120]">
+      <header className="sticky top-0 z-30 h-16 border-b border-[#E2E8F0] bg-white/95 shadow-[0_1px_2px_rgba(15,23,42,0.04)] backdrop-blur-md dark:border-slate-800 dark:bg-[#0F172A]/90 dark:shadow-[0_1px_8px_rgba(0,0,0,0.45)]">
         <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between px-6">
           <Link to="/">
             <BrandLogo />
@@ -43,10 +44,10 @@ export const PublicLayout = memo(function PublicLayout({
                 to={item.to}
                 end={item.end}
                 className={({ isActive }) =>
-                  `relative flex h-full items-center text-sm font-semibold transition ${
+                  `relative flex h-full items-center text-sm font-semibold transition-colors duration-150 ${
                     isActive
-                      ? 'text-[#0F4C81] after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:rounded-t-full after:bg-[#F97316]'
-                      : 'text-[#475569] hover:text-[#0F4C81]'
+                      ? 'text-[#0F4C81] dark:text-sky-400 after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:rounded-t-full after:bg-[#F97316]'
+                      : 'text-[#475569] hover:text-[#0F4C81] dark:text-slate-300 dark:hover:text-sky-400'
                   }`
                 }
               >
@@ -55,19 +56,20 @@ export const PublicLayout = memo(function PublicLayout({
             ))}
           </nav>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <ThemeToggle />
             {currentUser ? (
               <>
                 <Link
                   to={ROLE_PORTAL_LINK[currentUser.role].to}
-                  className="rounded-lg border border-[#0F4C81] bg-[#EFF6FF] px-3.5 py-2 text-xs font-bold text-[#0F4C81] hover:bg-[#DBEAFE]"
+                  className="rounded-lg border border-[#0F4C81] bg-[#EFF6FF] px-3.5 py-2 text-xs font-bold text-[#0F4C81] transition-colors hover:bg-[#DBEAFE] dark:border-sky-500/40 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60"
                 >
                   {ROLE_PORTAL_LINK[currentUser.role].label}
                 </Link>
                 <button
                   type="button"
                   onClick={logout}
-                  className="rounded-lg border border-[#E2E8F0] px-3 py-2 text-xs font-semibold text-[#475569] hover:bg-slate-50"
+                  className="rounded-lg border border-[#E2E8F0] px-3 py-2 text-xs font-semibold text-[#475569] transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
                   Đăng xuất
                 </button>
@@ -76,13 +78,13 @@ export const PublicLayout = memo(function PublicLayout({
               <>
                 <Link
                   to="/login"
-                  className="rounded-lg border border-[#E2E8F0] px-4 py-2 text-xs font-semibold text-[#0F172A] hover:bg-slate-50"
+                  className="rounded-lg border border-[#E2E8F0] px-4 py-2 text-xs font-semibold text-[#0F172A] transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-100 dark:hover:bg-slate-800"
                 >
                   Đăng nhập
                 </Link>
                 <Link
                   to="/portal/orders/create"
-                  className="rounded-full bg-[#F97316] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#EA580C]"
+                  className="rounded-full bg-[#F97316] px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#EA580C]"
                 >
                   Tạo đơn ngay
                 </Link>

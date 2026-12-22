@@ -1,4 +1,5 @@
 import type { ShipmentLeg } from '../../types/domain';
+import { useTheme } from '../../store/ThemeContext';
 
 interface ClusterGroup {
   district: string;
@@ -17,6 +18,7 @@ export function DispatchClusterMap({
   activeDistrictFilter: string;
   onSelectCluster: (district: string) => void;
 }) {
+  const { isDark } = useTheme();
   const buckets = new Map<string, string[]>();
   for (const leg of pendingLegs) {
     const key = leg.district || 'Quận Cầu Giấy';
@@ -48,33 +50,33 @@ export function DispatchClusterMap({
   );
 
   return (
-    <div className="relative h-72 w-full overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]">
+    <div className="relative h-72 w-full overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] dark:border-slate-700 dark:bg-[#0B192C]">
       <svg viewBox="0 0 600 300" className="h-full w-full">
-        <rect width="600" height="300" fill="#EFF6FF" />
+        <rect width="600" height="300" fill={isDark ? '#0F172A' : '#EFF6FF'} />
         {/* Clean Hanoi district urban blocks */}
-        <rect x="40" y="30" width="90" height="55" rx="8" fill="#DCFCE7" />
-        <text x="85" y="61" textAnchor="middle" fontSize="9.5" fill="#166534" fontWeight="600">
+        <rect x="40" y="30" width="90" height="55" rx="8" fill={isDark ? '#14532D' : '#DCFCE7'} />
+        <text x="85" y="61" textAnchor="middle" fontSize="9.5" fill={isDark ? '#86EFAC' : '#166534'} fontWeight="600">
           CV Nghĩa Đô
         </text>
-        <rect x="430" y="190" width="120" height="70" rx="10" fill="#DCFCE7" />
-        <text x="490" y="228" textAnchor="middle" fontSize="9.5" fill="#166534" fontWeight="600">
+        <rect x="430" y="190" width="120" height="70" rx="10" fill={isDark ? '#14532D' : '#DCFCE7'} />
+        <text x="490" y="228" textAnchor="middle" fontSize="9.5" fill={isDark ? '#86EFAC' : '#166534'} fontWeight="600">
           Hồ Thành Công
         </text>
         <path
           d="M 20 115 H 580 M 20 185 H 580 M 160 15 V 290 M 340 15 V 290"
-          stroke="#FFFFFF"
+          stroke={isDark ? '#1E293B' : '#FFFFFF'}
           strokeWidth="6"
         />
-        <text x="115" y="25" fontSize="11" fontWeight="700" fill="#64748B">
+        <text x="115" y="25" fontSize="11" fontWeight="700" fill={isDark ? '#94A3B8' : '#64748B'}>
           Q. CẦU GIẤY
         </text>
-        <text x="440" y="25" fontSize="11" fontWeight="700" fill="#64748B">
+        <text x="440" y="25" fontSize="11" fontWeight="700" fill={isDark ? '#94A3B8' : '#64748B'}>
           Q. ĐỐNG ĐA
         </text>
-        <text x="275" y="178" fontSize="9.5" fill="#64748B">
+        <text x="275" y="178" fontSize="9.5" fill={isDark ? '#94A3B8' : '#64748B'}>
           Đường Láng
         </text>
-        <text x="435" y="178" fontSize="9.5" fill="#64748B">
+        <text x="435" y="178" fontSize="9.5" fill={isDark ? '#94A3B8' : '#64748B'}>
           Láng Hạ – Thái Hà
         </text>
 
@@ -115,15 +117,15 @@ export function DispatchClusterMap({
                 width={116}
                 height={18}
                 rx={9}
-                fill={isActive ? '#0F4C81' : '#FFFFFF'}
-                stroke="#CBD5E1"
+                fill={isActive ? '#0F4C81' : isDark ? '#1E293B' : '#FFFFFF'}
+                stroke={isDark ? '#475569' : '#CBD5E1'}
               />
               <text
                 y={34}
                 textAnchor="middle"
                 fontSize="9"
                 fontWeight="600"
-                fill={isActive ? '#FFFFFF' : '#0F172A'}
+                fill={isActive ? '#FFFFFF' : isDark ? '#F8FAFC' : '#0F172A'}
               >
                 {c.district}
               </text>

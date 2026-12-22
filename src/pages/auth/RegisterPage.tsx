@@ -16,6 +16,7 @@ import type { CustomerTier, RoadVehicleType } from '../../types/domain';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import { BrandLogo } from '../../components/ui/BrandLogo';
 import { FieldError } from '../../components/ui/FieldError';
+import { ThemeToggle } from '../../components/ui/ThemeToggle';
 import {
   errorInputClass,
   registerSchema,
@@ -146,16 +147,17 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC]">
-      <header className="flex h-16 items-center justify-between border-b border-[#E2E8F0] bg-white px-6 lg:px-12">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120]">
+      <header className="flex h-16 items-center justify-between border-b border-[#E2E8F0] bg-white px-6 lg:px-12 dark:border-slate-800 dark:bg-[#0F172A]">
         <Link to="/">
           <BrandLogo />
         </Link>
         <div className="flex items-center gap-3 text-sm">
-          <span className="text-[#475569]">Đã có tài khoản?</span>
+          <ThemeToggle />
+          <span className="hidden text-[#475569] sm:inline dark:text-slate-300">Đã có tài khoản?</span>
           <Link
             to="/login"
-            className="rounded-lg border border-[#0F4C81] px-4 py-1.5 font-semibold text-[#0F4C81] hover:bg-[#EFF6FF]"
+            className="rounded-lg border border-[#0F4C81] px-4 py-1.5 font-semibold text-[#0F4C81] hover:bg-[#EFF6FF] dark:border-sky-400/50 dark:text-sky-400 dark:hover:bg-sky-950/50"
           >
             Đăng nhập
           </Link>

@@ -18,10 +18,10 @@ const ACCENT_TOP: Record<NonNullable<KpiCardProps['accent']>, string> = {
 };
 
 const VALUE_COLOR: Record<NonNullable<KpiCardProps['accent']>, string> = {
-  navy: 'text-[#0F172A]',
-  orange: 'text-[#EA580C]',
-  green: 'text-emerald-700',
-  red: 'text-red-700',
+  navy: 'text-[#0F172A] dark:text-slate-50',
+  orange: 'text-[#EA580C] dark:text-orange-400',
+  green: 'text-emerald-700 dark:text-emerald-400',
+  red: 'text-red-700 dark:text-red-400',
 };
 
 export function KpiCard({
@@ -35,7 +35,7 @@ export function KpiCard({
 }: KpiCardProps) {
   return (
     <div
-      className={`rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs ${ACCENT_TOP[accent]}`}
+      className={`rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs transition-shadow hover:shadow-sm dark:border-slate-800 dark:bg-[#111827] ${ACCENT_TOP[accent]}`}
     >
       <div className="flex items-start justify-between gap-3">
         <span className="text-xs font-medium text-[#475569]">{title}</span>
