@@ -5,6 +5,7 @@ import {
   FileSpreadsheet,
   Lock,
   Printer,
+  Sparkles,
 } from 'lucide-react';
 import type {
   CargoType,
@@ -30,6 +31,8 @@ import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
 import { Modal } from '../../components/ui/Modal';
 import { WaybillLabelCard } from '../../components/portal/WaybillLabelCard';
 import { ToneBadge } from '../../components/ui/StatusBadge';
+import { backendApi } from '../../services/apiClient';
+import { parseOrderFromTextLocal } from '../../utils/aiLocalParser';
 
 const RECEIVER_PLACES_HINTS = [
   { label: '123 Lê Duẩn, Hải Châu, Đà Nẵng', provinceId: 'prov-dn', lat: 16.0714, lng: 108.2194 },
@@ -61,13 +64,17 @@ export function CreateOrderPage() {
     defaultAddr?.streetAddress || '144 Xuân Thủy, Cầu Giấy, Hà Nội',
   );
 
-  const [receiverName, setReceiverName] = useState('Trần Minh Quân');
-  const [receiverPhone, setReceiverPhone] = useState('0987654321');
+  const [receiverName, setReceiverName] = useState(
+    searchParams.get('receiverName') || 'Trần Minh Quân',
+  );
+  const [receiverPhone, setReceiverPhone] = useState(
+    searchParams.get('receiverPhone') || '0987654321',
+  );
   const [destProvinceId, setDestProvinceId] = useState(
     searchParams.get('dest') || 'prov-dn',
   );
   const [receiverAddress, setReceiverAddress] = useState(
-    '123 Lê Duẩn, Hải Châu, Đà Nẵng',
+    searchParams.get('receiverAddress') || '123 Lê Duẩn, Hải Châu, Đà Nẵng',
   );
   const [showPlaceDropdown, setShowPlaceDropdown] = useState(false);
 
@@ -77,9 +84,13 @@ export function CreateOrderPage() {
   const [actualWeightKg, setActualWeightKg] = useState(
     Number(searchParams.get('weight')) || 5.5,
   );
-  const [cargoType, setCargoType] = useState<CargoType>('FRAGILE');
+  const [cargoType, setCargoType] = useState<CargoType>(
+    (searchParams.get('cargoType') as CargoType) || 'FRAGILE',
+  );
   const [declaredValue, setDeclaredValue] = useState(5_000_000);
-  const [codAmount, setCodAmount] = useState(1_250_000);
+  const [codAmount, setCodAmount] = useState(
+    Number(searchParams.get('codAmount')) || 1_250_000,
+  );
 
   const [deliveryModel, setDeliveryModel] = useState<DeliveryModel>('DOOR_TO_DOOR');
   const [serviceSpeed, setServiceSpeed] = useState<ServiceSpeed>(
@@ -91,6 +102,9 @@ export function CreateOrderPage() {
   );
   const [pricingModel] = useState<PricingModel>('ZONE_WEIGHT');
 
+  const [aiRawText, setAiRawText] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiNote, setAiNote] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [hasSubmitted, setHasSubmitted] = useState(false);
@@ -230,6 +244,36 @@ export function CreateOrderPage() {
     setCreatedOrder(res.data);
   };
 
+  const handleAiQuickFill = async () => {
+    const clean = aiRawText.trim();
+    if (clean.length < 5) {
+      setAiNote('Vui lòng dán nội dung tin nhắn khách hàng (tối thiểu 5 ký tự).');
+      return;
+    }
+    setAiBusy(true);
+    setAiNote(null);
+    try {
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = await backendApi.parseOrderWithAi(clean);
+      } catch {
+        parsed = parseOrderFromTextLocal(clean, state.provinces) as unknown as Record<string, unknown>;
+      }
+      if (parsed.originProvinceId) setOriginProvinceId(String(parsed.originProvinceId));
+      if (parsed.destProvinceId) setDestProvinceId(String(parsed.destProvinceId));
+      if (parsed.receiverName) setReceiverName(String(parsed.receiverName));
+      if (parsed.receiverPhone) setReceiverPhone(String(parsed.receiverPhone));
+      if (parsed.receiverAddress) setReceiverAddress(String(parsed.receiverAddress));
+      if (typeof parsed.actualWeightKg === 'number') setActualWeightKg(parsed.actualWeightKg);
+      if (parsed.cargoType) setCargoType(String(parsed.cargoType) as CargoType);
+      if (parsed.serviceSpeed) setServiceSpeed(String(parsed.serviceSpeed) as ServiceSpeed);
+      if (typeof parsed.codAmount === 'number') setCodAmount(parsed.codAmount);
+      setAiNote('AI đã tự động bóc tách và điền vào form bên dưới!');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   return (
     <CustomerLayout>
       <div className="space-y-5 p-6">
@@ -245,6 +289,42 @@ export function CreateOrderPage() {
             Nhập từ Excel
           </Link>
         </header>
+
+        {/* AI Smart Order Copilot Bar */}
+        <section className="rounded-2xl border border-orange-200 bg-gradient-to-r from-[#EFF6FF] to-[#FFF7ED] p-4 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-[#0F4C81]">
+              <Sparkles className="h-4 w-4 text-[#F97316]" />
+              AI Điền đơn nhanh từ tin nhắn Zalo / Facebook
+            </div>
+            <span className="text-[11px] text-[#64748B]">
+              VD: &quot;Giao gấp 4kg hàng dễ vỡ từ Hà Nội vào 123 Lê Duẩn Đà Nẵng cho anh Nam 0987654321 COD 1tr2&quot;
+            </span>
+          </div>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <input
+              type="text"
+              value={aiRawText}
+              onChange={(e) => setAiRawText(e.target.value)}
+              placeholder="Dán tin nhắn đặt hàng của khách vào đây..."
+              className="h-10 flex-1 min-w-[260px] rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs focus:border-[#0F4C81] focus:outline-hidden"
+            />
+            <button
+              type="button"
+              disabled={aiBusy}
+              onClick={() => void handleAiQuickFill()}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#0F4C81] px-4 text-xs font-bold text-white hover:bg-[#0B3A63] disabled:opacity-60"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[#F97316]" />
+              {aiBusy ? 'Đang phân tích...' : 'AI Tự động điền form'}
+            </button>
+          </div>
+          {aiNote && (
+            <p className="mt-1.5 text-[11px] font-semibold text-emerald-700">
+              {aiNote}
+            </p>
+          )}
+        </section>
 
         {errorMsg && (
           <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">

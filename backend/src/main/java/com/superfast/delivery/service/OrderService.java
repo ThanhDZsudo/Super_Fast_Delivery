@@ -1,5 +1,6 @@
 package com.superfast.delivery.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.superfast.delivery.dto.OrderDtos;
 import com.superfast.delivery.entity.OrderEntity;
 import com.superfast.delivery.entity.OrderStatusHistoryEntity;
@@ -8,13 +9,13 @@ import com.superfast.delivery.entity.ShipmentLegEntity;
 import com.superfast.delivery.exception.ApiExceptions;
 import com.superfast.delivery.repository.OrderRepository;
 import com.superfast.delivery.repository.OrderStatusHistoryRepository;
-import com.superfast.delivery.repository.ProvinceRepository;
 import com.superfast.delivery.repository.ShipmentLegRepository;
 import com.superfast.delivery.security.UserPrincipal;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,26 +29,34 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final ShipmentLegRepository legRepository;
     private final OrderStatusHistoryRepository historyRepository;
-    private final ProvinceRepository provinceRepository;
+    private final ReferenceCatalogService referenceCatalogService;
+    private final DynamicRedisCacheService dynamicRedisCacheService;
     private final RateLimitService rateLimitService;
 
     public OrderService(
             OrderRepository orderRepository,
             ShipmentLegRepository legRepository,
             OrderStatusHistoryRepository historyRepository,
-            ProvinceRepository provinceRepository,
+            ReferenceCatalogService referenceCatalogService,
+            DynamicRedisCacheService dynamicRedisCacheService,
             RateLimitService rateLimitService) {
         this.orderRepository = orderRepository;
         this.legRepository = legRepository;
         this.historyRepository = historyRepository;
-        this.provinceRepository = provinceRepository;
+        this.referenceCatalogService = referenceCatalogService;
+        this.dynamicRedisCacheService = dynamicRedisCacheService;
         this.rateLimitService = rateLimitService;
     }
 
     @Transactional
     public OrderEntity createSingleOrder(UserPrincipal customer, OrderDtos.CreateOrderRequest req) {
         rateLimitService.checkSingleOrderLimit(customer.getId());
-        return persistOrder(customer, req);
+        OrderEntity saved = persistOrder(customer, req);
+        dynamicRedisCacheService.evictCustomerOrders(customer.getId());
+        dynamicRedisCacheService.evictTracking(saved.getWaybillCode());
+        dynamicRedisCacheService.evictAdminCustomers();
+        dynamicRedisCacheService.evictOpsSummary();
+        return saved;
     }
 
     @Transactional
@@ -55,25 +64,35 @@ public class OrderService {
         rateLimitService.checkBulkImportLimit(customer.getId());
         List<OrderEntity> created = new ArrayList<>();
         for (OrderDtos.CreateOrderRequest item : req.orders()) {
-            created.add(persistOrder(customer, item));
+            OrderEntity saved = persistOrder(customer, item);
+            created.add(saved);
+            dynamicRedisCacheService.evictTracking(saved.getWaybillCode());
         }
+        dynamicRedisCacheService.evictCustomerOrders(customer.getId());
+        dynamicRedisCacheService.evictAdminCustomers();
+        dynamicRedisCacheService.evictOpsSummary();
         return created;
     }
 
     public List<OrderEntity> listOrdersForUser(UserPrincipal principal) {
         if ("CUSTOMER".equals(principal.getRole())) {
-            return orderRepository.findAllByCustomerIdOrderByCreatedAtDesc(principal.getId());
+            return dynamicRedisCacheService.getOrLoad(
+                    "orders:cust:" + principal.getId(),
+                    Duration.ofSeconds(90),
+                    new TypeReference<>() {},
+                    () -> orderRepository.findAllByCustomerIdOrderByCreatedAtDesc(principal.getId())
+            );
         }
         return orderRepository.findAll();
     }
 
     private OrderEntity persistOrder(UserPrincipal customer, OrderDtos.CreateOrderRequest req) {
-        ProvinceEntity origin = provinceRepository.findById(req.originProvinceId().trim())
+        ProvinceEntity origin = referenceCatalogService.findProvinceInRam(req.originProvinceId())
                 .orElseThrow(() -> new ApiExceptions.BadRequestException(
                         "Tỉnh gửi không tồn tại",
                         Map.of("originProvinceId", "Mã Tỉnh gửi không hợp lệ")
                 ));
-        ProvinceEntity dest = provinceRepository.findById(req.destProvinceId().trim())
+        ProvinceEntity dest = referenceCatalogService.findProvinceInRam(req.destProvinceId())
                 .orElseThrow(() -> new ApiExceptions.BadRequestException(
                         "Tỉnh nhận không tồn tại",
                         Map.of("destProvinceId", "Mã Tỉnh nhận không hợp lệ")

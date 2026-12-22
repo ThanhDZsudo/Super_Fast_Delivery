@@ -1,5 +1,9 @@
 server:
   port: ${SERVER_PORT:8080}
+  compression:
+    enabled: true
+    min-response-size: 1024
+    mime-types: application/json,application/javascript,text/css,text/html,text/plain
 
 spring:
   application:
@@ -34,3 +38,7 @@ app:
     single-order-per-min: 5
     bulk-import-per-min: 2
     register-per-min: 10
+  ai:
+    default-gemini-key: ${GEMINI_API_KEY:}
+    default-model: ${GEMINI_MODEL:gemini-2.5-flash}
+    encryption-secret: ${AI_KEY_SECRET:SuperFastDeliveryAiVaultSecret2026ProductionGrade!}

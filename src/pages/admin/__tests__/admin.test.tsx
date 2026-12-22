@@ -8,6 +8,8 @@ import { AdminFleetDriversPage } from '../AdminFleetDriversPage';
 import { AdminCodSettlementsPage } from '../AdminCodSettlementsPage';
 import { AdminProvincesHubsPage } from '../AdminProvincesHubsPage';
 import { AdminDashboardPage } from '../AdminDashboardPage';
+import { AdminAiSettingsPage } from '../AdminAiSettingsPage';
+import { AiChatbotWidget } from '../../../components/shared/AiChatbotWidget';
 
 function SubAdminWrapper({
   email,
@@ -174,5 +176,35 @@ describe('Admin Governance, Pricing Matrix, Fleet Approval & COD Workflows', () 
     );
 
     expect(screen.getByText(/Quần đảo Hoàng Sa \(Việt Nam\)/i)).toBeInTheDocument();
+  });
+
+  it('renders Super Admin AI API Key Vault & 2-Tier Cache Dashboard and Global AI Chatbot Widget', async () => {
+    const { container } = render(
+      <OmniLogiXStoreProvider>
+        <MemoryRouter initialEntries={['/admin/ai-settings']}>
+          <Routes>
+            <Route path="/admin/ai-settings" element={<AdminAiSettingsPage />} />
+          </Routes>
+          <AiChatbotWidget />
+        </MemoryRouter>
+      </OmniLogiXStoreProvider>,
+    );
+
+    expect(
+      screen.getByText(/Cấu hình API Key Chatbot \(Google Gemini\)/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/L1 Cache trên RAM \(Caffeine\)/i).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getAllByText(/L2 Cache Động \(Redis/i).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(container.querySelector('form')?.hasAttribute('novalidate')).toBe(true);
+
+    // Open global AI Chatbot widget and ask about a seeded waybill
+    fireEvent.click(
+      screen.getByRole('button', { name: /Mở Trợ lý AI Chatbot/i }),
+    );
+    expect(screen.getByText(/AI Copilot & MCP Tools/i)).toBeInTheDocument();
   });
 });

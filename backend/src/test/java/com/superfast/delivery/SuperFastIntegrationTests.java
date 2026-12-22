@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -37,7 +38,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @TestPropertySource(properties = {
         "app.super-admin.email=thanhadmink6@gmail.com",
-        "app.super-admin.password=Thanh29062@6"
+        "app.super-admin.password=Thanh29062@6",
+        "app.ai.default-gemini-key="
 })
 class SuperFastIntegrationTests {
 
@@ -234,6 +236,101 @@ class SuperFastIntegrationTests {
         mockMvc.perform(get("/api/admin/customers")
                         .header("Authorization", "Bearer " + subNorthToken))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @Order(6)
+    void superAdminManagesEncryptedAiKeyAndCacheTelemetryWhileMcpAndChatbotServeGroundedTools() throws Exception {
+        String superToken = loginAndGetToken("thanhadmink6@gmail.com", "Thanh29062@6");
+        String subNorthToken = loginAndGetToken("subadmin.north@superfast.vn", "SfdSubAdmin@2026!");
+
+        // Sub-Admin MUST NOT access /api/admin/ai-config
+        mockMvc.perform(get("/api/admin/ai-config")
+                        .header("Authorization", "Bearer " + subNorthToken))
+                .andExpect(status().isForbidden());
+
+        // Super Admin saves AI API key (stored AES-GCM encrypted, masked on read)
+        mockMvc.perform(put("/api/admin/ai-config")
+                        .header("Authorization", "Bearer " + superToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "modelName", "gemini-2.5-flash",
+                                "apiKey", "AIzaTestSampleVaultKey123456789",
+                                "clearApiKey", false,
+                                "chatbotEnabled", true,
+                                "mcpEnabled", true
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasApiKey").value(true))
+                .andExpect(jsonPath("$.maskedApiKey").value("AIzaT••••6789"));
+
+        // Clear key cleanly so chatbot falls back to grounded Local NLP in integration test
+        mockMvc.perform(put("/api/admin/ai-config")
+                        .header("Authorization", "Bearer " + superToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "modelName", "gemini-2.5-flash",
+                                "apiKey", "",
+                                "clearApiKey", true,
+                                "chatbotEnabled", true,
+                                "mcpEnabled", true
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasApiKey").value(false));
+
+        // Populate L1 RAM & L2 Redis caches via public endpoints
+        mockMvc.perform(get("/api/public/bootstrap"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.provinces.length()").value(63));
+        mockMvc.perform(get("/api/public/tracking/SFD-2612-80005"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.waybillCode").value("SFD-2612-80005"));
+
+        // Super Admin reads L1 RAM + L2 Redis telemetry
+        mockMvc.perform(get("/api/admin/cache/telemetry")
+                        .header("Authorization", "Bearer " + superToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.l1Ram.totalEntries").isNumber())
+                .andExpect(jsonPath("$.l2Redis").isMap());
+
+        // Chatbot grounded query + Order NLP parsing
+        mockMvc.perform(post("/api/ai/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "message", "Tra đơn SFD-2612-80005 và ước tính cước Hà Nội đi Đà Nẵng 5kg dễ vỡ"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply").isNotEmpty())
+                .andExpect(jsonPath("$.toolsInvoked").isArray());
+
+        // MCP JSON-RPC 2.0 protocol endpoints
+        mockMvc.perform(post("/api/mcp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "jsonrpc", "2.0",
+                                "id", 1,
+                                "method", "tools/list"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.tools.length()").value(5));
+
+        mockMvc.perform(post("/api/mcp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "jsonrpc", "2.0",
+                                "id", 2,
+                                "method", "tools/call",
+                                "params", Map.of(
+                                        "name", "estimate_shipping_fee",
+                                        "arguments", Map.of(
+                                                "originProvince", "Hà Nội",
+                                                "destProvince", "Đà Nẵng",
+                                                "weightKg", 5
+                                        )
+                                )
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.isError").value(false));
     }
 
     private String loginAndGetToken(String identifier, String password) throws Exception {

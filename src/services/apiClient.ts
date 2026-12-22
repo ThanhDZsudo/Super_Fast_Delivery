@@ -33,6 +33,46 @@ export interface BackendCustomerSummaryDto {
   orderCount: number;
 }
 
+export interface AiConfigStatusDto {
+  provider: string;
+  modelName: string;
+  hasApiKey: boolean;
+  maskedApiKey?: string | null;
+  chatbotEnabled: boolean;
+  mcpEnabled: boolean;
+  updatedBy?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface CacheTelemetryDto {
+  l1Ram: {
+    engine: string;
+    datasets: string[];
+    totalEntries: number;
+    hits: number;
+    misses: number;
+    caches: Record<string, { entries: number; hits: number; misses: number }>;
+  };
+  l2Redis: {
+    engine: string;
+    redisConnected: boolean;
+    datasets: string[];
+    fallbackEntries: number;
+    hits: number;
+    misses: number;
+    writes: number;
+    evictions: number;
+  };
+}
+
+export interface AiChatResponseDto {
+  reply: string;
+  engineUsed: string;
+  toolsInvoked: string[];
+  extractedOrder?: Record<string, unknown> | null;
+  suggestions?: string[];
+}
+
 export interface ApiErrorPayload {
   message: string;
   fieldErrors?: Record<string, string>;
@@ -219,5 +259,57 @@ export const backendApi = {
     return apiFetch<Record<string, unknown>>(
       `/api/public/tracking/${encodeURIComponent(waybillCode)}`,
     );
+  },
+
+  getPublicAiStatus() {
+    return apiFetch<AiConfigStatusDto>('/api/public/ai-status');
+  },
+
+  getAdminAiConfig() {
+    return apiFetch<{
+      config: AiConfigStatusDto;
+      cacheTelemetry: CacheTelemetryDto;
+    }>('/api/admin/ai-config');
+  },
+
+  updateAdminAiConfig(payload: {
+    modelName: string;
+    apiKey?: string;
+    clearApiKey?: boolean;
+    chatbotEnabled: boolean;
+    mcpEnabled: boolean;
+  }) {
+    return apiFetch<AiConfigStatusDto>('/api/admin/ai-config', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  testAdminAiConnection() {
+    return apiFetch<{ ok: boolean; mode: string; message: string }>(
+      '/api/admin/ai-config/test',
+      { method: 'POST' },
+    );
+  },
+
+  clearAdminCaches() {
+    return apiFetch<{ message: string; cacheTelemetry: CacheTelemetryDto }>(
+      '/api/admin/cache/clear',
+      { method: 'POST' },
+    );
+  },
+
+  chatWithAi(message: string) {
+    return apiFetch<AiChatResponseDto>('/api/ai/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message, history: [] }),
+    });
+  },
+
+  parseOrderWithAi(text: string) {
+    return apiFetch<Record<string, unknown>>('/api/ai/parse-order', {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    });
   },
 };

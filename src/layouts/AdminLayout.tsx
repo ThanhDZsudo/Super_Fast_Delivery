@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import {
   BadgeDollarSign,
+  Bot,
   Landmark,
   LayoutDashboard,
   MapPinned,
@@ -61,6 +62,14 @@ export function AdminLayout({ children }: { children: ReactNode }) {
       to: '/admin/cod-settlements',
       label: 'Đối soát COD & Công nợ',
       icon: <Landmark className="h-4 w-4" />,
+    });
+  }
+
+  if (currentUser?.isSuperAdmin) {
+    navItems.push({
+      to: '/admin/ai-settings',
+      label: 'Trợ lý AI, MCP & Cache',
+      icon: <Bot className="h-4 w-4" />,
     });
   }
 

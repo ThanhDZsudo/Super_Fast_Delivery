@@ -381,3 +381,24 @@ export const hubFormSchema = z.object({
   phone: z.string().trim().regex(VN_PHONE_REGEX, VN_PHONE_MESSAGE),
 });
 export type HubFormValues = z.infer<typeof hubFormSchema>;
+
+export const aiConfigFormSchema = z.object({
+  modelName: z.string().trim().min(3, 'Vui lòng chọn Model AI hợp lệ'),
+  apiKey: z
+    .string()
+    .trim()
+    .max(256, 'API Key tối đa 256 ký tự')
+    .optional(),
+  chatbotEnabled: z.boolean(),
+  mcpEnabled: z.boolean(),
+});
+export type AiConfigFormValues = z.infer<typeof aiConfigFormSchema>;
+
+export const aiChatInputSchema = z.object({
+  message: z
+    .string()
+    .trim()
+    .min(2, 'Vui lòng nhập nội dung câu hỏi (tối thiểu 2 ký tự)')
+    .max(2000, 'Tin nhắn tối đa 2000 ký tự'),
+});
+export type AiChatInputValues = z.infer<typeof aiChatInputSchema>;

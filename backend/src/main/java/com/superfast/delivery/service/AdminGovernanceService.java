@@ -1,5 +1,6 @@
 package com.superfast.delivery.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.superfast.delivery.dto.AdminDtos;
 import com.superfast.delivery.dto.AuthDtos;
 import com.superfast.delivery.entity.AuditLogEntity;
@@ -24,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -44,6 +46,7 @@ public class AdminGovernanceService {
     private final AuditLogRepository auditLogRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
+    private final DynamicRedisCacheService dynamicRedisCacheService;
 
     public AdminGovernanceService(
             UserRepository userRepository,
@@ -54,7 +57,8 @@ public class AdminGovernanceService {
             HubRepository hubRepository,
             AuditLogRepository auditLogRepository,
             PasswordEncoder passwordEncoder,
-            AuditService auditService) {
+            AuditService auditService,
+            DynamicRedisCacheService dynamicRedisCacheService) {
         this.userRepository = userRepository;
         this.customerProfileRepository = customerProfileRepository;
         this.driverProfileRepository = driverProfileRepository;
@@ -64,6 +68,7 @@ public class AdminGovernanceService {
         this.auditLogRepository = auditLogRepository;
         this.passwordEncoder = passwordEncoder;
         this.auditService = auditService;
+        this.dynamicRedisCacheService = dynamicRedisCacheService;
     }
 
     public List<AuthDtos.UserDto> listSubAdmins(UserPrincipal actor) {
@@ -286,6 +291,8 @@ public class AdminGovernanceService {
                 "Duyệt tài khoản " + target.getFullName() + (note != null && !note.isBlank() ? " — " + note : ""),
                 "DRIVER".equals(target.getRole()) ? "FLEET" : "STAFF"
         );
+        dynamicRedisCacheService.evictAdminCustomers();
+        dynamicRedisCacheService.evictOpsSummary();
         return AuthService.toUserDto(target);
     }
 
@@ -320,8 +327,10 @@ public class AdminGovernanceService {
                 "users #" + target.getEmail(),
                 (willLock ? "Khóa tài khoản " : "Mở khóa tài khoản ") + target.getFullName()
                         + (reason != null && !reason.isBlank() ? " — Lý do: " + reason.trim() : ""),
-                "DRIVER".equals(target.getRole()) ? "FLEET" : "STAFF"
+                "DRIVER".equals(target.getRole()) ? "FLEET" : ("CUSTOMER".equals(target.getRole()) ? "COD" : "STAFF")
         );
+        dynamicRedisCacheService.evictAdminCustomers();
+        dynamicRedisCacheService.evictOpsSummary();
         return AuthService.toUserDto(target);
     }
 
@@ -331,29 +340,34 @@ public class AdminGovernanceService {
                 && !actor.hasPermission(PermissionConstants.VIEW_REPORTS)) {
             throw new ApiExceptions.ForbiddenException("Thiếu quyền MANAGE_COD hoặc VIEW_REPORTS để xem tài khoản Khách hàng.");
         }
-        return userRepository.findAllByRole("CUSTOMER").stream()
-                .map(u -> {
-                    CustomerProfileEntity cp = customerProfileRepository.findByUserId(u.getId()).orElse(null);
-                    long orderCount = orderRepository.findAllByCustomerIdOrderByCreatedAtDesc(u.getId()).size();
-                    return new AdminDtos.CustomerSummaryDto(
-                            u.getId(),
-                            u.getEmail(),
-                            u.getPhone(),
-                            u.getFullName(),
-                            u.getAccountStatus(),
-                            u.getRejectionReason(),
-                            cp != null ? cp.getTier() : "INDIVIDUAL",
-                            cp != null ? cp.getCompanyName() : u.getFullName(),
-                            cp != null ? cp.getTaxCode() : null,
-                            cp != null ? cp.getDiscountRate() : 0.0,
-                            cp != null ? cp.getCreditLimit() : BigDecimal.ZERO,
-                            cp != null ? cp.getCurrentDebt() : BigDecimal.ZERO,
-                            cp != null ? cp.getBankName() : "",
-                            cp != null ? cp.getBankAccountNumber() : "",
-                            orderCount
-                    );
-                })
-                .toList();
+        return dynamicRedisCacheService.getOrLoad(
+                "admin:customers",
+                Duration.ofSeconds(60),
+                new TypeReference<>() {},
+                () -> userRepository.findAllByRole("CUSTOMER").stream()
+                        .map(u -> {
+                            CustomerProfileEntity cp = customerProfileRepository.findByUserId(u.getId()).orElse(null);
+                            long orderCount = orderRepository.findAllByCustomerIdOrderByCreatedAtDesc(u.getId()).size();
+                            return new AdminDtos.CustomerSummaryDto(
+                                    u.getId(),
+                                    u.getEmail(),
+                                    u.getPhone(),
+                                    u.getFullName(),
+                                    u.getAccountStatus(),
+                                    u.getRejectionReason(),
+                                    cp != null ? cp.getTier() : "INDIVIDUAL",
+                                    cp != null ? cp.getCompanyName() : u.getFullName(),
+                                    cp != null ? cp.getTaxCode() : null,
+                                    cp != null ? cp.getDiscountRate() : 0.0,
+                                    cp != null ? cp.getCreditLimit() : BigDecimal.ZERO,
+                                    cp != null ? cp.getCurrentDebt() : BigDecimal.ZERO,
+                                    cp != null ? cp.getBankName() : "",
+                                    cp != null ? cp.getBankAccountNumber() : "",
+                                    orderCount
+                            );
+                        })
+                        .toList()
+        );
     }
 
     public List<AuthDtos.UserDto> listByRole(UserPrincipal actor, String role) {
