@@ -427,11 +427,41 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
         };
         commitState((prev) => {
           const exists = prev.users.some((u) => u.id === syncedUser.id);
+          const hasCustProf =
+            syncedUser.role !== 'CUSTOMER' ||
+            prev.customerProfiles.some((cp) => cp.userId === syncedUser.id);
+          const fallbackCustProf: CustomerProfile[] = hasCustProf
+            ? []
+            : [
+                {
+                  id: `cp-${syncedUser.id}`,
+                  userId: syncedUser.id,
+                  tier: syncedUser.fullName.toLowerCase().includes('doanh nghiệp') ||
+                    syncedUser.fullName.toLowerCase().includes('công ty')
+                    ? 'ENTERPRISE'
+                    : syncedUser.fullName.toLowerCase().includes('shop')
+                      ? 'SHOP'
+                      : 'INDIVIDUAL',
+                  companyName: syncedUser.fullName,
+                  discountRate: syncedUser.fullName.toLowerCase().includes('công ty')
+                    ? 15
+                    : syncedUser.fullName.toLowerCase().includes('shop')
+                      ? 8
+                      : 0,
+                  creditLimit: syncedUser.fullName.toLowerCase().includes('công ty')
+                    ? 50_000_000
+                    : 0,
+                  currentDebt: 0,
+                  bankName: 'Vietcombank',
+                  bankAccountNumber: '0011009988776',
+                },
+              ];
           return {
             ...prev,
             users: exists
               ? prev.users.map((u) => (u.id === syncedUser.id ? syncedUser : u))
               : [...prev.users, syncedUser],
+            customerProfiles: [...prev.customerProfiles, ...fallbackCustProf],
             currentUserId: syncedUser.id,
           };
         });
@@ -764,11 +794,62 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
           assignedHubId: res.user.assignedHubId ?? undefined,
           managedRegion: res.user.managedRegion ?? undefined,
         };
-        commitState((prev) => ({
-          ...prev,
-          users: [...prev.users, newUser],
-          currentUserId: res.token ? newUser.id : prev.currentUserId,
-        }));
+        commitState((prev) => {
+          const tier: CustomerTier = payload.tier ?? 'SHOP';
+          const newCustProfiles: CustomerProfile[] =
+            payload.role === 'CUSTOMER' &&
+            !prev.customerProfiles.some((c) => c.userId === newUser.id)
+              ? [
+                  {
+                    id: `cp-${newUser.id}`,
+                    userId: newUser.id,
+                    tier,
+                    companyName: payload.companyName || newUser.fullName,
+                    taxCode: payload.taxCode,
+                    discountRate:
+                      tier === 'ENTERPRISE' ? 15 : tier === 'SHOP' ? 8 : 0,
+                    creditLimit: tier === 'ENTERPRISE' ? 50_000_000 : 0,
+                    currentDebt: 0,
+                    bankName: 'Vietcombank',
+                    bankAccountNumber: '0011009988776',
+                  },
+                ]
+              : [];
+          const homeHub =
+            prev.hubs.find(
+              (h) =>
+                h.provinceId === (payload.homeProvinceId ?? 'prov-hn') &&
+                h.hubType === 'PROVINCIAL_HUB',
+            ) ?? prev.hubs[0];
+          const newDriverProfiles: DriverProfile[] =
+            payload.role === 'DRIVER' &&
+            !prev.driverProfiles.some((d) => d.userId === newUser.id)
+              ? [
+                  {
+                    id: `drv-${newUser.id}`,
+                    userId: newUser.id,
+                    homeProvinceId: payload.homeProvinceId ?? 'prov-hn',
+                    homeHubId: homeHub.id,
+                    vehicleType: payload.vehicleType ?? 'TRUCK_5T',
+                    plateNumber: (payload.plateNumber ?? '').trim().toUpperCase(),
+                    licenseNumber: (payload.licenseNumber ?? '').trim(),
+                    maxWeightKg: payload.maxWeightKg ?? 5000,
+                    maxVolumeCbm: payload.maxVolumeCbm ?? 22,
+                    isAvailable: false,
+                    gplxDocName: 'gplx_upload.jpg',
+                    vehicleDocName: 'dang_kiem_xe.jpg',
+                    submittedAt: makeDisplayTimestamp().split(' ')[0],
+                  },
+                ]
+              : [];
+          return {
+            ...prev,
+            users: [...prev.users, newUser],
+            customerProfiles: [...prev.customerProfiles, ...newCustProfiles],
+            driverProfiles: [...prev.driverProfiles, ...newDriverProfiles],
+            currentUserId: res.token ? newUser.id : prev.currentUserId,
+          };
+        });
         return { ok: true, data: newUser };
       } catch (err) {
         if (err instanceof ApiRequestError && err.status < 500) {
