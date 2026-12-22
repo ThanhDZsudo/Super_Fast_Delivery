@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.superfast.delivery.dto.AiDtos;
 import com.superfast.delivery.entity.AiChatMessageEntity;
+import com.superfast.delivery.exception.ApiExceptions;
 import com.superfast.delivery.repository.AiChatMessageRepository;
 import com.superfast.delivery.security.UserPrincipal;
 import org.springframework.stereotype.Service;
@@ -196,8 +197,13 @@ public class AiChatbotService {
             contextBlock.append("TỔNG QUAN VẬN HÀNH: ").append(toJsonSafe(opsRes)).append("\n");
         }
 
-        // Prior dynamic BYOK header overrides server vault; zero hardcoded/fixed key fallback
-        String apiKey = (dynamicApiKey != null && !dynamicApiKey.trim().isBlank())
+        // Only Super Admin may override or manage chatbot Gemini API keys; never accept client-supplied keys from guests/customers
+        boolean isAdminKeyManager = caller != null && "ADMIN".equals(caller.getRole()) && caller.isSuperAdmin();
+        if (dynamicApiKey != null && !dynamicApiKey.trim().isBlank() && !isAdminKeyManager) {
+            throw new ApiExceptions.ForbiddenException("Chỉ Admin mới có quyền thêm hoặc sửa API Key của Chatbot.");
+        }
+
+        String apiKey = (isAdminKeyManager && dynamicApiKey != null && !dynamicApiKey.trim().isBlank())
                 ? dynamicApiKey.trim()
                 : aiVaultService.getDecryptedApiKey();
 

@@ -110,6 +110,9 @@ export function AiChatbotWidget() {
   const { state, currentUser } = useOmniLogiXStore();
   const navigate = useNavigate();
 
+  const canManageAiKey =
+    currentUser?.role === 'ADMIN' && Boolean(currentUser.isSuperAdmin);
+
   const guestSessionId = useMemo(() => getOrCreateGuestSessionId(), []);
   const storageKey = `${CHAT_HISTORY_PREFIX}${currentUser?.id ?? guestSessionId}`;
 
@@ -198,23 +201,45 @@ export function AiChatbotWidget() {
     defaultValues: { message: '' },
   });
 
-  const handleSaveDynamicKey = () => {
+  const handleSaveDynamicKey = async () => {
+    if (!canManageAiKey) return;
     const clean = keyDraft.trim();
     setDynamicKey(clean);
     try {
       if (clean) {
         window.localStorage.setItem(DYNAMIC_KEY_STORAGE, clean);
-        setKeyNotice('Đã áp dụng API Key riêng của bạn cho phiên chat này.');
       } else {
         window.localStorage.removeItem(DYNAMIC_KEY_STORAGE);
-        setKeyNotice('Đã xóa API Key riêng.');
       }
     } catch {
       // ignore
     }
+    const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+    if (mode !== 'test' && clean) {
+      try {
+        await backendApi.updateAdminAiConfig({
+          modelName: activeModel,
+          apiKey: clean,
+          clearApiKey: false,
+          chatbotEnabled: true,
+          mcpEnabled: true,
+        });
+        setServerHasKey(true);
+        setKeyNotice('Admin đã lưu & mã hóa Gemini API Key cho toàn hệ thống.');
+        return;
+      } catch {
+        // fallback notice below
+      }
+    }
+    setKeyNotice(
+      clean
+        ? 'Admin đã cập nhật Gemini API Key.'
+        : 'Đã xóa API Key khỏi bộ nhớ tạm.',
+    );
   };
 
-  const handleClearDynamicKey = () => {
+  const handleClearDynamicKey = async () => {
+    if (!canManageAiKey) return;
     setKeyDraft('');
     setDynamicKey('');
     try {
@@ -222,7 +247,22 @@ export function AiChatbotWidget() {
     } catch {
       // ignore
     }
-    setKeyNotice('Đã gỡ API Key riêng — chuyển sang dùng key Admin hoặc Smart NLP.');
+    const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+    if (mode !== 'test') {
+      try {
+        await backendApi.updateAdminAiConfig({
+          modelName: activeModel,
+          apiKey: '',
+          clearApiKey: true,
+          chatbotEnabled: true,
+          mcpEnabled: true,
+        });
+        setServerHasKey(false);
+      } catch {
+        // ignore offline
+      }
+    }
+    setKeyNotice('Đã gỡ Gemini API Key — chuyển về chế độ Smart NLP.');
   };
 
   const handleClearConversation = async () => {
@@ -270,7 +310,7 @@ export function AiChatbotWidget() {
         message: clean,
         history: priorTurns,
         sessionId: currentUser ? undefined : guestSessionId,
-        apiKey: dynamicKey || undefined,
+        apiKey: canManageAiKey ? dynamicKey || undefined : undefined,
       });
       setMessages((prev) => [
         ...prev,
@@ -323,11 +363,9 @@ export function AiChatbotWidget() {
   };
 
   const userMsgCount = messages.filter((m) => m.id !== 'welcome-1').length;
-  const activeKeyMode = dynamicKey
-    ? 'Key riêng'
-    : serverHasKey
-      ? 'Key Admin'
-      : 'NLP nội bộ';
+  const activeKeyMode = serverHasKey || (canManageAiKey && dynamicKey)
+    ? 'Gemini AI'
+    : 'NLP nội bộ';
 
   return (
     <div className="fixed right-5 bottom-5 z-40">
@@ -336,17 +374,16 @@ export function AiChatbotWidget() {
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Mở Trợ lý AI Chatbot Super Fast Delivery"
-          className="inline-flex h-12 items-center gap-2.5 rounded-full bg-gradient-to-r from-[#0F4C81] to-[#0B3A63] pr-4 pl-1.5 text-xs font-bold text-white shadow-xl ring-2 ring-[#F97316]/75 transition hover:scale-[1.02]"
+          title="Trợ lý AI Super Fast"
+          className="relative flex h-14 w-14 items-center justify-center rounded-full bg-[#0F4C81] p-0 shadow-xl ring-2 ring-[#F97316] transition-transform duration-200 hover:scale-105"
         >
           <img
             src="/images/ai-chatbot-avatar.jpg"
-            alt=""
-            aria-hidden="true"
-            className="h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-white/25"
+            alt="Trợ lý AI Super Fast"
+            className="h-full w-full rounded-full object-cover"
           />
-          <span>Trợ lý AI Super Fast</span>
           {userMsgCount > 0 && (
-            <span className="rounded-full bg-[#F97316] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+            <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#F97316] px-1 text-[10px] font-extrabold text-white ring-2 ring-white dark:ring-[#0B1120]">
               {userMsgCount}
             </span>
           )}
@@ -373,22 +410,24 @@ export function AiChatbotWidget() {
               </div>
             </div>
             <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowKeyPanel((v) => !v);
-                  setKeyNotice(null);
-                }}
-                aria-label="Cài đặt API Key động"
-                title="Nhập / đổi Gemini API Key riêng (không dùng key cố định)"
-                className={`rounded-lg p-1.5 transition ${
-                  dynamicKey
-                    ? 'bg-emerald-500/30 text-emerald-100 hover:bg-emerald-500/40'
-                    : 'bg-white/15 text-white hover:bg-white/25'
-                }`}
-              >
-                <KeyRound className="h-4 w-4" />
-              </button>
+              {canManageAiKey && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowKeyPanel((v) => !v);
+                    setKeyNotice(null);
+                  }}
+                  aria-label="Cài đặt API Key Chatbot"
+                  title="Chỉ Admin: Thêm hoặc sửa Gemini API Key"
+                  className={`rounded-lg p-1.5 transition ${
+                    dynamicKey || serverHasKey
+                      ? 'bg-emerald-500/30 text-emerald-100 hover:bg-emerald-500/40'
+                      : 'bg-white/15 text-white hover:bg-white/25'
+                  }`}
+                >
+                  <KeyRound className="h-4 w-4" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void handleClearConversation()}
@@ -398,7 +437,7 @@ export function AiChatbotWidget() {
               >
                 <RotateCcw className="h-4 w-4" />
               </button>
-              {currentUser?.isSuperAdmin && (
+              {canManageAiKey && (
                 <Link
                   to="/admin/ai-settings"
                   onClick={() => setOpen(false)}
@@ -419,15 +458,15 @@ export function AiChatbotWidget() {
             </div>
           </div>
 
-          {/* Dynamic BYOK API Key Panel */}
-          {showKeyPanel && (
+          {/* Admin-Only Gemini API Key Panel */}
+          {canManageAiKey && showKeyPanel && (
             <div className="border-b border-[#E2E8F0] bg-[#EFF6FF] p-3 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-[#0F4C81]">
-                  API Key động ({activeModel})
+                  Gemini API Key (Chỉ Admin • {activeModel})
                 </span>
                 <span className="shrink-0 text-[10px] text-[#475569]">
-                  Không dùng key cố định
+                  Mã hóa AES-256
                 </span>
               </div>
               <div className="mt-2 flex items-center gap-1.5">
@@ -436,7 +475,7 @@ export function AiChatbotWidget() {
                     type={revealKey ? 'text' : 'password'}
                     value={keyDraft}
                     onChange={(e) => setKeyDraft(e.target.value)}
-                    placeholder="Dán AIza... của bạn (tùy chọn)"
+                    placeholder="Dán AIza... của hệ thống"
                     className="h-8 w-full rounded-lg border border-[#CBD5E1] bg-white pr-8 pl-2.5 font-mono text-[11px]"
                   />
                   <button
@@ -450,16 +489,16 @@ export function AiChatbotWidget() {
                 </div>
                 <button
                   type="button"
-                  onClick={handleSaveDynamicKey}
+                  onClick={() => void handleSaveDynamicKey()}
                   className="h-8 rounded-lg bg-[#0F4C81] px-2.5 text-[11px] font-bold text-white hover:bg-[#0B3A63]"
                 >
                   Lưu Key
                 </button>
-                {dynamicKey && (
+                {(dynamicKey || serverHasKey) && (
                   <button
                     type="button"
-                    aria-label="Xóa key riêng"
-                    onClick={handleClearDynamicKey}
+                    aria-label="Xóa key Chatbot"
+                    onClick={() => void handleClearDynamicKey()}
                     className="inline-flex h-8 items-center rounded-lg border border-red-200 bg-white px-2 text-red-600 hover:bg-red-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />

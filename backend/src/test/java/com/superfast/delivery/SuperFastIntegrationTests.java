@@ -294,6 +294,16 @@ class SuperFastIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.hasApiKey").value(false));
 
+        // Non-Admin MUST NOT inject X-Gemini-Api-Key header on /api/ai/chat
+        mockMvc.perform(post("/api/ai/chat")
+                        .header("X-Gemini-Api-Key", "AIzaUnauthorizedUserKey99999")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "sessionId", "test-unauth-key",
+                                "message", "Tra đơn SFD-2612-80005"
+                        ))))
+                .andExpect(status().isForbidden());
+
         // Populate L1 RAM & L2 Redis caches via public endpoints
         mockMvc.perform(get("/api/public/bootstrap"))
                 .andExpect(status().isOk())
