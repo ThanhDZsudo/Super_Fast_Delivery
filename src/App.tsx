@@ -181,7 +181,7 @@ export function AppRoutes() {
       <Route
         path="/admin/provinces-hubs"
         element={
-          <ProtectedRoute allowedRoles={['ADMIN']}>
+          <ProtectedRoute allowedRoles={['ADMIN']} allowedPermissions={['MANAGE_HUBS']}>
             <AdminProvincesHubsPage />
           </ProtectedRoute>
         }
@@ -189,7 +189,10 @@ export function AppRoutes() {
       <Route
         path="/admin/fleet-drivers"
         element={
-          <ProtectedRoute allowedRoles={['ADMIN']}>
+          <ProtectedRoute
+            allowedRoles={['ADMIN']}
+            allowedPermissions={['MANAGE_DRIVERS', 'MANAGE_STAFF']}
+          >
             <AdminFleetDriversPage />
           </ProtectedRoute>
         }
@@ -197,7 +200,7 @@ export function AppRoutes() {
       <Route
         path="/admin/pricing"
         element={
-          <ProtectedRoute allowedRoles={['ADMIN']}>
+          <ProtectedRoute allowedRoles={['ADMIN']} allowedPermissions={['MANAGE_PRICING']}>
             <AdminPricingPage />
           </ProtectedRoute>
         }
@@ -205,7 +208,7 @@ export function AppRoutes() {
       <Route
         path="/admin/cod-settlements"
         element={
-          <ProtectedRoute allowedRoles={['ADMIN']}>
+          <ProtectedRoute allowedRoles={['ADMIN']} allowedPermissions={['MANAGE_COD']}>
             <AdminCodSettlementsPage />
           </ProtectedRoute>
         }

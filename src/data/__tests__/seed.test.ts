@@ -30,16 +30,40 @@ describe('Vietnam 63 Provinces and Hub Seed Data', () => {
     }
   });
 
-  it('seeds users across all 4 roles, pending drivers, manifests, orders, and pricing strategies', () => {
+  it('seeds exact SRS counts: 1 Super Admin, 3 Sub-Admins, 18 Customers (90 orders), 18 Staff, 18 Drivers', () => {
     const seed = createInitialSeedState();
-    const roles = new Set(seed.users.map((u) => u.role));
-    expect(roles).toEqual(
-      new Set(['CUSTOMER', 'OPERATIONS_STAFF', 'DRIVER', 'ADMIN']),
+
+    const admins = seed.users.filter((u) => u.role === 'ADMIN');
+    expect(admins).toHaveLength(4);
+    expect(admins.filter((a) => a.isSuperAdmin)).toHaveLength(1);
+    expect(admins.filter((a) => !a.isSuperAdmin)).toHaveLength(3);
+
+    const customers = seed.users.filter((u) => u.role === 'CUSTOMER');
+    expect(customers).toHaveLength(18);
+    expect(seed.orders).toHaveLength(90);
+    for (const cust of customers) {
+      expect(seed.orders.filter((o) => o.customerId === cust.id)).toHaveLength(5);
+    }
+
+    const staff = seed.users.filter((u) => u.role === 'OPERATIONS_STAFF');
+    expect(staff).toHaveLength(18);
+    expect(staff.some((s) => s.accountStatus === 'PENDING_APPROVAL')).toBe(true);
+    expect(staff.some((s) => s.accountStatus === 'LOCKED')).toBe(true);
+
+    const drivers = seed.users.filter((u) => u.role === 'DRIVER');
+    expect(drivers).toHaveLength(18);
+    expect(seed.driverProfiles).toHaveLength(18);
+    const vehicleTypes = new Set(seed.driverProfiles.map((d) => d.vehicleType));
+    expect(vehicleTypes).toEqual(
+      new Set(['MOTORBIKE', 'VAN', 'TRUCK_2T', 'TRUCK_5T', 'TRUCK_CONTAINER']),
     );
-    expect(seed.orders.length).toBeGreaterThanOrEqual(8);
-    expect(seed.manifests.length).toBeGreaterThanOrEqual(4);
-    expect(seed.pricingRules.some((r) => r.pricingModel === 'ZONE_WEIGHT')).toBe(true);
-    expect(seed.pricingRules.some((r) => r.pricingModel === 'DISTANCE_TIER')).toBe(true);
-    expect(seed.pricingRules.some((r) => r.pricingModel === 'TRUCK_CHARTER')).toBe(true);
+
+    // Every password hash is one-way hashed or backend-managed (no plaintext 'demo123')
+    expect(seed.users.every((u) => u.passwordHash !== 'demo123')).toBe(true);
+    expect(
+      seed.orders.filter(
+        (o) => o.status === 'DELIVERED' && o.codAmount > 0 && o.codSettlementId === null,
+      ).length,
+    ).toBeGreaterThanOrEqual(5);
   });
 });

@@ -1,0 +1,95 @@
+package com.superfast.delivery.service;
+
+import com.superfast.delivery.exception.ApiExceptions;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Service;
+
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+@Service
+public class RateLimitService {
+
+    private final StringRedisTemplate redisTemplate;
+    private final int singleOrderPerMin;
+    private final int bulkImportPerMin;
+    private final int registerPerMin;
+
+    private final Map<String, Deque<Long>> memoryBuckets = new ConcurrentHashMap<>();
+
+    public RateLimitService(
+            @Autowired(required = false) StringRedisTemplate redisTemplate,
+            @Value("${app.rate-limit.single-order-per-min:5}") int singleOrderPerMin,
+            @Value("${app.rate-limit.bulk-import-per-min:2}") int bulkImportPerMin,
+            @Value("${app.rate-limit.register-per-min:10}") int registerPerMin) {
+        this.redisTemplate = redisTemplate;
+        this.singleOrderPerMin = singleOrderPerMin;
+        this.bulkImportPerMin = bulkImportPerMin;
+        this.registerPerMin = registerPerMin;
+    }
+
+    public void checkSingleOrderLimit(String customerId) {
+        consumeOrThrow(
+                "rl:order:single:" + customerId,
+                singleOrderPerMin,
+                "Bạn đã đạt giới hạn tối đa " + singleOrderPerMin + " đơn lẻ/phút. Vui lòng chờ giây lát hoặc dùng tính năng Import Excel."
+        );
+    }
+
+    public void checkBulkImportLimit(String customerId) {
+        consumeOrThrow(
+                "rl:order:import:" + customerId,
+                bulkImportPerMin,
+                "Bạn chỉ được thực hiện tối đa " + bulkImportPerMin + " lượt Import Excel/CSV mỗi phút."
+        );
+    }
+
+    public void checkRegisterIpLimit(String clientIp) {
+        consumeOrThrow(
+                "rl:auth:register:" + (clientIp == null ? "unknown" : clientIp),
+                registerPerMin,
+                "Thao tác đăng ký quá nhanh từ IP của bạn. Vui lòng thử lại sau 1 phút."
+        );
+    }
+
+    public void clearAllInMemory() {
+        memoryBuckets.clear();
+    }
+
+    private void consumeOrThrow(String key, int maxRequests, String message) {
+        if (redisTemplate != null) {
+            try {
+                Long count = redisTemplate.opsForValue().increment(key);
+                if (count != null && count == 1L) {
+                    redisTemplate.expire(key, Duration.ofSeconds(60));
+                }
+                if (count != null && count > maxRequests) {
+                    throw new ApiExceptions.RateLimitExceededException(message);
+                }
+                return;
+            } catch (ApiExceptions.RateLimitExceededException ex) {
+                throw ex;
+            } catch (Exception ignored) {
+                // Fallback to local sliding window when Redis is offline
+            }
+        }
+
+        long now = System.currentTimeMillis();
+        long cutoff = now - 60_000L;
+        Deque<Long> deque = memoryBuckets.computeIfAbsent(key, k -> new ArrayDeque<>());
+        synchronized (deque) {
+            while (!deque.isEmpty() && deque.peekFirst() < cutoff) {
+                deque.pollFirst();
+            }
+            if (deque.size() >= maxRequests) {
+                throw new ApiExceptions.RateLimitExceededException(message);
+            }
+            deque.addLast(now);
+        }
+    }
+}

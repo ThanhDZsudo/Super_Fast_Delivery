@@ -37,7 +37,7 @@ describe('Public Portal & GHN-Style Vietnam Map Pages', () => {
   it('masks unauthenticated receiver phone on /tra-cuu/:waybillCode per Section 7.2', () => {
     render(
       <OmniLogiXStoreProvider>
-        <MemoryRouter initialEntries={['/tra-cuu/OLX-2612-88412']}>
+        <MemoryRouter initialEntries={['/tra-cuu/SFD-2612-88412']}>
           <Routes>
             <Route path="/tra-cuu/:waybillCode" element={<WaybillTrackingPage />} />
           </Routes>
@@ -46,13 +46,13 @@ describe('Public Portal & GHN-Style Vietnam Map Pages', () => {
     );
 
     expect(
-      screen.getByRole('heading', { name: /OLX-2612-88412/ }),
+      screen.getByRole('heading', { name: /SFD-2612-88412/ }),
     ).toBeInTheDocument();
     expect(screen.getByText(/098\*\*\*4321/)).toBeInTheDocument();
     expect(screen.getAllByText(/Cao tốc Bắc – Nam/i).length).toBeGreaterThanOrEqual(1);
 
-    // Clicking local waybill OLX-2612-90124 shows populated timeline & distinct start/end pins
-    fireEvent.click(screen.getByRole('button', { name: 'OLX-2612-90124' }));
+    // Clicking local waybill SFD-2612-90124 shows populated timeline & distinct start/end pins
+    fireEvent.click(screen.getByRole('button', { name: 'SFD-2612-90124' }));
     expect(screen.getByText(/Đang giao hàng chặng cuối/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Kho tổng Long Biên/i).length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText(/Quận Cầu Giấy/i).length).toBeGreaterThanOrEqual(1);

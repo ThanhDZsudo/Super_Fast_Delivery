@@ -104,7 +104,7 @@ export function AdminDashboardPage() {
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'BaoCaoVanTai');
-    XLSX.writeFile(wb, 'OmniLogiX_BaoCao_DieuHanh.csv');
+    XLSX.writeFile(wb, 'SuperFast_BaoCao_DieuHanh.csv');
   };
 
   return (

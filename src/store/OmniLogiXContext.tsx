@@ -9,6 +9,8 @@ import {
 } from 'react';
 import type { ReactNode } from 'react';
 import type {
+  AccountStatus,
+  AdminPermission,
   AuditLog,
   CodSettlement,
   CustomerProfile,
@@ -17,6 +19,7 @@ import type {
   DriverProfile,
   FeePayer,
   Hub,
+  ManagedRegion,
   Manifest,
   Order,
   OrderStatus,
@@ -29,7 +32,6 @@ import type {
   ServiceSpeed,
   ShipmentLeg,
   User,
-  UserRole,
   CargoType,
 } from '../types/domain';
 import { createInitialSeedState, type OmniLogiXState } from '../data/seed';
@@ -44,13 +46,16 @@ import {
 } from '../domain/stateMachine';
 import { scoreAndCheckDriverForLegs } from '../domain/dispatch';
 import { isValidVnPhone } from '../utils/format';
+import { hashPasswordDigest, verifyPasswordDigest } from '../utils/passwordHash';
+import { ApiRequestError, backendApi, getAuthToken, setAuthToken } from '../services/apiClient';
 
-const STORAGE_KEY = 'omnilogix_state_v3';
+const STORAGE_KEY = 'sfd_state_v4';
 
 export interface ActionResult<T = void> {
   ok: boolean;
   data?: T;
   error?: string;
+  fieldErrors?: Record<string, string>;
 }
 
 export interface CreateOrderInput {
@@ -84,9 +89,17 @@ interface OmniLogiXContextValue {
   currentUser: User | null;
   currentCustomerProfile: CustomerProfile | null;
   currentDriverProfile: DriverProfile | null;
+  hasPermission: (perm: AdminPermission) => boolean;
   loginWithCredentials: (identifier: string, password: string) => ActionResult<User>;
-  loginDemoRole: (role: UserRole) => User;
+  loginRemoteOrLocal: (
+    identifier: string,
+    password: string,
+  ) => Promise<ActionResult<User>>;
   logout: () => void;
+  changePasswordAsync: (
+    currentPassword: string,
+    newPassword: string,
+  ) => Promise<ActionResult<User>>;
   registerCustomer: (payload: {
     fullName: string;
     email: string;
@@ -112,6 +125,30 @@ interface OmniLogiXContextValue {
     gplxDocName?: string;
     vehicleDocName?: string;
   }) => ActionResult<User>;
+  registerOperationsStaff: (payload: {
+    fullName: string;
+    email: string;
+    phone: string;
+    password: string;
+    assignedHubId: string;
+  }) => ActionResult<User>;
+  registerAccountAsync: (payload: {
+    role: 'CUSTOMER' | 'DRIVER' | 'OPERATIONS_STAFF';
+    fullName: string;
+    email: string;
+    phone: string;
+    password: string;
+    tier?: CustomerTier;
+    companyName?: string;
+    taxCode?: string;
+    homeProvinceId?: string;
+    assignedHubId?: string;
+    vehicleType?: RoadVehicleType;
+    plateNumber?: string;
+    licenseNumber?: string;
+    maxWeightKg?: number;
+    maxVolumeCbm?: number;
+  }) => Promise<ActionResult<User>>;
   createOrder: (input: CreateOrderInput) => ActionResult<Order>;
   bulkCreateOrders: (inputs: CreateOrderInput[]) => ActionResult<Order[]>;
   updateOrderReceiver: (
@@ -170,8 +207,42 @@ interface OmniLogiXContextValue {
   deleteAddress: (id: string) => void;
   setDefaultAddress: (id: string) => void;
   payInvoiceOnline: (invoiceId: string, gateway: 'VNPAY' | 'MOMO') => ActionResult<void>;
-  approveDriver: (driverId: string, note?: string) => void;
-  toggleDriverLock: (driverId: string, note?: string) => void;
+  approveDriver: (driverId: string, note?: string) => ActionResult<void>;
+  toggleDriverLock: (driverId: string, note?: string) => ActionResult<void>;
+  approveUserAccount: (userId: string, note?: string) => ActionResult<void>;
+  toggleUserLockAccount: (userId: string, reason: string) => ActionResult<void>;
+  createSubAdmin: (payload: {
+    fullName: string;
+    email: string;
+    phone: string;
+    password: string;
+    permissions: AdminPermission[];
+    managedRegion: ManagedRegion;
+    assignedHubId?: string;
+  }) => Promise<ActionResult<User>>;
+  updateSubAdmin: (
+    userId: string,
+    patch: {
+      permissions: AdminPermission[];
+      managedRegion: ManagedRegion;
+      assignedHubId?: string;
+      accountStatus: Extract<AccountStatus, 'ACTIVE' | 'LOCKED'>;
+    },
+  ) => Promise<ActionResult<User>>;
+  createInternalAccount: (payload: {
+    role: 'DRIVER' | 'OPERATIONS_STAFF';
+    fullName: string;
+    email: string;
+    phone: string;
+    password: string;
+    homeProvinceId?: string;
+    assignedHubId?: string;
+    vehicleType?: RoadVehicleType;
+    plateNumber?: string;
+    licenseNumber?: string;
+    maxWeightKg?: number;
+    maxVolumeCbm?: number;
+  }) => Promise<ActionResult<User>>;
   upsertPricingRule: (
     rule: Omit<PricingRule, 'id'> & { id?: string },
   ) => ActionResult<PricingRule>;
@@ -260,6 +331,18 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
     [state.driverProfiles, currentUser],
   );
 
+  const singleOrderRateRef = useRef<Record<string, number[]>>({});
+  const bulkImportRateRef = useRef<Record<string, number[]>>({});
+
+  const hasPermission = useCallback(
+    (perm: AdminPermission): boolean => {
+      if (!currentUser || currentUser.role !== 'ADMIN') return false;
+      if (currentUser.isSuperAdmin) return true;
+      return Boolean(currentUser.permissions?.includes(perm));
+    },
+    [currentUser],
+  );
+
   const appendAudit = (
     prev: OmniLogiXState,
     entry: Omit<AuditLog, 'id' | 'createdAt' | 'actorName' | 'actorRole'>,
@@ -277,12 +360,26 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
   const loginWithCredentials = useCallback(
     (identifier: string, password: string): ActionResult<User> => {
       const cleanId = identifier.trim().toLowerCase();
-      const found = state.users.find(
+      const rawPhone = identifier.trim();
+      const found = stateRef.current.users.find(
         (u) =>
           u.email.toLowerCase() === cleanId ||
-          u.phone.trim() === identifier.trim(),
+          u.phone.trim() === rawPhone,
       );
-      if (!found || (password && found.passwordHash !== password && password !== '123456' && password !== 'demo123')) {
+      if (!found) {
+        return {
+          ok: false,
+          error: 'Email / SĐT hoặc mật khẩu không chính xác.',
+        };
+      }
+      if (found.passwordHash === '__BACKEND_MANAGED__') {
+        return {
+          ok: false,
+          error:
+            'Tài khoản Admin tổng yêu cầu máy chủ Backend đang chạy để xác thực BCrypt.',
+        };
+      }
+      if (!verifyPasswordDigest(password, found.passwordHash)) {
         return {
           ok: false,
           error: 'Email / SĐT hoặc mật khẩu không chính xác.',
@@ -291,42 +388,139 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
       if (found.accountStatus === 'PENDING_APPROVAL') {
         return {
           ok: false,
-          error:
-            'Tài khoản đang ở trạng thái Chờ Admin duyệt (PENDING_APPROVAL). Vui lòng đợi Quản trị viên xác minh GPLX & phương tiện.',
+          error: 'Tài khoản đang chờ Admin thẩm định và kích hoạt.',
         };
       }
       if (found.accountStatus === 'LOCKED') {
         return {
           ok: false,
-          error: 'Tài khoản đã bị khóa (LOCKED). Liên hệ Admin hệ thống.',
+          error:
+            found.rejectionReason
+              ? `Tài khoản đã bị khóa (${found.accountStatus}): ${found.rejectionReason}`
+              : 'Tài khoản đã bị khóa (LOCKED). Liên hệ Admin hệ thống.',
         };
       }
-      setState((prev) => ({ ...prev, currentUserId: found.id }));
+      commitState((prev) => ({ ...prev, currentUserId: found.id }));
       return { ok: true, data: found };
     },
-    [state.users],
+    [commitState],
   );
 
-  const loginDemoRole = useCallback(
-    (role: UserRole): User => {
-      const demoMap: Record<UserRole, string> = {
-        CUSTOMER: 'user-cust-shop',
-        OPERATIONS_STAFF: 'user-ops-1',
-        DRIVER: 'user-drv-2',
-        ADMIN: 'user-admin',
-      };
-      const user =
-        state.users.find((u) => u.id === demoMap[role]) ??
-        state.users.find((u) => u.role === role && u.accountStatus === 'ACTIVE')!;
-      setState((prev) => ({ ...prev, currentUserId: user.id }));
-      return user;
+  const loginRemoteOrLocal = useCallback(
+    async (identifier: string, password: string): Promise<ActionResult<User>> => {
+      try {
+        const res = await backendApi.login(identifier.trim(), password);
+        setAuthToken(res.token);
+        const syncedUser: User = {
+          id: res.user.id,
+          email: res.user.email,
+          phone: res.user.phone,
+          fullName: res.user.fullName,
+          passwordHash: '__BACKEND_MANAGED__',
+          role: res.user.role,
+          accountStatus: res.user.accountStatus,
+          isSuperAdmin: res.user.isSuperAdmin,
+          permissions: res.user.permissions,
+          mustChangePassword: res.user.mustChangePassword,
+          assignedHubId: res.user.assignedHubId ?? undefined,
+          managedRegion: res.user.managedRegion ?? undefined,
+        };
+        commitState((prev) => {
+          const exists = prev.users.some((u) => u.id === syncedUser.id);
+          return {
+            ...prev,
+            users: exists
+              ? prev.users.map((u) => (u.id === syncedUser.id ? syncedUser : u))
+              : [...prev.users, syncedUser],
+            currentUserId: syncedUser.id,
+          };
+        });
+        return { ok: true, data: syncedUser };
+      } catch (err) {
+        if (err instanceof ApiRequestError && err.status < 500) {
+          return {
+            ok: false,
+            error: err.message,
+            fieldErrors: err.fieldErrors,
+          };
+        }
+        return loginWithCredentials(identifier, password);
+      }
     },
-    [state.users],
+    [commitState, loginWithCredentials],
   );
 
   const logout = useCallback(() => {
-    setState((prev) => ({ ...prev, currentUserId: null }));
-  }, []);
+    setAuthToken(null);
+    commitState((prev) => ({ ...prev, currentUserId: null }));
+  }, [commitState]);
+
+  const changePasswordAsync = useCallback(
+    async (
+      currentPassword: string,
+      newPassword: string,
+    ): Promise<ActionResult<User>> => {
+      const curUser = stateRef.current.users.find(
+        (u) => u.id === stateRef.current.currentUserId,
+      );
+      if (!curUser) {
+        return { ok: false, error: 'Chưa đăng nhập.' };
+      }
+      if (getAuthToken()) {
+        try {
+          await backendApi.changePassword(currentPassword, newPassword);
+        } catch (err) {
+          if (err instanceof ApiRequestError && err.status < 500) {
+            return {
+              ok: false,
+              error: err.message,
+              fieldErrors: err.fieldErrors,
+            };
+          }
+        }
+      } else if (
+        curUser.passwordHash !== '__BACKEND_MANAGED__' &&
+        !verifyPasswordDigest(currentPassword, curUser.passwordHash)
+      ) {
+        return {
+          ok: false,
+          error: 'Mật khẩu hiện tại không chính xác.',
+          fieldErrors: { currentPassword: 'Mật khẩu hiện tại không chính xác.' },
+        };
+      }
+
+      const nextHash =
+        curUser.passwordHash === '__BACKEND_MANAGED__'
+          ? '__BACKEND_MANAGED__'
+          : hashPasswordDigest(newPassword);
+      let updatedUser: User = {
+        ...curUser,
+        passwordHash: nextHash,
+        mustChangePassword: false,
+      };
+      commitState((prev) => ({
+        ...prev,
+        users: prev.users.map((u) => {
+          if (u.id === curUser.id) {
+            updatedUser = { ...u, passwordHash: nextHash, mustChangePassword: false };
+            return updatedUser;
+          }
+          return u;
+        }),
+        auditLogs: [
+          appendAudit(prev, {
+            action: 'CHANGE_PASSWORD',
+            entity: `users #${curUser.email}`,
+            detail: `${curUser.fullName} đổi mật khẩu thành công`,
+            category: 'STAFF',
+          }),
+          ...prev.auditLogs,
+        ],
+      }));
+      return { ok: true, data: updatedUser };
+    },
+    [commitState],
+  );
 
   const registerCustomer = useCallback(
     (payload: {
@@ -343,12 +537,20 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
       if (!isValidVnPhone(payload.phone)) {
         return { ok: false, error: 'Số điện thoại phải gồm đúng 10 chữ số bắt đầu bằng 0.' };
       }
+      if (!payload.password || payload.password.length < 8) {
+        return { ok: false, error: 'Mật khẩu phải dài tối thiểu 8 ký tự theo chuẩn bảo mật.' };
+      }
       if (
-        state.users.some(
+        stateRef.current.users.some(
           (u) => u.email.toLowerCase() === payload.email.trim().toLowerCase(),
         )
       ) {
         return { ok: false, error: 'Email đã tồn tại trong hệ thống.' };
+      }
+      if (
+        stateRef.current.users.some((u) => u.phone.trim() === payload.phone.trim())
+      ) {
+        return { ok: false, error: 'Số điện thoại đã được đăng ký.' };
       }
       const userId = `user-cust-${Date.now()}`;
       const newUser: User = {
@@ -356,7 +558,7 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
         fullName: payload.fullName.trim(),
         email: payload.email.trim(),
         phone: payload.phone.trim(),
-        passwordHash: payload.password || 'demo123',
+        passwordHash: hashPasswordDigest(payload.password),
         role: 'CUSTOMER',
         accountStatus: 'ACTIVE',
       };
@@ -402,15 +604,18 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
       if (!isValidVnPhone(payload.phone)) {
         return { ok: false, error: 'Số điện thoại phải gồm đúng 10 chữ số bắt đầu bằng 0.' };
       }
+      if (!payload.password || payload.password.length < 8) {
+        return { ok: false, error: 'Mật khẩu phải dài tối thiểu 8 ký tự theo chuẩn bảo mật.' };
+      }
       if (
-        state.users.some(
+        stateRef.current.users.some(
           (u) => u.email.toLowerCase() === payload.email.trim().toLowerCase(),
         )
       ) {
         return { ok: false, error: 'Email đã tồn tại.' };
       }
       if (
-        state.driverProfiles.some(
+        stateRef.current.driverProfiles.some(
           (d) =>
             d.plateNumber.toUpperCase() ===
             payload.plateNumber.trim().toUpperCase(),
@@ -424,7 +629,7 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
         fullName: payload.fullName.trim(),
         email: payload.email.trim(),
         phone: payload.phone.trim(),
-        passwordHash: payload.password || 'demo123',
+        passwordHash: hashPasswordDigest(payload.password),
         role: 'DRIVER',
         accountStatus: 'PENDING_APPROVAL',
       };
@@ -465,7 +670,149 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
       }));
       return { ok: true, data: newUser };
     },
-    [state.users, state.driverProfiles, state.hubs],
+    [],
+  );
+
+  const registerOperationsStaff = useCallback(
+    (payload: {
+      fullName: string;
+      email: string;
+      phone: string;
+      password: string;
+      assignedHubId: string;
+    }): ActionResult<User> => {
+      if (!isValidVnPhone(payload.phone)) {
+        return { ok: false, error: 'Số điện thoại phải gồm đúng 10 chữ số bắt đầu bằng 0.' };
+      }
+      if (!payload.password || payload.password.length < 8) {
+        return { ok: false, error: 'Mật khẩu phải dài tối thiểu 8 ký tự theo chuẩn bảo mật.' };
+      }
+      if (
+        stateRef.current.users.some(
+          (u) => u.email.toLowerCase() === payload.email.trim().toLowerCase(),
+        )
+      ) {
+        return { ok: false, error: 'Email đã tồn tại trong hệ thống.' };
+      }
+      const hub = stateRef.current.hubs.find((h) => h.id === payload.assignedHubId);
+      if (!hub) {
+        return { ok: false, error: 'Vui lòng chọn Bưu cục / Kho làm việc hợp lệ.' };
+      }
+      const userId = `user-staff-${Date.now()}`;
+      const newUser: User = {
+        id: userId,
+        fullName: payload.fullName.trim(),
+        email: payload.email.trim(),
+        phone: payload.phone.trim(),
+        passwordHash: hashPasswordDigest(payload.password),
+        role: 'OPERATIONS_STAFF',
+        accountStatus: 'PENDING_APPROVAL',
+        assignedHubId: hub.id,
+      };
+      commitState((prev) => ({
+        ...prev,
+        users: [...prev.users, newUser],
+        auditLogs: [
+          appendAudit(prev, {
+            action: 'REGISTER_STAFF_PENDING',
+            entity: `users #${newUser.email}`,
+            detail: `${newUser.fullName} đăng ký Nhân viên Kho ${hub.name} (chờ Admin duyệt)`,
+            category: 'STAFF',
+          }),
+          ...prev.auditLogs,
+        ],
+      }));
+      return { ok: true, data: newUser };
+    },
+    [commitState],
+  );
+
+  const registerAccountAsync = useCallback(
+    async (payload: {
+      role: 'CUSTOMER' | 'DRIVER' | 'OPERATIONS_STAFF';
+      fullName: string;
+      email: string;
+      phone: string;
+      password: string;
+      tier?: CustomerTier;
+      companyName?: string;
+      taxCode?: string;
+      homeProvinceId?: string;
+      assignedHubId?: string;
+      vehicleType?: RoadVehicleType;
+      plateNumber?: string;
+      licenseNumber?: string;
+      maxWeightKg?: number;
+      maxVolumeCbm?: number;
+    }): Promise<ActionResult<User>> => {
+      try {
+        const res = await backendApi.register(payload);
+        if (res.token) {
+          setAuthToken(res.token);
+        }
+        const newUser: User = {
+          id: res.user.id,
+          email: res.user.email,
+          phone: res.user.phone,
+          fullName: res.user.fullName,
+          passwordHash: '__BACKEND_MANAGED__',
+          role: res.user.role,
+          accountStatus: res.user.accountStatus,
+          isSuperAdmin: res.user.isSuperAdmin,
+          permissions: res.user.permissions,
+          mustChangePassword: res.user.mustChangePassword,
+          assignedHubId: res.user.assignedHubId ?? undefined,
+          managedRegion: res.user.managedRegion ?? undefined,
+        };
+        commitState((prev) => ({
+          ...prev,
+          users: [...prev.users, newUser],
+          currentUserId: res.token ? newUser.id : prev.currentUserId,
+        }));
+        return { ok: true, data: newUser };
+      } catch (err) {
+        if (err instanceof ApiRequestError && err.status < 500) {
+          return {
+            ok: false,
+            error: err.message,
+            fieldErrors: err.fieldErrors,
+          };
+        }
+        if (payload.role === 'CUSTOMER') {
+          return registerCustomer({
+            fullName: payload.fullName,
+            email: payload.email,
+            phone: payload.phone,
+            password: payload.password,
+            tier: payload.tier ?? 'SHOP',
+            companyName: payload.companyName,
+            taxCode: payload.taxCode,
+          });
+        }
+        if (payload.role === 'DRIVER') {
+          return registerDriver({
+            fullName: payload.fullName,
+            email: payload.email,
+            phone: payload.phone,
+            password: payload.password,
+            homeProvinceId: payload.homeProvinceId ?? 'prov-hn',
+            vehicleType: payload.vehicleType ?? 'TRUCK_5T',
+            plateNumber: payload.plateNumber ?? '',
+            licenseNumber: payload.licenseNumber ?? '',
+            maxWeightKg: payload.maxWeightKg ?? 5000,
+            maxVolumeCbm: payload.maxVolumeCbm ?? 22,
+          });
+        }
+        return registerOperationsStaff({
+          fullName: payload.fullName,
+          email: payload.email,
+          phone: payload.phone,
+          password: payload.password,
+          assignedHubId: payload.assignedHubId ?? 'hub-hn-01',
+        });
+      }
+    },
+    [commitState, registerCustomer, registerDriver, registerOperationsStaff],
   );
 
   const buildOrderFromInput = (
@@ -500,7 +847,7 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
       prev.provinces.find((p) => p.id === input.destProvinceId) ?? prev.provinces[0];
     const ordId = `ord-${Date.now()}-${seqOffset}-${Math.random().toString(36).slice(2, 5)}`;
     const randomDigits = String(10000 + Math.floor(Math.random() * 89999));
-    const waybillCode = `OLX-2612-${randomDigits}`;
+    const waybillCode = `SFD-2612-${randomDigits}`;
     const order: Order = {
       id: ordId,
       waybillCode,
@@ -574,6 +921,18 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
         return { ok: false, error: 'Hàng giá trị cao bắt buộc nhập giá trị khai báo > 0.' };
       }
       const custId = state.currentUserId ?? 'user-cust-shop';
+      const nowMs = Date.now();
+      const recentSingles = (singleOrderRateRef.current[custId] ?? []).filter(
+        (t) => nowMs - t < 60_000,
+      );
+      if (recentSingles.length >= 5) {
+        return {
+          ok: false,
+          error:
+            'Bạn đã đạt giới hạn 5 đơn lẻ/phút (HTTP 429). Vui lòng đợi ít giây hoặc sử dụng Import Excel.',
+        };
+      }
+      singleOrderRateRef.current[custId] = [...recentSingles, nowMs];
       const profile =
         state.customerProfiles.find((c) => c.userId === custId) ??
         state.customerProfiles[0];
@@ -670,7 +1029,22 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
       if (inputs.length === 0) {
         return { ok: false, error: 'Không có đơn hợp lệ để tạo.' };
       }
+      if (inputs.length > 500) {
+        return { ok: false, error: 'Mỗi lượt Import tối đa 500 vận đơn.' };
+      }
       const custId = state.currentUserId ?? 'user-cust-shop';
+      const nowMs = Date.now();
+      const recentImports = (bulkImportRateRef.current[custId] ?? []).filter(
+        (t) => nowMs - t < 60_000,
+      );
+      if (recentImports.length >= 2) {
+        return {
+          ok: false,
+          error:
+            'Giới hạn tối đa 2 lượt Import Excel/CSV trong 1 phút (HTTP 429). Vui lòng đợi ít giây.',
+        };
+      }
+      bulkImportRateRef.current[custId] = [...recentImports, nowMs];
       const profile = state.customerProfiles.find((c) => c.userId === custId);
       const tier = profile?.tier ?? 'SHOP';
       const createdOrders: Order[] = [];
@@ -1381,60 +1755,423 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
     [state.invoices],
   );
 
-  const approveDriver = useCallback((driverId: string, note?: string) => {
-    setState((prev) => {
-      const drv = prev.driverProfiles.find((d) => d.id === driverId);
-      if (!drv) return prev;
-      const usr = prev.users.find((u) => u.id === drv.userId);
-      return {
+  const approveUserAccount = useCallback(
+    (userId: string, note?: string): ActionResult<void> => {
+      const cur = stateRef.current;
+      const actor = cur.users.find((u) => u.id === cur.currentUserId);
+      const target = cur.users.find((u) => u.id === userId);
+      if (!target) {
+        return { ok: false, error: 'Không tìm thấy tài khoản.' };
+      }
+      if (!actor || actor.role !== 'ADMIN') {
+        return { ok: false, error: '403 Forbidden: Chỉ Admin mới có quyền phê duyệt.' };
+      }
+      if (!actor.isSuperAdmin) {
+        if (target.role === 'ADMIN') {
+          return {
+            ok: false,
+            error: '403 Forbidden: Admin phụ không được phép tác động lên Admin.',
+          };
+        }
+        const needPerm: AdminPermission =
+          target.role === 'DRIVER' ? 'MANAGE_DRIVERS' : 'MANAGE_STAFF';
+        if (!actor.permissions?.includes(needPerm)) {
+          return {
+            ok: false,
+            error: `403 Forbidden: Thiếu quyền ${needPerm} để phê duyệt tài khoản này.`,
+          };
+        }
+      }
+      commitState((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
-          u.id === drv.userId ? { ...u, accountStatus: 'ACTIVE' } : u,
+          u.id === userId
+            ? { ...u, accountStatus: 'ACTIVE', rejectionReason: undefined }
+            : u,
         ),
         driverProfiles: prev.driverProfiles.map((d) =>
-          d.id === driverId ? { ...d, isAvailable: true } : d,
+          d.userId === userId ? { ...d, isAvailable: true } : d,
         ),
         auditLogs: [
           appendAudit(prev, {
-            action: 'APPROVE_DRIVER',
-            entity: `driver_profiles #${drv.plateNumber}`,
-            detail: `Duyệt tài xế ${usr?.fullName ?? ''} (${drv.vehicleType})${note ? ` — ${note}` : ''}`,
-            category: 'FLEET',
+            action: target.role === 'DRIVER' ? 'APPROVE_DRIVER' : 'APPROVE_STAFF',
+            entity: `users #${target.email}`,
+            detail: `Duyệt tài khoản ${target.fullName} (${target.role})${note ? ` — ${note}` : ''}`,
+            category: target.role === 'DRIVER' ? 'FLEET' : 'STAFF',
           }),
           ...prev.auditLogs,
         ],
-      };
-    });
-  }, []);
+      }));
+      if (getAuthToken()) {
+        void backendApi.approveUser(userId, note).catch(() => {});
+      }
+      return { ok: true };
+    },
+    [commitState],
+  );
 
-  const toggleDriverLock = useCallback((driverId: string, note?: string) => {
-    setState((prev) => {
-      const drv = prev.driverProfiles.find((d) => d.id === driverId);
-      if (!drv) return prev;
-      const usr = prev.users.find((u) => u.id === drv.userId);
-      const nextStatus = usr?.accountStatus === 'LOCKED' ? 'ACTIVE' : 'LOCKED';
-      return {
+  const toggleUserLockAccount = useCallback(
+    (userId: string, reason: string): ActionResult<void> => {
+      const cleanReason = reason.trim();
+      const cur = stateRef.current;
+      const actor = cur.users.find((u) => u.id === cur.currentUserId);
+      const target = cur.users.find((u) => u.id === userId);
+      if (!target) return { ok: false, error: 'Không tìm thấy tài khoản.' };
+      if (!actor || actor.role !== 'ADMIN') {
+        return { ok: false, error: '403 Forbidden: Chỉ Admin mới có quyền khóa/mở khóa.' };
+      }
+      if (target.isSuperAdmin || target.id === actor.id) {
+        return {
+          ok: false,
+          error: 'Không thể tự khóa hoặc xóa tài khoản Admin tổng duy nhất.',
+        };
+      }
+      if (!actor.isSuperAdmin) {
+        if (target.role === 'ADMIN') {
+          return {
+            ok: false,
+            error: '403 Forbidden: Admin phụ không được phép khóa hoặc sửa Admin khác.',
+          };
+        }
+        const needPerm: AdminPermission =
+          target.role === 'DRIVER' ? 'MANAGE_DRIVERS' : 'MANAGE_STAFF';
+        if (!actor.permissions?.includes(needPerm)) {
+          return {
+            ok: false,
+            error: `403 Forbidden: Thiếu quyền ${needPerm}.`,
+          };
+        }
+      }
+      const nextStatus: AccountStatus =
+        target.accountStatus === 'LOCKED' ? 'ACTIVE' : 'LOCKED';
+      if (nextStatus === 'LOCKED' && cleanReason.length < 3) {
+        return {
+          ok: false,
+          error: 'Bắt buộc nhập lý do khóa/từ chối tối thiểu 3 ký tự.',
+        };
+      }
+      commitState((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
-          u.id === drv.userId ? { ...u, accountStatus: nextStatus } : u,
+          u.id === userId
+            ? {
+                ...u,
+                accountStatus: nextStatus,
+                rejectionReason: nextStatus === 'LOCKED' ? cleanReason : undefined,
+              }
+            : u,
         ),
         driverProfiles: prev.driverProfiles.map((d) =>
-          d.id === driverId
+          d.userId === userId
             ? { ...d, isAvailable: nextStatus === 'ACTIVE' }
             : d,
         ),
         auditLogs: [
           appendAudit(prev, {
-            action: nextStatus === 'LOCKED' ? 'LOCK_DRIVER' : 'UNLOCK_DRIVER',
-            entity: `driver_profiles #${drv.plateNumber}`,
-            detail: `${nextStatus === 'LOCKED' ? 'Khóa' : 'Mở khóa'} tài xế ${usr?.fullName ?? ''}${note ? ` — ${note}` : ''}`,
-            category: 'FLEET',
+            action: nextStatus === 'LOCKED' ? 'LOCK_USER' : 'UNLOCK_USER',
+            entity: `users #${target.email}`,
+            detail: `${nextStatus === 'LOCKED' ? 'Khóa' : 'Mở khóa'} tài khoản ${target.fullName} (${target.role}): ${cleanReason}`,
+            category:
+              target.role === 'ADMIN'
+                ? 'ADMIN'
+                : target.role === 'DRIVER'
+                  ? 'FLEET'
+                  : 'STAFF',
           }),
           ...prev.auditLogs,
         ],
+      }));
+      if (getAuthToken() && nextStatus === 'LOCKED') {
+        void backendApi.lockUser(userId, cleanReason).catch(() => {});
+      }
+      return { ok: true };
+    },
+    [commitState],
+  );
+
+  const approveDriver = useCallback(
+    (driverId: string, note?: string): ActionResult<void> => {
+      const drv = stateRef.current.driverProfiles.find((d) => d.id === driverId);
+      if (!drv) return { ok: false, error: 'Không tìm thấy hồ sơ tài xế.' };
+      return approveUserAccount(drv.userId, note);
+    },
+    [approveUserAccount],
+  );
+
+  const toggleDriverLock = useCallback(
+    (driverId: string, note?: string): ActionResult<void> => {
+      const drv = stateRef.current.driverProfiles.find((d) => d.id === driverId);
+      if (!drv) return { ok: false, error: 'Không tìm thấy hồ sơ tài xế.' };
+      return toggleUserLockAccount(
+        drv.userId,
+        note?.trim() || 'Điều chỉnh trạng thái hồ sơ tài xế',
+      );
+    },
+    [toggleUserLockAccount],
+  );
+
+  const createSubAdmin = useCallback(
+    async (payload: {
+      fullName: string;
+      email: string;
+      phone: string;
+      password: string;
+      permissions: AdminPermission[];
+      managedRegion: ManagedRegion;
+      assignedHubId?: string;
+    }): Promise<ActionResult<User>> => {
+      const cur = stateRef.current;
+      const actor = cur.users.find((u) => u.id === cur.currentUserId);
+      if (!actor?.isSuperAdmin) {
+        return {
+          ok: false,
+          error: '403 Forbidden: Chỉ Admin tổng mới có quyền tạo Admin phụ.',
+        };
+      }
+      if (getAuthToken()) {
+        try {
+          const dto = await backendApi.createSubAdmin(payload);
+          const created: User = {
+            id: dto.id,
+            email: dto.email,
+            phone: dto.phone,
+            fullName: dto.fullName,
+            passwordHash: '__BACKEND_MANAGED__',
+            role: 'ADMIN',
+            accountStatus: dto.accountStatus,
+            isSuperAdmin: false,
+            permissions: dto.permissions,
+            mustChangePassword: dto.mustChangePassword,
+            assignedHubId: dto.assignedHubId ?? undefined,
+            managedRegion: dto.managedRegion ?? payload.managedRegion,
+          };
+          commitState((prev) => ({
+            ...prev,
+            users: [...prev.users, created],
+            auditLogs: [
+              appendAudit(prev, {
+                action: 'CREATE_SUB_ADMIN',
+                entity: `users #${created.email}`,
+                detail: `Cấp Admin phụ ${created.fullName} (${created.managedRegion})`,
+                category: 'ADMIN',
+              }),
+              ...prev.auditLogs,
+            ],
+          }));
+          return { ok: true, data: created };
+        } catch (err) {
+          if (err instanceof ApiRequestError && err.status < 500) {
+            return { ok: false, error: err.message, fieldErrors: err.fieldErrors };
+          }
+        }
+      }
+      if (
+        cur.users.some((u) => u.email.toLowerCase() === payload.email.trim().toLowerCase())
+      ) {
+        return { ok: false, error: 'Email Admin phụ đã tồn tại.', fieldErrors: { email: 'Email đã tồn tại' } };
+      }
+      const created: User = {
+        id: `user-sub-${Date.now()}`,
+        fullName: payload.fullName.trim(),
+        email: payload.email.trim(),
+        phone: payload.phone.trim(),
+        passwordHash: hashPasswordDigest(payload.password),
+        role: 'ADMIN',
+        accountStatus: 'ACTIVE',
+        isSuperAdmin: false,
+        permissions: payload.permissions,
+        mustChangePassword: true,
+        managedRegion: payload.managedRegion,
+        assignedHubId: payload.assignedHubId,
       };
-    });
-  }, []);
+      commitState((prev) => ({
+        ...prev,
+        users: [...prev.users, created],
+        auditLogs: [
+          appendAudit(prev, {
+            action: 'CREATE_SUB_ADMIN',
+            entity: `users #${created.email}`,
+            detail: `Cấp Admin phụ ${created.fullName} (${created.permissions?.join(', ')})`,
+            category: 'ADMIN',
+          }),
+          ...prev.auditLogs,
+        ],
+      }));
+      return { ok: true, data: created };
+    },
+    [commitState],
+  );
+
+  const updateSubAdmin = useCallback(
+    async (
+      userId: string,
+      patch: {
+        permissions: AdminPermission[];
+        managedRegion: ManagedRegion;
+        assignedHubId?: string;
+        accountStatus: Extract<AccountStatus, 'ACTIVE' | 'LOCKED'>;
+      },
+    ): Promise<ActionResult<User>> => {
+      const cur = stateRef.current;
+      const actor = cur.users.find((u) => u.id === cur.currentUserId);
+      if (!actor?.isSuperAdmin) {
+        return {
+          ok: false,
+          error: '403 Forbidden: Chỉ Admin tổng mới được sửa quyền Admin phụ.',
+        };
+      }
+      const target = cur.users.find((u) => u.id === userId && u.role === 'ADMIN');
+      if (!target || target.isSuperAdmin) {
+        return { ok: false, error: 'Không thể sửa tài khoản Admin tổng.' };
+      }
+      if (getAuthToken()) {
+        try {
+          await backendApi.updateSubAdmin(userId, patch);
+        } catch (err) {
+          if (err instanceof ApiRequestError && err.status < 500) {
+            return { ok: false, error: err.message, fieldErrors: err.fieldErrors };
+          }
+        }
+      }
+      let updated: User = { ...target, ...patch };
+      commitState((prev) => ({
+        ...prev,
+        users: prev.users.map((u) => {
+          if (u.id === userId) {
+            updated = { ...u, ...patch };
+            return updated;
+          }
+          return u;
+        }),
+        auditLogs: [
+          appendAudit(prev, {
+            action: 'UPDATE_SUB_ADMIN',
+            entity: `users #${target.email}`,
+            detail: `Cập nhật quyền Admin phụ ${target.fullName}: [${patch.permissions.join(', ')}] • Miền ${patch.managedRegion} • ${patch.accountStatus}`,
+            category: 'ADMIN',
+          }),
+          ...prev.auditLogs,
+        ],
+      }));
+      return { ok: true, data: updated };
+    },
+    [commitState],
+  );
+
+  const createInternalAccount = useCallback(
+    async (payload: {
+      role: 'DRIVER' | 'OPERATIONS_STAFF';
+      fullName: string;
+      email: string;
+      phone: string;
+      password: string;
+      homeProvinceId?: string;
+      assignedHubId?: string;
+      vehicleType?: RoadVehicleType;
+      plateNumber?: string;
+      licenseNumber?: string;
+      maxWeightKg?: number;
+      maxVolumeCbm?: number;
+    }): Promise<ActionResult<User>> => {
+      const cur = stateRef.current;
+      const actor = cur.users.find((u) => u.id === cur.currentUserId);
+      const needPerm: AdminPermission =
+        payload.role === 'DRIVER' ? 'MANAGE_DRIVERS' : 'MANAGE_STAFF';
+      if (!actor || actor.role !== 'ADMIN' || (!actor.isSuperAdmin && !actor.permissions?.includes(needPerm))) {
+        return {
+          ok: false,
+          error: `403 Forbidden: Thiếu quyền ${needPerm} để cấp tài khoản nội bộ.`,
+        };
+      }
+      if (getAuthToken()) {
+        try {
+          const dto = await backendApi.createInternalAccount(payload);
+          const created: User = {
+            id: dto.id,
+            email: dto.email,
+            phone: dto.phone,
+            fullName: dto.fullName,
+            passwordHash: '__BACKEND_MANAGED__',
+            role: dto.role,
+            accountStatus: 'ACTIVE',
+            mustChangePassword: dto.mustChangePassword,
+            assignedHubId: dto.assignedHubId ?? payload.assignedHubId,
+          };
+          commitState((prev) => ({
+            ...prev,
+            users: [...prev.users, created],
+            auditLogs: [
+              appendAudit(prev, {
+                action: 'CREATE_INTERNAL_ACCOUNT',
+                entity: `users #${created.email}`,
+                detail: `Cấp trực tiếp tài khoản ${payload.role} cho ${created.fullName} (ACTIVE)`,
+                category: payload.role === 'DRIVER' ? 'FLEET' : 'STAFF',
+              }),
+              ...prev.auditLogs,
+            ],
+          }));
+          return { ok: true, data: created };
+        } catch (err) {
+          if (err instanceof ApiRequestError && err.status < 500) {
+            return { ok: false, error: err.message, fieldErrors: err.fieldErrors };
+          }
+        }
+      }
+      if (
+        cur.users.some((u) => u.email.toLowerCase() === payload.email.trim().toLowerCase())
+      ) {
+        return { ok: false, error: 'Email đã tồn tại trong hệ thống.', fieldErrors: { email: 'Email đã tồn tại' } };
+      }
+      const userId = `user-int-${Date.now()}`;
+      const newUser: User = {
+        id: userId,
+        fullName: payload.fullName.trim(),
+        email: payload.email.trim(),
+        phone: payload.phone.trim(),
+        passwordHash: hashPasswordDigest(payload.password),
+        role: payload.role,
+        accountStatus: 'ACTIVE',
+        mustChangePassword: true,
+        assignedHubId: payload.assignedHubId,
+      };
+      const nextDriver =
+        payload.role === 'DRIVER'
+          ? {
+              id: `drv-int-${Date.now()}`,
+              userId,
+              homeProvinceId: payload.homeProvinceId ?? 'prov-hn',
+              homeHubId: payload.assignedHubId ?? 'hub-hn-01',
+              vehicleType: payload.vehicleType ?? 'TRUCK_2T',
+              plateNumber: (payload.plateNumber ?? '29H-999.01').trim().toUpperCase(),
+              licenseNumber: (payload.licenseNumber ?? '010199000999').trim(),
+              maxWeightKg: payload.maxWeightKg ?? 2000,
+              maxVolumeCbm: payload.maxVolumeCbm ?? 10,
+              isAvailable: true,
+              gplxDocName: 'cap_noi_bo_gplx.pdf',
+              vehicleDocName: 'cap_noi_bo_dang_kiem.pdf',
+              submittedAt: makeDisplayTimestamp().split(' ')[0],
+            }
+          : null;
+      commitState((prev) => ({
+        ...prev,
+        users: [...prev.users, newUser],
+        driverProfiles: nextDriver
+          ? [nextDriver, ...prev.driverProfiles]
+          : prev.driverProfiles,
+        auditLogs: [
+          appendAudit(prev, {
+            action: 'CREATE_INTERNAL_ACCOUNT',
+            entity: `users #${newUser.email}`,
+            detail: `Admin cấp thẳng tài khoản ${payload.role} (${newUser.fullName}) — must_change_password=true`,
+            category: payload.role === 'DRIVER' ? 'FLEET' : 'STAFF',
+          }),
+          ...prev.auditLogs,
+        ],
+      }));
+      return { ok: true, data: newUser };
+    },
+    [commitState],
+  );
 
   const upsertPricingRule = useCallback(
     (rule: Omit<PricingRule, 'id'> & { id?: string }): ActionResult<PricingRule> => {
@@ -1624,6 +2361,7 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
   const resetDemoData = useCallback(() => {
     const fresh = createInitialSeedState();
     localStorage.removeItem(STORAGE_KEY);
+    setAuthToken(null);
     setState(fresh);
   }, []);
 
@@ -1632,11 +2370,15 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
     currentUser,
     currentCustomerProfile,
     currentDriverProfile,
+    hasPermission,
     loginWithCredentials,
-    loginDemoRole,
+    loginRemoteOrLocal,
     logout,
+    changePasswordAsync,
     registerCustomer,
     registerDriver,
+    registerOperationsStaff,
+    registerAccountAsync,
     createOrder,
     bulkCreateOrders,
     updateOrderReceiver,
@@ -1662,6 +2404,11 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
     payInvoiceOnline,
     approveDriver,
     toggleDriverLock,
+    approveUserAccount,
+    toggleUserLockAccount,
+    createSubAdmin,
+    updateSubAdmin,
+    createInternalAccount,
     upsertPricingRule,
     updateSurchargeConfig,
     upsertHub,

@@ -7,19 +7,22 @@ const wrapper = ({ children }: { children: ReactNode }) => (
   <OmniLogiXStoreProvider>{children}</OmniLogiXStoreProvider>
 );
 
-describe('OmniLogiXStore Cross-Portal Workflows & Concurrency Guards', () => {
+describe('Super Fast Delivery Store Cross-Portal Workflows & Security Guards', () => {
   beforeEach(() => {
     localStorage.clear();
   });
 
-  it('handles FR-09 order edit/cancel locks and customer creation', () => {
+  it('handles FR-09 order edit/cancel locks and enforces 5 single orders/min separate from bulk import', () => {
     const { result } = renderHook(() => useOmniLogiXStore(), { wrapper });
 
     act(() => {
-      result.current.loginDemoRole('CUSTOMER');
+      const login = result.current.loginWithCredentials(
+        'shop.minhanh@superfast.vn',
+        'SfdCustomer@2026!',
+      );
+      expect(login.ok).toBe(true);
     });
 
-    // Created order can be edited and cancelled
     const editable = result.current.state.orders.find((o) => o.status === 'CREATED')!;
     act(() => {
       const res = result.current.updateOrderReceiver(editable.id, {
@@ -33,11 +36,51 @@ describe('OmniLogiXStore Cross-Portal Workflows & Concurrency Guards', () => {
       result.current.state.orders.find((o) => o.id === editable.id)?.receiverName,
     ).toBe('Phạm Hoàng Long Mới');
 
-    // Order in hub CANNOT be cancelled (FR-09)
     const inHub = result.current.state.orders.find((o) => o.status === 'IN_ORIGIN_HUB')!;
     act(() => {
       const cancelRes = result.current.cancelOrder(inHub.id);
       expect(cancelRes.ok).toBe(false);
+    });
+
+    // Rate limit: 5 single orders/min allowed, 6th returns 429 error; bulk import still succeeds
+    const baseInput = {
+      originProvinceId: 'prov-hn',
+      destProvinceId: 'prov-dn',
+      senderName: 'Shop Thời Trang Minh Anh',
+      senderPhone: '0912345678',
+      senderAddress: '144 Xuân Thủy, Cầu Giấy, Hà Nội',
+      receiverName: 'Nguyễn Văn Nhận',
+      receiverPhone: '0987654321',
+      receiverAddress: '123 Lê Duẩn, Hải Châu, Đà Nẵng',
+      lengthCm: 30,
+      widthCm: 20,
+      heightCm: 15,
+      actualWeightKg: 2.5,
+      cargoType: 'NORMAL' as const,
+      serviceSpeed: 'STANDARD' as const,
+      deliveryModel: 'DOOR_TO_DOOR' as const,
+      feePayer: 'SENDER' as const,
+      vehicleType: 'TRUCK_2T' as const,
+      pricingModel: 'ZONE_WEIGHT' as const,
+      declaredValue: 1_000_000,
+      codAmount: 500_000,
+    };
+
+    for (let i = 0; i < 5; i++) {
+      act(() => {
+        expect(result.current.createOrder(baseInput).ok).toBe(true);
+      });
+    }
+    act(() => {
+      const sixth = result.current.createOrder(baseInput);
+      expect(sixth.ok).toBe(false);
+      expect(sixth.error).toContain('429');
+    });
+
+    // Separate bucket for bulkCreateOrders still works
+    act(() => {
+      const bulkRes = result.current.bulkCreateOrders([baseInput, baseInput]);
+      expect(bulkRes.ok).toBe(true);
     });
   });
 
@@ -52,26 +95,28 @@ describe('OmniLogiXStore Cross-Portal Workflows & Concurrency Guards', () => {
     )!;
 
     act(() => {
-      result.current.loginDemoRole('OPERATIONS_STAFF');
+      expect(
+        result.current.loginWithCredentials('tuan.ops@superfast.vn', 'SfdStaff@2026!').ok,
+      ).toBe(true);
       const first = result.current.assignLegsToDriver(vanDriver.id, [pendingLeg.id]);
       expect(first.ok).toBe(true);
     });
 
-    // Concurrent second dispatch attempt fails cleanly (409)
     act(() => {
       const second = result.current.assignLegsToDriver(vanDriver.id, [pendingLeg.id]);
       expect(second.ok).toBe(false);
       expect(second.error).toContain('409');
     });
 
-    // Driver selects custom route -> order totalShippingFee MUST remain unchanged
     const assignedOrderBefore = result.current.state.orders.find(
       (o) => o.id === pendingLeg.orderId,
     )!;
     const originalFee = assignedOrderBefore.totalShippingFee;
 
     act(() => {
-      result.current.loginDemoRole('DRIVER');
+      expect(
+        result.current.loginWithCredentials('thang.driver@superfast.vn', 'SfdDriver@2026!').ok,
+      ).toBe(true);
       const r = result.current.selectDriverRoute(pendingLeg.id, {
         routeName: 'Quốc lộ 1A (QL1A)',
         distanceKm: 778,
@@ -90,35 +135,49 @@ describe('OmniLogiXStore Cross-Portal Workflows & Concurrency Guards', () => {
     expect(assignedOrderAfter.totalShippingFee).toBe(originalFee);
   });
 
-  it('requires Admin approval before PENDING_APPROVAL driver can sign in and enforces COD double-payout guard', () => {
+  it('requires Admin approval before PENDING_APPROVAL driver can sign in and enforces Sub-Admin RBAC + COD guard', () => {
     const { result } = renderHook(() => useOmniLogiXStore(), { wrapper });
 
     const pendingDriverUser = result.current.state.users.find(
-      (u) => u.accountStatus === 'PENDING_APPROVAL',
+      (u) => u.role === 'DRIVER' && u.accountStatus === 'PENDING_APPROVAL',
     )!;
 
     act(() => {
       const loginPending = result.current.loginWithCredentials(
         pendingDriverUser.email,
-        'demo123',
+        'SfdDriver@2026!',
       );
       expect(loginPending.ok).toBe(false);
-      expect(loginPending.error).toContain('Chờ Admin duyệt');
+      expect(loginPending.error).toContain('chờ Admin');
     });
 
-    const pendingDriverProfile = result.current.state.driverProfiles.find(
-      (d) => d.userId === pendingDriverUser.id,
-    )!;
-
+    // Sub-Admin Finance (lacks MANAGE_DRIVERS) CANNOT approve drivers
     act(() => {
-      result.current.loginDemoRole('ADMIN');
-      result.current.approveDriver(pendingDriverProfile.id, 'Đủ điều kiện');
+      expect(
+        result.current.loginWithCredentials('subadmin.finance@superfast.vn', 'SfdSubAdmin@2026!').ok,
+      ).toBe(true);
+      const forbidden = result.current.approveUserAccount(pendingDriverUser.id);
+      expect(forbidden.ok).toBe(false);
+      expect(forbidden.error).toContain('403');
+    });
+
+    // Sub-Admin North (has MANAGE_DRIVERS) CAN approve driver
+    act(() => {
+      expect(
+        result.current.loginWithCredentials('subadmin.north@superfast.vn', 'SfdSubAdmin@2026!').ok,
+      ).toBe(true);
+      const approved = result.current.approveUserAccount(pendingDriverUser.id, 'Đủ GPLX');
+      expect(approved.ok).toBe(true);
+      // Anti-escalation: Sub-Admin CANNOT lock another Sub-Admin
+      const lockOtherAdmin = result.current.toggleUserLockAccount('user-sub-02', 'Lý do thử');
+      expect(lockOtherAdmin.ok).toBe(false);
+      expect(lockOtherAdmin.error).toContain('403');
     });
 
     act(() => {
       const loginAfter = result.current.loginWithCredentials(
         pendingDriverUser.email,
-        'demo123',
+        'SfdDriver@2026!',
       );
       expect(loginAfter.ok).toBe(true);
     });
@@ -128,7 +187,9 @@ describe('OmniLogiXStore Cross-Portal Workflows & Concurrency Guards', () => {
       (o) => o.status === 'DELIVERED' && o.codAmount > 0 && o.codSettlementId === null,
     )!;
     act(() => {
-      result.current.loginDemoRole('ADMIN');
+      expect(
+        result.current.loginWithCredentials('subadmin.finance@superfast.vn', 'SfdSubAdmin@2026!').ok,
+      ).toBe(true);
       const s1 = result.current.confirmCodSettlement(
         eligibleOrder.customerId,
         [eligibleOrder.id],

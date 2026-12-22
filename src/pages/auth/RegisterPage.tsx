@@ -1,15 +1,26 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import {
   CheckCircle2,
+  Eye,
+  EyeOff,
   ShieldCheck,
   Truck,
   UploadCloud,
   UserCheck,
+  Warehouse,
 } from 'lucide-react';
 import type { CustomerTier, RoadVehicleType } from '../../types/domain';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import { BrandLogo } from '../../components/ui/BrandLogo';
+import { FieldError } from '../../components/ui/FieldError';
+import {
+  errorInputClass,
+  registerSchema,
+  type RegisterFormValues,
+} from '../../validation/schemas';
 
 const VEHICLE_PRESETS: {
   type: RoadVehicleType;
@@ -26,87 +37,110 @@ const VEHICLE_PRESETS: {
 ];
 
 export function RegisterPage() {
-  const { state, registerCustomer, registerDriver } = useOmniLogiXStore();
+  const { state, registerAccountAsync } = useOmniLogiXStore();
   const navigate = useNavigate();
 
-  const [roleTab, setRoleTab] = useState<'CUSTOMER' | 'DRIVER'>('DRIVER');
-  const [customerTier, setCustomerTier] = useState<CustomerTier>('SHOP');
-
-  const [fullName, setFullName] = useState('Nguyễn Văn Hùng');
-  const [phone, setPhone] = useState('0912345678');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('123456');
-  const [confirmPwd, setConfirmPwd] = useState('123456');
-
-  // Customer fields
-  const [companyName, setCompanyName] = useState('');
-  const [taxCode, setTaxCode] = useState('');
-
-  // Driver fields
-  const [homeProvinceId, setHomeProvinceId] = useState('prov-hn');
-  const [vehicleType, setVehicleType] = useState<RoadVehicleType>('TRUCK_5T');
-  const [plateNumber, setPlateNumber] = useState('29H-884.99');
-  const [licenseNumber, setLicenseNumber] = useState('010198004512');
-  const [gplxFile, setGplxFile] = useState('gplx_hang_c.jpg');
+  const [showPwd, setShowPwd] = useState(false);
+  const [gplxFile, setGplxFile] = useState('gplx_upload.jpg');
   const [vehicleFile, setVehicleFile] = useState('');
   const [agreed, setAgreed] = useState(true);
-
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [agreementError, setAgreementError] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
   const [pendingNotice, setPendingNotice] = useState<string | null>(null);
+
+  const {
+    register,
+    handleSubmit,
+    watch,
+    setValue,
+    clearErrors,
+    setError,
+    formState: { errors, isSubmitting },
+  } = useForm<RegisterFormValues>({
+    resolver: zodResolver(registerSchema),
+    mode: 'onTouched',
+    reValidateMode: 'onChange',
+    shouldFocusError: true,
+    defaultValues: {
+      role: 'CUSTOMER',
+      tier: 'SHOP',
+      fullName: '',
+      phone: '',
+      email: '',
+      password: '',
+      confirmPassword: '',
+      companyName: '',
+      taxCode: '',
+      homeProvinceId: 'prov-hn',
+      assignedHubId: state.hubs[0]?.id ?? 'hub-hn-01',
+      vehicleType: 'TRUCK_5T',
+      plateNumber: '',
+      licenseNumber: '',
+    },
+  });
+
+  const roleTab = watch('role');
+  const customerTier = watch('tier') ?? 'SHOP';
+  const vehicleType = watch('vehicleType') ?? 'TRUCK_5T';
 
   const selectedVehicleMeta =
     VEHICLE_PRESETS.find((v) => v.type === vehicleType) ?? VEHICLE_PRESETS[3];
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
+  const handleTabSwitch = (tab: 'CUSTOMER' | 'DRIVER' | 'OPERATIONS_STAFF') => {
+    setValue('role', tab, { shouldValidate: false });
+    clearErrors();
+    setServerError(null);
     setPendingNotice(null);
+    setAgreementError(null);
+  };
+
+  const onSubmit = async (values: RegisterFormValues) => {
+    setServerError(null);
+    setPendingNotice(null);
+    setAgreementError(null);
 
     if (!agreed) {
-      setErrorMsg('Vui lòng đồng ý với Điều khoản vận hành OmniLogiX.');
-      return;
-    }
-    if (password !== confirmPwd) {
-      setErrorMsg('Mật khẩu xác nhận không khớp.');
+      setAgreementError('Vui lòng đồng ý với Điều khoản vận hành Super Fast Delivery.');
       return;
     }
 
-    if (roleTab === 'CUSTOMER') {
-      const res = registerCustomer({
-        fullName,
-        email: email || `shop.${Date.now()}@omnilogix.vn`,
-        phone,
-        password,
-        tier: customerTier,
-        companyName: companyName || fullName,
-        taxCode,
-      });
-      if (!res.ok) {
-        setErrorMsg(res.error ?? 'Không thể đăng ký tài khoản.');
-        return;
+    const res = await registerAccountAsync({
+      role: values.role,
+      fullName: values.fullName,
+      email: values.email,
+      phone: values.phone,
+      password: values.password,
+      tier: values.tier as CustomerTier | undefined,
+      companyName: values.companyName || values.fullName,
+      taxCode: values.taxCode,
+      homeProvinceId: values.homeProvinceId,
+      assignedHubId: values.assignedHubId,
+      vehicleType: values.vehicleType,
+      plateNumber: values.plateNumber,
+      licenseNumber: values.licenseNumber,
+      maxWeightKg: selectedVehicleMeta.maxKg,
+      maxVolumeCbm: selectedVehicleMeta.maxCbm,
+    });
+
+    if (!res.ok) {
+      if (res.fieldErrors) {
+        for (const [k, msg] of Object.entries(res.fieldErrors)) {
+          setError(k as keyof RegisterFormValues, { type: 'server', message: msg });
+        }
       }
+      setServerError(res.error ?? 'Không thể đăng ký tài khoản.');
+      return;
+    }
+
+    if (values.role === 'CUSTOMER') {
       navigate('/portal/dashboard');
     } else {
-      const res = registerDriver({
-        fullName,
-        email: email || `driver.${Date.now()}@omnilogix.vn`,
-        phone,
-        password,
-        homeProvinceId,
-        vehicleType,
-        plateNumber,
-        licenseNumber,
-        maxWeightKg: selectedVehicleMeta.maxKg,
-        maxVolumeCbm: selectedVehicleMeta.maxCbm,
-        gplxDocName: gplxFile || 'gplx_upload.jpg',
-        vehicleDocName: vehicleFile || 'cavet_upload.jpg',
-      });
-      if (!res.ok) {
-        setErrorMsg(res.error ?? 'Không thể gửi hồ sơ.');
-        return;
-      }
+      const roleLabel =
+        values.role === 'DRIVER'
+          ? `Tài xế (${values.plateNumber})`
+          : 'Nhân viên Kho (OPERATIONS_STAFF)';
       setPendingNotice(
-        `Đã tiếp nhận hồ sơ tài xế ${fullName} (${plateNumber}) ở trạng thái Chờ Admin duyệt (PENDING_APPROVAL). Bạn có thể đăng nhập Admin để duyệt hồ sơ tại /admin/fleet-drivers.`,
+        `Đã tiếp nhận đăng ký ${roleLabel} cho ${values.fullName} ở trạng thái PENDING_APPROVAL. Tài khoản chỉ có thể đăng nhập sau khi được Admin tổng hoặc Admin phụ thẩm định và kích hoạt.`,
       );
     }
   };
@@ -132,14 +166,14 @@ export function RegisterPage() {
         {/* Left 34% Benefits Card */}
         <div className="space-y-4 lg:col-span-4">
           <div className="rounded-2xl bg-[#0F4C81] p-7 text-white shadow-sm">
-            <h1 className="text-xl font-bold leading-snug">
-              Tham gia mạng lưới vận tải đường bộ OmniLogiX
+            <h1 className="text-xl leading-snug font-bold">
+              Tham gia mạng lưới vận tải đường bộ Super Fast Delivery
             </h1>
             <ul className="mt-5 space-y-3.5 text-xs leading-relaxed">
               {[
                 {
                   title: 'Khách lẻ B2C',
-                  desc: 'Tạo đơn nhanh, tra cứu bản đồ thời gian thực',
+                  desc: 'Tạo đơn nhanh, kích hoạt tài khoản ngay lập tức',
                 },
                 {
                   title: 'Chủ Shop TMĐT',
@@ -153,6 +187,10 @@ export function RegisterPage() {
                   title: 'Tài xế Đường bộ',
                   desc: 'Tự chủ chọn tuyến trên Google Maps, nhận chuyến theo Tỉnh & tải trọng',
                 },
+                {
+                  title: 'Nhân viên Kho (Hub Staff)',
+                  desc: 'Quét mã vạch nhập/xuất kho, đóng bảng kê chuyến xe liên tỉnh',
+                },
               ].map((b) => (
                 <li key={b.title} className="flex items-start gap-2.5">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#F97316]" />
@@ -165,13 +203,13 @@ export function RegisterPage() {
             </ul>
             <div className="mt-6 flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 p-3 text-xs text-slate-100">
               <ShieldCheck className="h-4 w-4 shrink-0 text-[#F97316]" />
-              Hồ sơ Tài xế được Quản trị viên thẩm định trong 24 giờ.
+              Tài xế &amp; Nhân viên Kho được Admin thẩm định trước khi cấp quyền.
             </div>
           </div>
 
           <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
             <h3 className="text-xs font-bold text-[#0F4C81]">
-              Phân hạng khi đăng ký Tab Khách hàng (3 Hạng)
+              Phân hạng khi đăng ký Khách hàng (3 Hạng)
             </h3>
             <div className="mt-2.5 space-y-2 text-xs">
               {(
@@ -185,8 +223,8 @@ export function RegisterPage() {
                   key={t.tier}
                   type="button"
                   onClick={() => {
-                    setRoleTab('CUSTOMER');
-                    setCustomerTier(t.tier);
+                    handleTabSwitch('CUSTOMER');
+                    setValue('tier', t.tier, { shouldValidate: false });
                   }}
                   className={`w-full rounded-lg border px-3 py-2 text-left font-medium transition ${
                     roleTab === 'CUSTOMER' && customerTier === t.tier
@@ -203,43 +241,58 @@ export function RegisterPage() {
 
         {/* Right 66% Tabbed Form */}
         <div className="rounded-2xl border border-[#E2E8F0] bg-white p-7 shadow-xs lg:col-span-8">
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#F1F5F9] p-1">
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#F1F5F9] p-1">
             <button
               type="button"
-              onClick={() => setRoleTab('CUSTOMER')}
-              className={`flex h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition ${
+              onClick={() => handleTabSwitch('CUSTOMER')}
+              className={`flex h-11 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition ${
                 roleTab === 'CUSTOMER'
                   ? 'bg-[#0F4C81] text-white shadow-xs'
                   : 'text-[#475569] hover:text-[#0F172A]'
               }`}
             >
-              <UserCheck className="h-4 w-4" />
-              Đăng ký Khách hàng (B2C / Shop / B2B)
+              <UserCheck className="h-4 w-4 shrink-0" />
+              <span>Khách hàng (Dùng ngay)</span>
             </button>
             <button
               type="button"
-              onClick={() => setRoleTab('DRIVER')}
-              className={`flex h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition ${
+              onClick={() => handleTabSwitch('DRIVER')}
+              className={`flex h-11 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition ${
                 roleTab === 'DRIVER'
                   ? 'bg-[#0F4C81] text-white shadow-xs'
                   : 'text-[#475569] hover:text-[#0F172A]'
               }`}
             >
-              <Truck className="h-4 w-4" />
-              Đăng ký Tài xế Đường bộ
+              <Truck className="h-4 w-4 shrink-0" />
+              <span>Tài xế Đường bộ</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTabSwitch('OPERATIONS_STAFF')}
+              className={`flex h-11 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition ${
+                roleTab === 'OPERATIONS_STAFF'
+                  ? 'bg-[#0F4C81] text-white shadow-xs'
+                  : 'text-[#475569] hover:text-[#0F172A]'
+              }`}
+            >
+              <Warehouse className="h-4 w-4 shrink-0" />
+              <span>Nhân viên Kho</span>
             </button>
           </div>
 
-          {roleTab === 'DRIVER' && (
+          {(roleTab === 'DRIVER' || roleTab === 'OPERATIONS_STAFF') && (
             <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900">
-              Tài khoản tài xế sau khi đăng ký sẽ ở trạng thái Chờ Admin duyệt (
-              <strong>PENDING_APPROVAL</strong>) trước khi nhận chuyến.
+              Tài khoản {roleTab === 'DRIVER' ? 'Tài xế' : 'Nhân viên Kho'} sau khi đăng ký sẽ ở trạng thái{' '}
+              <strong>PENDING_APPROVAL</strong> chờ Admin tổng hoặc Admin phụ xét duyệt trước khi đăng nhập.
             </div>
           )}
 
-          {errorMsg && (
-            <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
-              {errorMsg}
+          {serverError && (
+            <div
+              role="alert"
+              className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-[#DC2626]"
+            >
+              {serverError}
             </div>
           )}
 
@@ -250,12 +303,12 @@ export function RegisterPage() {
                 to="/login"
                 className="mt-2 inline-block font-bold text-[#0F4C81] underline"
               >
-                Chuyển đến Đăng nhập Admin để duyệt hồ sơ →
+                Quay lại trang Đăng nhập →
               </Link>
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="mt-5 space-y-5">
+          <form noValidate onSubmit={handleSubmit(onSubmit)} className="mt-5 space-y-5">
             <div>
               <h2 className="text-sm font-bold text-[#0F172A]">
                 Thông tin cá nhân &amp; Tài khoản
@@ -270,12 +323,13 @@ export function RegisterPage() {
                   </label>
                   <input
                     id="reg-fullname"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-[#CBD5E1] px-3 text-sm"
-                    required
+                    placeholder="Nguyễn Văn A"
+                    {...register('fullName')}
+                    className={`h-10 w-full rounded-lg border px-3 text-sm focus:outline-hidden ${errorInputClass(Boolean(errors.fullName))}`}
                   />
+                  <FieldError message={errors.fullName?.message} />
                 </div>
+
                 <div>
                   <label
                     htmlFor="reg-phone"
@@ -285,12 +339,13 @@ export function RegisterPage() {
                   </label>
                   <input
                     id="reg-phone"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-[#CBD5E1] px-3 text-sm"
-                    required
+                    placeholder="0912345678"
+                    {...register('phone')}
+                    className={`h-10 w-full rounded-lg border px-3 text-sm focus:outline-hidden ${errorInputClass(Boolean(errors.phone))}`}
                   />
+                  <FieldError message={errors.phone?.message} />
                 </div>
+
                 <div>
                   <label
                     htmlFor="reg-email"
@@ -300,14 +355,14 @@ export function RegisterPage() {
                   </label>
                   <input
                     id="reg-email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="hung.driver@omnilogix.vn"
-                    className="h-10 w-full rounded-lg border border-[#CBD5E1] px-3 text-sm"
-                    required
+                    type="text"
+                    placeholder="email@superfast.vn"
+                    {...register('email')}
+                    className={`h-10 w-full rounded-lg border px-3 text-sm focus:outline-hidden ${errorInputClass(Boolean(errors.email))}`}
                   />
+                  <FieldError message={errors.email?.message} />
                 </div>
+
                 {roleTab === 'DRIVER' ? (
                   <div>
                     <label
@@ -318,9 +373,8 @@ export function RegisterPage() {
                     </label>
                     <select
                       id="reg-province"
-                      value={homeProvinceId}
-                      onChange={(e) => setHomeProvinceId(e.target.value)}
-                      className="h-10 w-full rounded-lg border border-[#CBD5E1] bg-white px-3 text-sm"
+                      {...register('homeProvinceId')}
+                      className={`h-10 w-full rounded-lg border bg-white px-3 text-sm focus:outline-hidden ${errorInputClass(Boolean(errors.homeProvinceId))}`}
                     >
                       {state.provinces.map((p) => (
                         <option key={p.id} value={p.id}>
@@ -328,6 +382,28 @@ export function RegisterPage() {
                         </option>
                       ))}
                     </select>
+                    <FieldError message={errors.homeProvinceId?.message} />
+                  </div>
+                ) : roleTab === 'OPERATIONS_STAFF' ? (
+                  <div>
+                    <label
+                      htmlFor="reg-hub"
+                      className="mb-1 block text-xs font-medium text-[#475569]"
+                    >
+                      Bưu cục / Kho làm việc đăng ký
+                    </label>
+                    <select
+                      id="reg-hub"
+                      {...register('assignedHubId')}
+                      className={`h-10 w-full rounded-lg border bg-white px-3 text-sm focus:outline-hidden ${errorInputClass(Boolean(errors.assignedHubId))}`}
+                    >
+                      {state.hubs.map((h) => (
+                        <option key={h.id} value={h.id}>
+                          {h.hubCode} — {h.name}
+                        </option>
+                      ))}
+                    </select>
+                    <FieldError message={errors.assignedHubId?.message} />
                   </div>
                 ) : (
                   <div>
@@ -339,9 +415,8 @@ export function RegisterPage() {
                     </label>
                     <select
                       id="reg-tier"
-                      value={customerTier}
-                      onChange={(e) => setCustomerTier(e.target.value as CustomerTier)}
-                      className="h-10 w-full rounded-lg border border-[#CBD5E1] bg-white px-3 text-sm"
+                      {...register('tier')}
+                      className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm focus:border-[#0F4C81] focus:outline-hidden"
                     >
                       <option value="INDIVIDUAL">Cá nhân B2C (0%)</option>
                       <option value="SHOP">Chủ Shop TMĐT (Chiết khấu 8%)</option>
@@ -355,17 +430,28 @@ export function RegisterPage() {
                     htmlFor="reg-password"
                     className="mb-1 block text-xs font-medium text-[#475569]"
                   >
-                    Mật khẩu
+                    Mật khẩu mạnh
                   </label>
-                  <input
-                    id="reg-password"
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-[#CBD5E1] px-3 text-sm"
-                    required
-                  />
+                  <div className="relative">
+                    <input
+                      id="reg-password"
+                      type={showPwd ? 'text' : 'password'}
+                      placeholder="VD: SuperFast@2026"
+                      {...register('password')}
+                      className={`h-10 w-full rounded-lg border px-3 pr-9 text-sm focus:outline-hidden ${errorInputClass(Boolean(errors.password))}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwd((v) => !v)}
+                      aria-label="Hiện/ẩn mật khẩu"
+                      className="absolute top-2.5 right-2.5 text-[#64748B]"
+                    >
+                      {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                  <FieldError message={errors.password?.message} />
                 </div>
+
                 <div>
                   <label
                     htmlFor="reg-confirm"
@@ -375,12 +461,12 @@ export function RegisterPage() {
                   </label>
                   <input
                     id="reg-confirm"
-                    type="password"
-                    value={confirmPwd}
-                    onChange={(e) => setConfirmPwd(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-[#CBD5E1] px-3 text-sm"
-                    required
+                    type={showPwd ? 'text' : 'password'}
+                    placeholder="Nhập lại mật khẩu"
+                    {...register('confirmPassword')}
+                    className={`h-10 w-full rounded-lg border px-3 text-sm focus:outline-hidden ${errorInputClass(Boolean(errors.confirmPassword))}`}
                   />
+                  <FieldError message={errors.confirmPassword?.message} />
                 </div>
               </div>
             </div>
@@ -388,27 +474,35 @@ export function RegisterPage() {
             {roleTab === 'CUSTOMER' && customerTier !== 'INDIVIDUAL' && (
               <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[#475569]">
+                  <label
+                    htmlFor="reg-company"
+                    className="mb-1 block text-xs font-medium text-[#475569]"
+                  >
                     Tên Shop / Doanh nghiệp
                   </label>
                   <input
-                    value={companyName}
-                    onChange={(e) => setCompanyName(e.target.value)}
+                    id="reg-company"
                     placeholder="VD: Shop Minh Anh hoặc Công ty Việt Đức"
-                    className="h-10 w-full rounded-lg border border-[#CBD5E1] px-3 text-sm"
+                    {...register('companyName')}
+                    className={`h-10 w-full rounded-lg border px-3 text-sm focus:outline-hidden ${errorInputClass(Boolean(errors.companyName))}`}
                   />
+                  <FieldError message={errors.companyName?.message} />
                 </div>
                 {customerTier === 'ENTERPRISE' && (
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-[#475569]">
+                    <label
+                      htmlFor="reg-tax"
+                      className="mb-1 block text-xs font-medium text-[#475569]"
+                    >
                       Mã số thuế doanh nghiệp
                     </label>
                     <input
-                      value={taxCode}
-                      onChange={(e) => setTaxCode(e.target.value)}
+                      id="reg-tax"
                       placeholder="0108844221"
-                      className="h-10 w-full rounded-lg border border-[#CBD5E1] px-3 text-sm"
+                      {...register('taxCode')}
+                      className={`h-10 w-full rounded-lg border px-3 text-sm focus:outline-hidden ${errorInputClass(Boolean(errors.taxCode))}`}
                     />
+                    <FieldError message={errors.taxCode?.message} />
                   </div>
                 )}
               </div>
@@ -427,7 +521,9 @@ export function RegisterPage() {
                         <button
                           key={v.type}
                           type="button"
-                          onClick={() => setVehicleType(v.type)}
+                          onClick={() =>
+                            setValue('vehicleType', v.type, { shouldValidate: true })
+                          }
                           className={`relative rounded-xl border p-2.5 text-center transition ${
                             active
                               ? 'border-[#F97316] bg-[#FFF7ED] text-[#C2410C]'
@@ -451,11 +547,11 @@ export function RegisterPage() {
                       </label>
                       <input
                         id="reg-plate"
-                        value={plateNumber}
-                        onChange={(e) => setPlateNumber(e.target.value)}
-                        className="h-10 w-full rounded-lg border border-[#CBD5E1] px-3 text-sm"
-                        required
+                        placeholder="29H-884.99"
+                        {...register('plateNumber')}
+                        className={`h-10 w-full rounded-lg border px-3 text-sm focus:outline-hidden ${errorInputClass(Boolean(errors.plateNumber))}`}
                       />
+                      <FieldError message={errors.plateNumber?.message} />
                     </div>
                     <div>
                       <label
@@ -466,11 +562,11 @@ export function RegisterPage() {
                       </label>
                       <input
                         id="reg-gplx"
-                        value={licenseNumber}
-                        onChange={(e) => setLicenseNumber(e.target.value)}
-                        className="h-10 w-full rounded-lg border border-[#CBD5E1] px-3 text-sm"
-                        required
+                        placeholder="010198004512"
+                        {...register('licenseNumber')}
+                        className={`h-10 w-full rounded-lg border px-3 text-sm focus:outline-hidden ${errorInputClass(Boolean(errors.licenseNumber))}`}
                       />
+                      <FieldError message={errors.licenseNumber?.message} />
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium text-[#475569]">
@@ -527,24 +623,35 @@ export function RegisterPage() {
               </>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#E2E8F0] pt-4">
-              <label className="inline-flex items-center gap-2 text-xs text-[#475569]">
-                <input
-                  type="checkbox"
-                  checked={agreed}
-                  onChange={(e) => setAgreed(e.target.checked)}
-                  className="rounded border-[#CBD5E1]"
-                />
-                Tôi đồng ý với Điều khoản vận hành &amp; Chính sách bảo mật OmniLogiX
-              </label>
-              <button
-                type="submit"
-                className="h-11 rounded-xl bg-[#F97316] px-6 text-sm font-bold text-white shadow-xs hover:bg-[#EA580C]"
-              >
-                {roleTab === 'DRIVER'
-                  ? 'Gửi hồ sơ đăng ký tài xế'
-                  : 'Tạo tài khoản Khách hàng'}
-              </button>
+            <div className="space-y-2 border-t border-[#E2E8F0] pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <label className="inline-flex items-center gap-2 text-xs text-[#475569]">
+                  <input
+                    type="checkbox"
+                    checked={agreed}
+                    onChange={(e) => {
+                      setAgreed(e.target.checked);
+                      if (e.target.checked) setAgreementError(null);
+                    }}
+                    className="rounded border-[#CBD5E1]"
+                  />
+                  Tôi đồng ý với Điều khoản vận hành &amp; Chính sách bảo mật Super Fast Delivery
+                </label>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="h-11 rounded-xl bg-[#F97316] px-6 text-sm font-bold text-white shadow-xs hover:bg-[#EA580C] disabled:opacity-60"
+                >
+                  {isSubmitting
+                    ? 'Đang xử lý...'
+                    : roleTab === 'DRIVER'
+                      ? 'Gửi hồ sơ đăng ký tài xế'
+                      : roleTab === 'OPERATIONS_STAFF'
+                        ? 'Gửi đăng ký Nhân viên Kho'
+                        : 'Tạo tài khoản Khách hàng'}
+                </button>
+              </div>
+              {agreementError && <FieldError message={agreementError} />}
             </div>
           </form>
         </div>

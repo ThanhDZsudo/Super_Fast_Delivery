@@ -7,10 +7,10 @@ import { OrdersManagePage } from '../OrdersManagePage';
 import { BulkImportPage } from '../BulkImportPage';
 
 function CustomerAuthWrapper({ children }: { children: React.ReactNode }) {
-  const { loginDemoRole } = useOmniLogiXStore();
+  const { loginWithCredentials } = useOmniLogiXStore();
   useEffect(() => {
-    loginDemoRole('CUSTOMER');
-  }, [loginDemoRole]);
+    loginWithCredentials('shop.minhanh@superfast.vn', 'SfdCustomer@2026!');
+  }, [loginWithCredentials]);
   return <>{children}</>;
 }
 
@@ -34,20 +34,17 @@ describe('Customer Portal Workflows (Orders, A5/A6 Label, FR-09 Lock & Excel Imp
     );
 
     expect(screen.getByText(/Quản lý vận đơn Đường bộ/i)).toBeInTheDocument();
-    // Deep link /portal/orders/ord-4 loads OLX-2612-88501 (CREATED) with Edit/Cancel enabled
     expect(screen.getByRole('button', { name: /Sửa địa chỉ/i })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: /Hủy đơn/i })).not.toBeDisabled();
 
-    // Open A5/A6 label preview modal cleanly without native window.print() block
     fireEvent.click(screen.getByRole('button', { name: /In nhãn PDF khổ A5\/A6/i }));
     expect(screen.getByText(/Xem trước & In Phiếu gửi hàng chuẩn A5 \/ A6/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Đóng hộp thoại/i }));
 
-    // Click IN_ORIGIN_HUB / LINEHAUL order OLX-2612-88412 -> Edit/Cancel disabled per FR-09
-    fireEvent.click(screen.getByText('OLX-2612-88412'));
+    fireEvent.click(screen.getByText('SFD-2612-88412'));
     expect(screen.getByRole('button', { name: /Sửa địa chỉ/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Hủy đơn/i })).toBeDisabled();
-    expect(screen.getByText(/OMNILOGIX ROAD FREIGHT/i)).toBeInTheDocument();
+    expect(screen.getByText(/SUPER FAST DELIVERY/i)).toBeInTheDocument();
   });
 
   it('loads demo 100-row Excel validation preview and highlights cell errors on /portal/orders/import', () => {

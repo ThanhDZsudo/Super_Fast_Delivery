@@ -1,14 +1,29 @@
+import { useEffect } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { OmniLogiXStoreProvider } from '../../../store/OmniLogiXContext';
+import { OmniLogiXStoreProvider, useOmniLogiXStore } from '../../../store/OmniLogiXContext';
 import { AdminPricingPage } from '../AdminPricingPage';
 import { AdminFleetDriversPage } from '../AdminFleetDriversPage';
 import { AdminCodSettlementsPage } from '../AdminCodSettlementsPage';
 import { AdminProvincesHubsPage } from '../AdminProvincesHubsPage';
 import { AdminDashboardPage } from '../AdminDashboardPage';
 
-describe('Admin Governance, Pricing Matrix, Fleet Approval & COD Workflows (Spec 07)', () => {
+function SubAdminWrapper({
+  email,
+  children,
+}: {
+  email: string;
+  children: React.ReactNode;
+}) {
+  const { loginWithCredentials } = useOmniLogiXStore();
+  useEffect(() => {
+    loginWithCredentials(email, 'SfdSubAdmin@2026!');
+  }, [email, loginWithCredentials]);
+  return <>{children}</>;
+}
+
+describe('Admin Governance, Pricing Matrix, Fleet Approval & COD Workflows', () => {
   beforeEach(() => {
     localStorage.clear();
   });
@@ -16,11 +31,13 @@ describe('Admin Governance, Pricing Matrix, Fleet Approval & COD Workflows (Spec
   it('rejects overlapping pricing rule ranges and records audit logs on surcharge updates', () => {
     render(
       <OmniLogiXStoreProvider>
-        <MemoryRouter initialEntries={['/admin/pricing']}>
-          <Routes>
-            <Route path="/admin/pricing" element={<AdminPricingPage />} />
-          </Routes>
-        </MemoryRouter>
+        <SubAdminWrapper email="subadmin.central@superfast.vn">
+          <MemoryRouter initialEntries={['/admin/pricing']}>
+            <Routes>
+              <Route path="/admin/pricing" element={<AdminPricingPage />} />
+            </Routes>
+          </MemoryRouter>
+        </SubAdminWrapper>
       </OmniLogiXStoreProvider>,
     );
 
@@ -48,7 +65,6 @@ describe('Admin Governance, Pricing Matrix, Fleet Approval & COD Workflows (Spec
 
     fireEvent.click(screen.getByRole('button', { name: /Đóng hộp thoại/i }));
 
-    // Edit surcharge & check audit log
     fireEvent.click(screen.getByRole('button', { name: /Phụ phí & Chiết khấu/i }));
     const fuelInput = screen.getByLabelText(/Phụ phí nhiên liệu xăng\/dầu/i);
     fireEvent.change(fuelInput, { target: { value: '7' } });
@@ -57,35 +73,50 @@ describe('Admin Governance, Pricing Matrix, Fleet Approval & COD Workflows (Spec
     ).toBeInTheDocument();
   });
 
-  it('approves PENDING_APPROVAL driver and writes APPROVE_DRIVER AuditLog', () => {
+  it('approves PENDING_APPROVAL driver, supports OPS_STAFF tab, and hides Sub-Admin tab from Sub-Admins', () => {
     render(
       <OmniLogiXStoreProvider>
-        <MemoryRouter initialEntries={['/admin/fleet-drivers']}>
-          <Routes>
-            <Route path="/admin/fleet-drivers" element={<AdminFleetDriversPage />} />
-          </Routes>
-        </MemoryRouter>
+        <SubAdminWrapper email="subadmin.north@superfast.vn">
+          <MemoryRouter initialEntries={['/admin/fleet-drivers']}>
+            <Routes>
+              <Route path="/admin/fleet-drivers" element={<AdminFleetDriversPage />} />
+            </Routes>
+          </MemoryRouter>
+        </SubAdminWrapper>
       </OmniLogiXStoreProvider>,
     );
+
+    // Sub-Admin North sees DRIVER & OPERATIONS_STAFF tabs, MUST NOT see Sub-Admin tab
+    expect(
+      screen.getByRole('button', { name: /Tài xế & Đội xe 5 loại/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Nhân viên Kho/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Admin phụ \(Sub-Admin\)/i })).toBeNull();
 
     expect(screen.getAllByText('Ngô Quang Hải').length).toBeGreaterThanOrEqual(1);
     fireEvent.click(screen.getAllByText('Ngô Quang Hải')[0]);
     fireEvent.click(screen.getByRole('button', { name: /Duyệt hồ sơ/i }));
 
-    expect(screen.getByText(/Đã duyệt hồ sơ tài xế Ngô Quang Hải/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Đã duyệt tài khoản Ngô Quang Hải \(DRIVER\) → ACTIVE/i),
+    ).toBeInTheDocument();
   });
 
-  it('executes FOR UPDATE COD settlement payout and clears pending queue without double payout', () => {
+  it('executes FOR UPDATE COD settlement payout cleanly', () => {
     render(
       <OmniLogiXStoreProvider>
-        <MemoryRouter initialEntries={['/admin/cod-settlements']}>
-          <Routes>
-            <Route
-              path="/admin/cod-settlements"
-              element={<AdminCodSettlementsPage />}
-            />
-          </Routes>
-        </MemoryRouter>
+        <SubAdminWrapper email="subadmin.finance@superfast.vn">
+          <MemoryRouter initialEntries={['/admin/cod-settlements']}>
+            <Routes>
+              <Route
+                path="/admin/cod-settlements"
+                element={<AdminCodSettlementsPage />}
+              />
+            </Routes>
+          </MemoryRouter>
+        </SubAdminWrapper>
       </OmniLogiXStoreProvider>,
     );
 
@@ -105,15 +136,17 @@ describe('Admin Governance, Pricing Matrix, Fleet Approval & COD Workflows (Spec
   it('renders 63 Provinces / Hubs management and Executive Dashboard KPIs', () => {
     render(
       <OmniLogiXStoreProvider>
-        <MemoryRouter initialEntries={['/admin/provinces-hubs']}>
-          <Routes>
-            <Route
-              path="/admin/provinces-hubs"
-              element={<AdminProvincesHubsPage />}
-            />
-            <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
-          </Routes>
-        </MemoryRouter>
+        <SubAdminWrapper email="subadmin.central@superfast.vn">
+          <MemoryRouter initialEntries={['/admin/provinces-hubs']}>
+            <Routes>
+              <Route
+                path="/admin/provinces-hubs"
+                element={<AdminProvincesHubsPage />}
+              />
+              <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
+            </Routes>
+          </MemoryRouter>
+        </SubAdminWrapper>
       </OmniLogiXStoreProvider>,
     );
 

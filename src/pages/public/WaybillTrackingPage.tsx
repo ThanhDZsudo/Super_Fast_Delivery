@@ -25,11 +25,12 @@ export function WaybillTrackingPage() {
   const navigate = useNavigate();
   const { state, currentUser } = useOmniLogiXStore();
 
-  const [searchInput, setSearchInput] = useState(waybillCode ?? 'OLX-2612-88412');
+  const [searchInput, setSearchInput] = useState(waybillCode ?? 'SFD-2612-88412');
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   const activeOrder = useMemo(() => {
-    const target = (waybillCode || 'OLX-2612-88412').trim().toUpperCase();
+    const target = (waybillCode || 'SFD-2612-88412').trim().toUpperCase();
     return (
       state.orders.find((o) => o.waybillCode.toUpperCase() === target) ??
       state.orders[0]
@@ -89,7 +90,7 @@ export function WaybillTrackingPage() {
         status: activeOrder.status,
         title: `Trạng thái hiện tại: ${activeOrder.status}`,
         description: `${originProv.name} → ${destProv.name} • ${activeOrder.etaLabel}`,
-        actorName: 'Hệ thống OmniLogiX',
+        actorName: 'Hệ thống Super Fast Delivery',
         location: destProv.name,
         createdAt: activeOrder.updatedAt || activeOrder.createdAt,
       },
@@ -100,8 +101,14 @@ export function WaybillTrackingPage() {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchInput.trim()) return;
-    navigate(`/tra-cuu/${encodeURIComponent(searchInput.trim().toUpperCase())}`);
+    const clean = searchInput.trim().toUpperCase();
+    if (clean.length < 3) {
+      setSearchError('Vui lòng nhập mã vận đơn tối thiểu 3 ký tự (VD: SFD-2612-88412).');
+      document.getElementById('tracking-search-input')?.focus();
+      return;
+    }
+    setSearchError(null);
+    navigate(`/tra-cuu/${encodeURIComponent(clean)}`);
   };
 
   return (
@@ -109,39 +116,58 @@ export function WaybillTrackingPage() {
       {/* Top Search Strip */}
       <div className="border-b border-[#DBEAFE] bg-[#EFF6FF] px-6 py-4">
         <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-3">
-          <form onSubmit={handleSearch} className="flex flex-1 max-w-2xl items-center gap-2">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-[#64748B]" />
-              <input
-                type="text"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Nhập mã vận đơn để tra cứu..."
-                className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white pr-3 pl-10 text-sm font-semibold text-[#0F172A]"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setSearchInput('OLX-2612-88412');
-                navigate('/tra-cuu/OLX-2612-88412');
-              }}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3.5 text-xs font-semibold text-[#334155]"
-            >
-              <QrCode className="h-4 w-4 text-[#0F4C81]" />
-              Quét mã QR
-            </button>
-            <button
-              type="submit"
-              className="h-10 rounded-xl bg-[#F97316] px-5 text-sm font-bold text-white hover:bg-[#EA580C]"
-            >
-              Tra cứu
-            </button>
-          </form>
+          <div className="flex-1 max-w-2xl">
+            <form noValidate onSubmit={handleSearch} className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-[#64748B]" />
+                <input
+                  id="tracking-search-input"
+                  type="text"
+                  value={searchInput}
+                  onChange={(e) => {
+                    setSearchInput(e.target.value);
+                    if (e.target.value.trim().length >= 3) setSearchError(null);
+                  }}
+                  onBlur={() => {
+                    if (searchInput.trim().length < 3) {
+                      setSearchError('Vui lòng nhập mã vận đơn tối thiểu 3 ký tự (VD: SFD-2612-88412).');
+                    }
+                  }}
+                  placeholder="Nhập mã vận đơn để tra cứu..."
+                  className={`h-10 w-full rounded-xl border bg-white pr-3 pl-10 text-sm font-semibold text-[#0F172A] focus:outline-hidden ${
+                    searchError ? 'border-[#DC2626]' : 'border-[#CBD5E1]'
+                  }`}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchInput('SFD-2612-88412');
+                  setSearchError(null);
+                  navigate('/tra-cuu/SFD-2612-88412');
+                }}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3.5 text-xs font-semibold text-[#334155]"
+              >
+                <QrCode className="h-4 w-4 text-[#0F4C81]" />
+                Quét mã QR
+              </button>
+              <button
+                type="submit"
+                className="h-10 rounded-xl bg-[#F97316] px-5 text-sm font-bold text-white hover:bg-[#EA580C]"
+              >
+                Tra cứu
+              </button>
+            </form>
+            {searchError && (
+              <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                {searchError}
+              </p>
+            )}
+          </div>
 
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-[#475569]">Mã mẫu:</span>
-            {['OLX-2612-88412', 'OLX-2612-90124', 'OLX-2612-88390', 'OLX-2612-85210'].map(
+            {['SFD-2612-88412', 'SFD-2612-90124', 'SFD-2612-88390', 'SFD-2612-85210'].map(
               (code) => (
                 <button
                   key={code}

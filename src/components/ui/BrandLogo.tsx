@@ -17,14 +17,13 @@ export function BrandLogo({ variant = 'light', badgeText }: BrandLogoProps) {
         <Route className="h-5 w-5" />
       </div>
       <div className="flex items-center gap-2">
-        <span
-          className={`text-xl font-extrabold tracking-tight ${
-            isDarkBg ? 'text-white' : 'text-[#0F4C81]'
-          }`}
-        >
-          OmniLogi
-          <span className="text-[#F97316]">X</span>
-        </span>
+          <span
+            className={`text-xl font-extrabold tracking-tight ${
+              isDarkBg ? 'text-white' : 'text-[#0F4C81]'
+            }`}
+          >
+            Super Fast <span className="text-[#F97316]">Delivery</span>
+          </span>
         {badgeText && (
           <span
             className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${

@@ -1,0 +1,232 @@
+package com.superfast.delivery;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.superfast.delivery.config.DataSeeder;
+import com.superfast.delivery.entity.UserEntity;
+import com.superfast.delivery.repository.OrderRepository;
+import com.superfast.delivery.repository.ProvinceRepository;
+import com.superfast.delivery.repository.UserRepository;
+import com.superfast.delivery.service.RateLimitService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("dev")
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+@TestPropertySource(properties = {
+        "app.super-admin.email=thanhadmink6@gmail.com",
+        "app.super-admin.password=Thanh29062@6"
+})
+class SuperFastIntegrationTests {
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private ObjectMapper objectMapper;
+    @Autowired private DataSeeder dataSeeder;
+    @Autowired private UserRepository userRepository;
+    @Autowired private OrderRepository orderRepository;
+    @Autowired private ProvinceRepository provinceRepository;
+    @Autowired private RateLimitService rateLimitService;
+
+    @BeforeEach
+    void resetRateLimiter() {
+        rateLimitService.clearAllInMemory();
+    }
+
+    @Test
+    @Order(1)
+    void seedDataIsIdempotentAndMatchesRequestedCounts() {
+        long usersBefore = userRepository.count();
+        long ordersBefore = orderRepository.count();
+
+        // Re-running DataSeeder multiple times must NOT duplicate rows or throw
+        dataSeeder.run(null);
+
+        assertThat(provinceRepository.count()).isEqualTo(63);
+        assertThat(userRepository.count()).isEqualTo(usersBefore);
+        assertThat(orderRepository.count()).isEqualTo(ordersBefore);
+        assertThat(userRepository.findAllByRole("ADMIN")).hasSize(4); // 1 Super Admin + 3 Sub-Admins
+        assertThat(userRepository.findAllByRole("CUSTOMER")).hasSize(18);
+        assertThat(userRepository.findAllByRole("OPERATIONS_STAFF")).hasSize(18);
+        assertThat(userRepository.findAllByRole("DRIVER")).hasSize(18);
+        assertThat(ordersBefore).isGreaterThanOrEqualTo(90);
+    }
+
+    @Test
+    @Order(2)
+    void superAdminLogsInAndCreatesSubAdminWhileBlockingSelfLockAndEscalation() throws Exception {
+        String superToken = loginAndGetToken("thanhadmink6@gmail.com", "Thanh29062@6");
+        assertThat(superToken).isNotBlank();
+
+        // Sub-Admin North login (has MANAGE_DRIVERS + MANAGE_STAFF, region NORTH)
+        String subNorthToken = loginAndGetToken("subadmin.north@superfast.vn", "SfdSubAdmin@2026!");
+
+        // Sub-Admin MUST receive 403 when attempting to list/create Sub-Admins
+        mockMvc.perform(get("/api/admin/sub-admins")
+                        .header("Authorization", "Bearer " + subNorthToken))
+                .andExpect(status().isForbidden());
+
+        // Sub-Admin Finance (only MANAGE_COD, VIEW_REPORTS) MUST receive 403 when trying to approve a Driver
+        String subFinanceToken = loginAndGetToken("subadmin.finance@superfast.vn", "SfdSubAdmin@2026!");
+        UserEntity pendingDriver = userRepository.findAllByRole("DRIVER").stream()
+                .filter(u -> "PENDING_APPROVAL".equals(u.getAccountStatus()))
+                .findFirst()
+                .orElseThrow();
+
+        mockMvc.perform(patch("/api/admin/users/" + pendingDriver.getId() + "/approve")
+                        .header("Authorization", "Bearer " + subFinanceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+
+        // Super Admin CANNOT lock himself
+        UserEntity superAdmin = userRepository.findFirstBySuperAdminTrue().orElseThrow();
+        mockMvc.perform(patch("/api/admin/users/" + superAdmin.getId() + "/lock")
+                        .header("Authorization", "Bearer " + superToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Test self lock\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @Order(3)
+    void registerBlocksAdminRoleAndValidatesInputsWithStructuredFieldErrors() throws Exception {
+        // Attempt public registration as ADMIN -> 400 validation error
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "fullName", "Hacker Admin",
+                                "email", "hacker@superfast.vn",
+                                "phone", "0911223344",
+                                "password", "ValidPass@2026!",
+                                "role", "ADMIN"
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.role").exists());
+
+        // Weak password & bad email -> HTTP 400 unified JSON
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "fullName", "A",
+                                "email", "invalid-email",
+                                "phone", "123",
+                                "password", "weak",
+                                "role", "CUSTOMER"
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Dữ liệu không hợp lệ"))
+                .andExpect(jsonPath("$.fieldErrors.email").exists())
+                .andExpect(jsonPath("$.fieldErrors.phone").exists())
+                .andExpect(jsonPath("$.fieldErrors.password").exists());
+
+        // Register OPERATIONS_STAFF -> PENDING_APPROVAL and login blocked until approved
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "fullName", "Nhân Viên Mới Test",
+                                "email", "newstaff.test@superfast.vn",
+                                "phone", "0919888777",
+                                "password", "ValidPass@2026!",
+                                "role", "OPERATIONS_STAFF"
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.user.accountStatus").value("PENDING_APPROVAL"));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "identifier", "newstaff.test@superfast.vn",
+                                "password", "ValidPass@2026!"
+                        ))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Tài khoản đang chờ Admin thẩm định và kích hoạt."));
+    }
+
+    @Test
+    @Order(4)
+    void customerOrderCreationEnforces5PerMinuteLimitSeparateFromBulkImport() throws Exception {
+        String custToken = loginAndGetToken("khachhang01@superfast.vn", "SfdCustomer@2026!");
+
+        Map<String, Object> sampleOrder = Map.ofEntries(
+                Map.entry("originProvinceId", "prov-hn"),
+                Map.entry("destProvinceId", "prov-dn"),
+                Map.entry("senderName", "Shop Test"),
+                Map.entry("senderPhone", "0912345678"),
+                Map.entry("senderAddress", "144 Xuân Thủy, Cầu Giấy, Hà Nội"),
+                Map.entry("receiverName", "Nguyễn Văn Nhận"),
+                Map.entry("receiverPhone", "0987654321"),
+                Map.entry("receiverAddress", "123 Lê Duẩn, Hải Châu, Đà Nẵng"),
+                Map.entry("lengthCm", 30),
+                Map.entry("widthCm", 25),
+                Map.entry("heightCm", 20),
+                Map.entry("actualWeightKg", 4.5),
+                Map.entry("cargoType", "NORMAL"),
+                Map.entry("serviceSpeed", "FAST"),
+                Map.entry("deliveryModel", "DOOR_TO_DOOR"),
+                Map.entry("feePayer", "SENDER"),
+                Map.entry("vehicleType", "TRUCK_2T"),
+                Map.entry("pricingModel", "ZONE_WEIGHT"),
+                Map.entry("declaredValue", 2000000),
+                Map.entry("codAmount", 1000000)
+        );
+
+        String orderJson = objectMapper.writeValueAsString(sampleOrder);
+        for (int i = 0; i < 5; i++) {
+            mockMvc.perform(post("/api/orders")
+                            .header("Authorization", "Bearer " + custToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(orderJson))
+                    .andExpect(status().isCreated());
+        }
+
+        // 6th single order within 60 seconds -> HTTP 429
+        mockMvc.perform(post("/api/orders")
+                        .header("Authorization", "Bearer " + custToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(orderJson))
+                .andExpect(status().isTooManyRequests());
+
+        // Separate bucket for bulk Excel/CSV import must STILL succeed (1st of 2 allowed/min)
+        String importJson = objectMapper.writeValueAsString(Map.of("orders", List.of(sampleOrder, sampleOrder)));
+        mockMvc.perform(post("/api/orders/import")
+                        .header("Authorization", "Bearer " + custToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(importJson))
+                .andExpect(status().isCreated());
+    }
+
+    private String loginAndGetToken(String identifier, String password) throws Exception {
+        MvcResult res = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "identifier", identifier,
+                                "password", password
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        Map<?, ?> body = objectMapper.readValue(res.getResponse().getContentAsString(), Map.class);
+        return (String) body.get("token");
+    }
+}

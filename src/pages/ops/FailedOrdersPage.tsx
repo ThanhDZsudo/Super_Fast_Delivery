@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import { OperationsLayout } from '../../layouts/OperationsLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
+import { FieldError } from '../../components/ui/FieldError';
+import { errorInputClass } from '../../validation/schemas';
 import { canRescheduleFailedOrder } from '../../domain/stateMachine';
 import { SAMPLE_FAILED_PHOTO_SVG } from '../../data/seed';
 import { OrderStatusBadge, ToneBadge } from '../../components/ui/StatusBadge';
@@ -33,6 +35,7 @@ export function FailedOrdersPage() {
     failedQueue[0]?.id ?? '',
   );
   const [noteInput, setNoteInput] = useState('');
+  const [noteError, setNoteError] = useState<string | null>(null);
   const [reschedDate, setReschedDate] = useState('2026-12-22');
   const [reschedShift, setReschedShift] = useState('Sáng (08:00 - 11:30)');
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(
@@ -57,8 +60,15 @@ export function FailedOrdersPage() {
 
   const handleSaveNote = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedOrder || !noteInput.trim()) return;
-    addFailedCallNote(selectedOrder.id, noteInput);
+    if (!selectedOrder) return;
+    const clean = noteInput.trim();
+    if (clean.length < 3) {
+      setNoteError('Vui lòng nhập nội dung ghi chú tối thiểu 3 ký tự.');
+      document.getElementById('failed-note-input')?.focus();
+      return;
+    }
+    setNoteError(null);
+    addFailedCallNote(selectedOrder.id, clean);
     setNoteInput('');
   };
 
@@ -229,13 +239,17 @@ export function FailedOrdersPage() {
                         </div>
                       ))}
                     </div>
-                    <form onSubmit={handleSaveNote} className="flex gap-2 pt-1">
+                    <form noValidate onSubmit={handleSaveNote} className="flex gap-2 pt-1">
                       <input
+                        id="failed-note-input"
                         type="text"
                         value={noteInput}
-                        onChange={(e) => setNoteInput(e.target.value)}
+                        onChange={(e) => {
+                          setNoteInput(e.target.value);
+                          if (e.target.value.trim().length >= 3) setNoteError(null);
+                        }}
                         placeholder="Ghi chú nhanh sau khi gọi người nhận..."
-                        className="h-9 flex-1 rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs"
+                        className={`h-9 flex-1 rounded-lg border bg-white px-3 text-xs focus:outline-hidden ${errorInputClass(Boolean(noteError))}`}
                       />
                       <button
                         type="submit"
@@ -245,6 +259,7 @@ export function FailedOrdersPage() {
                         Lưu log
                       </button>
                     </form>
+                    <FieldError message={noteError ?? undefined} />
                   </div>
                 </div>
 

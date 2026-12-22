@@ -1,19 +1,17 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import {
-  ArrowLeft,
-  Eye,
-  EyeOff,
-  Lock,
-  Mail,
-  ShieldCheck,
-  Store,
-  Truck,
-  Warehouse,
-} from 'lucide-react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { ArrowLeft, Eye, EyeOff, Info, Lock, Mail } from 'lucide-react';
 import type { UserRole } from '../../types/domain';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import { BrandLogo } from '../../components/ui/BrandLogo';
+import { FieldError } from '../../components/ui/FieldError';
+import {
+  errorInputClass,
+  loginSchema,
+  type LoginFormValues,
+} from '../../validation/schemas';
 
 const ROLE_HOME: Record<UserRole, string> = {
   CUSTOMER: '/portal/dashboard',
@@ -23,31 +21,47 @@ const ROLE_HOME: Record<UserRole, string> = {
 };
 
 export function LoginPage() {
-  const { loginWithCredentials, loginDemoRole } = useOmniLogiXStore();
+  const { loginRemoteOrLocal } = useOmniLogiXStore();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
-  const [identifier, setIdentifier] = useState('shop.minhanh@omnilogix.vn');
-  const [password, setPassword] = useState('demo123');
   const [showPwd, setShowPwd] = useState(false);
-  const [remember, setRemember] = useState(true);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [forgotOpen, setForgotOpen] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
-    const res = loginWithCredentials(identifier, password);
+  const {
+    register,
+    handleSubmit,
+    setError,
+    formState: { errors, isSubmitting },
+  } = useForm<LoginFormValues>({
+    resolver: zodResolver(loginSchema),
+    mode: 'onTouched',
+    reValidateMode: 'onChange',
+    shouldFocusError: true,
+    defaultValues: {
+      identifier: '',
+      password: '',
+      rememberMe: true,
+    },
+  });
+
+  const onSubmit = async (values: LoginFormValues) => {
+    setServerError(null);
+    const res = await loginRemoteOrLocal(values.identifier, values.password);
     if (!res.ok || !res.data) {
-      setErrorMsg(res.error ?? 'Đăng nhập thất bại.');
+      if (res.fieldErrors) {
+        for (const [k, msg] of Object.entries(res.fieldErrors)) {
+          if (k === 'identifier' || k === 'password') {
+            setError(k, { type: 'server', message: msg });
+          }
+        }
+      }
+      setServerError(res.error ?? 'Đăng nhập thất bại.');
       return;
     }
     const redirect = searchParams.get('redirect');
     navigate(redirect || ROLE_HOME[res.data.role]);
-  };
-
-  const handleDemoSwitch = (role: UserRole) => {
-    loginDemoRole(role);
-    navigate(ROLE_HOME[role]);
   };
 
   return (
@@ -71,7 +85,6 @@ export function LoginPage() {
             </p>
           </div>
 
-          {/* Stylized Vietnam Road Freight Corridor Card */}
           <div className="rounded-2xl border border-white/15 bg-white/5 p-5 backdrop-blur-xs">
             <div className="flex items-center justify-between text-[11px] font-bold tracking-wider text-slate-300 uppercase">
               <span>TRỤC VẬN TẢI BẮC – TRUNG – NAM (QL1A &amp; CAO TỐC)</span>
@@ -165,11 +178,11 @@ export function LoginPage() {
         </div>
 
         <p className="text-xs text-[#94A3B8]">
-          © 2026 OmniLogiX Logistics Platform • Chuẩn bảo mật JWT &amp; RBAC
+          © 2026 Super Fast Delivery Platform • Chuẩn bảo mật JWT &amp; RBAC
         </p>
       </div>
 
-      {/* Right 48% Pure White Form */}
+      {/* Right 48% Pure White Form (Zero Quick Demo Buttons / Sample Credentials) */}
       <div className="flex flex-col justify-center bg-white p-8 lg:col-span-6 lg:px-20">
         <div className="mx-auto w-full max-w-[440px] space-y-5">
           <div className="flex justify-end">
@@ -187,17 +200,20 @@ export function LoginPage() {
               Đăng nhập hệ thống
             </h2>
             <p className="mt-1 text-sm text-[#475569]">
-              Nhập thông tin tài khoản để truy cập không gian làm việc theo vai trò của bạn.
+              Nhập Email hoặc Số điện thoại và Mật khẩu để truy cập Super Fast Delivery.
             </p>
           </div>
 
-          {errorMsg && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
-              {errorMsg}
+          {serverError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-[#DC2626]"
+            >
+              {serverError}
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <div>
               <label
                 htmlFor="login-identifier"
@@ -210,13 +226,13 @@ export function LoginPage() {
                 <input
                   id="login-identifier"
                   type="text"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="VD: shop.minhanh@omnilogix.vn hoặc 0987654321"
-                  className="h-11 w-full rounded-lg border border-[#CBD5E1] bg-white pr-3 pl-10 text-sm text-[#0F172A] focus:border-[#0F4C81] focus:outline-hidden"
-                  required
+                  autoComplete="username"
+                  placeholder="Nhập email hoặc số điện thoại 10 số"
+                  {...register('identifier')}
+                  className={`h-11 w-full rounded-lg border bg-white pr-3 pl-10 text-sm text-[#0F172A] focus:outline-hidden ${errorInputClass(Boolean(errors.identifier))}`}
                 />
               </div>
+              <FieldError message={errors.identifier?.message} />
             </div>
 
             <div>
@@ -231,10 +247,10 @@ export function LoginPage() {
                 <input
                   id="login-password"
                   type={showPwd ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="h-11 w-full rounded-lg border border-[#CBD5E1] bg-white pr-10 pl-10 text-sm text-[#0F172A] focus:border-[#0F4C81] focus:outline-hidden"
-                  required
+                  autoComplete="current-password"
+                  placeholder="Nhập mật khẩu tài khoản"
+                  {...register('password')}
+                  className={`h-11 w-full rounded-lg border bg-white pr-10 pl-10 text-sm text-[#0F172A] focus:outline-hidden ${errorInputClass(Boolean(errors.password))}`}
                 />
                 <button
                   type="button"
@@ -245,72 +261,53 @@ export function LoginPage() {
                   {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
+              <FieldError message={errors.password?.message} />
             </div>
 
             <div className="flex items-center justify-between text-xs">
               <label className="inline-flex items-center gap-2 text-[#475569]">
                 <input
                   type="checkbox"
-                  checked={remember}
-                  onChange={(e) => setRemember(e.target.checked)}
+                  {...register('rememberMe')}
                   className="rounded border-[#CBD5E1] text-[#0F4C81]"
                 />
                 Ghi nhớ đăng nhập
               </label>
-              <span className="font-semibold text-[#0F4C81]">Quên mật khẩu?</span>
+              <button
+                type="button"
+                onClick={() => setForgotOpen((v) => !v)}
+                className="font-semibold text-[#0F4C81] hover:underline"
+              >
+                Quên mật khẩu?
+              </button>
             </div>
+
+            {forgotOpen && (
+              <div className="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-[#0F4C81]">
+                Vui lòng liên hệ Admin tổng hoặc Admin phụ phụ trách bưu cục của bạn để được đặt lại mật khẩu an toàn.
+              </div>
+            )}
 
             <button
               type="submit"
-              className="h-12 w-full rounded-xl bg-[#F97316] text-sm font-bold text-white shadow-xs transition hover:bg-[#EA580C]"
+              disabled={isSubmitting}
+              className="h-12 w-full rounded-xl bg-[#F97316] text-sm font-bold text-white shadow-xs transition hover:bg-[#EA580C] disabled:opacity-60"
             >
-              Đăng nhập
+              {isSubmitting ? 'Đang xác thực...' : 'Đăng nhập'}
             </button>
           </form>
 
-          {/* 4-Role Quick Demo Switcher */}
-          <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
-            <div className="text-[11px] font-bold tracking-wide text-[#475569] uppercase">
-              CHUYỂN NHANH TÀI KHOẢN THỬ NGHIỆM (4 VAI TRÒ)
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => handleDemoSwitch('CUSTOMER')}
-                className="flex h-10 items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#0F4C81] hover:border-[#0F4C81] hover:bg-[#EFF6FF]"
-              >
-                <Store className="h-3.5 w-3.5" />
-                Khách hàng (Shop)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDemoSwitch('OPERATIONS_STAFF')}
-                className="flex h-10 items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#0F4C81] hover:border-[#0F4C81] hover:bg-[#EFF6FF]"
-              >
-                <Warehouse className="h-3.5 w-3.5" />
-                Điều phối / NV Kho
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDemoSwitch('DRIVER')}
-                className="flex h-10 items-center justify-center gap-2 rounded-lg border border-[#FDBA74] bg-[#FFF7ED] px-3 text-xs font-semibold text-[#C2410C] hover:border-[#F97316]"
-              >
-                <Truck className="h-3.5 w-3.5" />
-                Tài xế Đường bộ
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDemoSwitch('ADMIN')}
-                className="flex h-10 items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#0F4C81] hover:border-[#0F4C81] hover:bg-[#EFF6FF]"
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Quản trị viên (Admin)
-              </button>
+          {/* Polite Activation Policy Note */}
+          <div className="flex items-start gap-2.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 text-xs leading-relaxed text-[#475569]">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#0F4C81]" />
+            <div>
+              Tài khoản <strong>Khách hàng (CUSTOMER)</strong> đăng ký và kích hoạt sử dụng ngay. Tài khoản{' '}
+              <strong>Tài xế (DRIVER)</strong> và <strong>Nhân viên Kho (OPERATIONS_STAFF)</strong> cần được Admin tổng hoặc Admin phụ thẩm định / cấp quyền trước khi sử dụng.
             </div>
           </div>
 
           <p className="text-center text-xs text-[#475569]">
-            Chưa có tài khoản OmniLogiX?{' '}
+            Chưa có tài khoản Super Fast Delivery?{' '}
             <Link to="/register" className="font-bold text-[#C2410C] hover:underline">
               Đăng ký ngay
             </Link>

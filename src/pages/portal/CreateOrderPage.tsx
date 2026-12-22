@@ -17,6 +17,8 @@ import type {
 } from '../../types/domain';
 import { CustomerLayout } from '../../layouts/CustomerLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
+import { FieldError } from '../../components/ui/FieldError';
+import { createOrderSchema, errorInputClass } from '../../validation/schemas';
 import {
   calculatePricingQuote,
   CARGO_LABELS,
@@ -90,6 +92,8 @@ export function CreateOrderPage() {
   const [pricingModel] = useState<PricingModel>('ZONE_WEIGHT');
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [hasSubmitted, setHasSubmitted] = useState(false);
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
 
   const customerTier = currentCustomerProfile?.tier ?? 'SHOP';
@@ -142,18 +146,70 @@ export function CreateOrderPage() {
   const destProv =
     state.provinces.find((p) => p.id === destProvinceId) ?? state.provinces[1];
 
+  const validateOrderForm = (overrides?: Partial<Record<string, unknown>>) => {
+    const payload = {
+      originProvinceId,
+      destProvinceId,
+      senderName: (currentUser?.fullName ?? 'Shop Thời Trang Minh Anh').trim(),
+      senderPhone: (currentUser?.phone ?? '0912345678').trim(),
+      senderAddress: senderAddress.trim(),
+      receiverName: receiverName.trim(),
+      receiverPhone: receiverPhone.trim(),
+      receiverAddress: receiverAddress.trim(),
+      lengthCm,
+      widthCm,
+      heightCm,
+      actualWeightKg,
+      cargoType,
+      serviceSpeed,
+      deliveryModel: deliveryModel === 'DROP_OFF_TO_DOOR' ? 'HUB_DROPOFF' : deliveryModel,
+      feePayer: feePayer === 'MONTHLY_DEBT' ? 'SENDER' : feePayer,
+      vehicleType,
+      pricingModel,
+      declaredValue,
+      codAmount,
+      ...overrides,
+    };
+    const parsed = createOrderSchema.safeParse(payload);
+    const errs: Record<string, string> = {};
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        const key = String(issue.path[0] ?? 'form');
+        if (!errs[key]) errs[key] = issue.message;
+      }
+    }
+    if (cargoType === 'HIGH_VALUE' && declaredValue <= 0) {
+      errs.declaredValue = 'Hàng giá trị cao bắt buộc nhập giá trị khai báo > 0';
+    }
+    return errs;
+  };
+
+  const handleFieldBlur = (field: string) => {
+    const errs = validateOrderForm();
+    setFieldErrors((prev) => ({ ...prev, [field]: errs[field] ?? '' }));
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setHasSubmitted(true);
+    const errs = validateOrderForm();
+    setFieldErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      const firstKey = Object.keys(errs)[0];
+      document.getElementById(`order-${firstKey}`)?.focus();
+      setErrorMsg('Vui lòng kiểm tra lại các trường đánh dấu đỏ.');
+      return;
+    }
     const res = createOrder({
       originProvinceId,
       destProvinceId,
-      senderName: currentUser?.fullName ?? 'Shop Thời Trang Minh Anh',
-      senderPhone: currentUser?.phone ?? '0912345678',
-      senderAddress,
-      receiverName,
-      receiverPhone,
-      receiverAddress,
+      senderName: (currentUser?.fullName ?? 'Shop Thời Trang Minh Anh').trim(),
+      senderPhone: (currentUser?.phone ?? '0912345678').trim(),
+      senderAddress: senderAddress.trim(),
+      receiverName: receiverName.trim(),
+      receiverPhone: receiverPhone.trim(),
+      receiverAddress: receiverAddress.trim(),
       lengthCm,
       widthCm,
       heightCm,
@@ -196,7 +252,7 @@ export function CreateOrderPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <form noValidate onSubmit={handleSubmit} className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           {/* LEFT 65% (8 cols) */}
           <div className="space-y-4 lg:col-span-8">
             {/* Card 1: Province Milestones & Address */}
@@ -251,11 +307,16 @@ export function CreateOrderPage() {
                       Địa chỉ chi tiết (Google Places)
                     </label>
                     <input
+                      id="order-senderAddress"
                       value={senderAddress}
-                      onChange={(e) => setSenderAddress(e.target.value)}
-                      className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-xs"
-                      required
+                      onBlur={() => handleFieldBlur('senderAddress')}
+                      onChange={(e) => {
+                        setSenderAddress(e.target.value);
+                        if (hasSubmitted) setFieldErrors(validateOrderForm({ senderAddress: e.target.value }));
+                      }}
+                      className={`h-10 w-full rounded-lg border px-2.5 text-xs focus:outline-hidden ${errorInputClass(Boolean(fieldErrors.senderAddress))}`}
                     />
+                    <FieldError message={fieldErrors.senderAddress || undefined} />
                   </div>
                 </div>
 
@@ -267,22 +328,32 @@ export function CreateOrderPage() {
                         Tên người nhận
                       </label>
                       <input
+                        id="order-receiverName"
                         value={receiverName}
-                        onChange={(e) => setReceiverName(e.target.value)}
-                        className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-xs"
-                        required
+                        onBlur={() => handleFieldBlur('receiverName')}
+                        onChange={(e) => {
+                          setReceiverName(e.target.value);
+                          if (hasSubmitted) setFieldErrors(validateOrderForm({ receiverName: e.target.value }));
+                        }}
+                        className={`h-10 w-full rounded-lg border px-2.5 text-xs focus:outline-hidden ${errorInputClass(Boolean(fieldErrors.receiverName))}`}
                       />
+                      <FieldError message={fieldErrors.receiverName || undefined} />
                     </div>
                     <div>
                       <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                         Số điện thoại
                       </label>
                       <input
+                        id="order-receiverPhone"
                         value={receiverPhone}
-                        onChange={(e) => setReceiverPhone(e.target.value)}
-                        className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-xs"
-                        required
+                        onBlur={() => handleFieldBlur('receiverPhone')}
+                        onChange={(e) => {
+                          setReceiverPhone(e.target.value);
+                          if (hasSubmitted) setFieldErrors(validateOrderForm({ receiverPhone: e.target.value }));
+                        }}
+                        className={`h-10 w-full rounded-lg border px-2.5 text-xs focus:outline-hidden ${errorInputClass(Boolean(fieldErrors.receiverPhone))}`}
                       />
+                      <FieldError message={fieldErrors.receiverPhone || undefined} />
                     </div>
                   </div>
                   <div>
@@ -312,13 +383,20 @@ export function CreateOrderPage() {
                       </span>
                     </div>
                     <input
+                      id="order-receiverAddress"
                       value={receiverAddress}
                       onFocus={() => setShowPlaceDropdown(true)}
-                      onBlur={() => setTimeout(() => setShowPlaceDropdown(false), 180)}
-                      onChange={(e) => setReceiverAddress(e.target.value)}
-                      className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-xs"
-                      required
+                      onBlur={() => {
+                        setTimeout(() => setShowPlaceDropdown(false), 180);
+                        handleFieldBlur('receiverAddress');
+                      }}
+                      onChange={(e) => {
+                        setReceiverAddress(e.target.value);
+                        if (hasSubmitted) setFieldErrors(validateOrderForm({ receiverAddress: e.target.value }));
+                      }}
+                      className={`h-10 w-full rounded-lg border px-2.5 text-xs focus:outline-hidden ${errorInputClass(Boolean(fieldErrors.receiverAddress))}`}
                     />
+                    <FieldError message={fieldErrors.receiverAddress || undefined} />
                     {showPlaceDropdown && (
                       <div className="absolute z-20 mt-1 w-full rounded-xl border border-[#CBD5E1] bg-white py-1 shadow-lg">
                         {RECEIVER_PLACES_HINTS.map((h) => (
@@ -415,14 +493,20 @@ export function CreateOrderPage() {
                     Tiền thu hộ COD (VNĐ)
                   </label>
                   <input
+                    id="order-codAmount"
                     type="number"
-                    min="0"
-                    max="100000000"
                     step="50000"
                     value={codAmount}
-                    onChange={(e) => setCodAmount(Number(e.target.value) || 0)}
-                    className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-sm font-semibold tabular-nums"
+                    onBlur={() => handleFieldBlur('codAmount')}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      const nextVal = Number.isNaN(val) ? 0 : val;
+                      setCodAmount(nextVal);
+                      if (hasSubmitted) setFieldErrors(validateOrderForm({ codAmount: nextVal }));
+                    }}
+                    className={`h-10 w-full rounded-lg border px-2.5 text-sm font-semibold tabular-nums focus:outline-hidden ${errorInputClass(Boolean(fieldErrors.codAmount))}`}
                   />
+                  <FieldError message={fieldErrors.codAmount || undefined} />
                 </div>
               </div>
             </section>

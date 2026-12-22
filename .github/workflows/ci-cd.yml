@@ -1,0 +1,103 @@
+name: Super Fast Delivery CI/CD
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-ci:
+    name: Backend Build & JUnit Tests (Spring Boot 3 + Flyway)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Run Flyway & Integration Tests
+        working-directory: backend
+        env:
+          SUPER_ADMIN_EMAIL: ${{ secrets.SUPER_ADMIN_EMAIL || 'ci-superadmin@superfast.vn' }}
+          SUPER_ADMIN_PASSWORD: ${{ secrets.SUPER_ADMIN_PASSWORD || 'CiSuperAdmin@2026!' }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET || 'ci-test-jwt-secret-key-at-least-64-characters-long-super-fast-delivery' }}
+        run: |
+          chmod +x mvnw
+          ./mvnw -B test
+
+      - name: Package Backend JAR
+        working-directory: backend
+        run: ./mvnw -B package -DskipTests
+
+      - name: Upload Backend JAR Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: superfast-backend-jar
+          path: backend/target/*.jar
+
+  frontend-ci:
+    name: Frontend Typecheck, Vitest & Vite Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npx tsc -b
+
+      - name: Run Vitest test suite
+        run: npx vitest run
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Upload Frontend Dist Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: superfast-frontend-dist
+          path: dist/
+
+  docker-package-check:
+    name: Container Build Verification (Backend & Frontend)
+    needs: [backend-ci, frontend-ci]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Backend Docker Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: false
+          tags: superfast-delivery-backend:${{ github.sha }}
+
+      - name: Build Frontend Docker Image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: superfast-delivery-frontend:${{ github.sha }}

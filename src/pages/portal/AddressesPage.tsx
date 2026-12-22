@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { CheckCircle2, MapPin, Plus, Trash2 } from 'lucide-react';
 import { CustomerLayout } from '../../layouts/CustomerLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
+import { FieldError } from '../../components/ui/FieldError';
+import { VN_PHONE_REGEX, VN_PHONE_MESSAGE, errorInputClass } from '../../validation/schemas';
 import { AddressPinMap } from '../../components/portal/AddressPinMap';
 import { ToneBadge } from '../../components/ui/StatusBadge';
 
@@ -39,9 +41,19 @@ export function AddressesPage() {
   const [lng, setLng] = useState(firstAddr?.lng ?? 105.782419);
   const [isDefault, setIsDefault] = useState(firstAddr?.isDefault ?? true);
   const [showSuggest, setShowSuggest] = useState(false);
+  const [addrErrors, setAddrErrors] = useState<Record<string, string>>({});
+  const [addrSubmitted, setAddrSubmitted] = useState(false);
 
   const selectedProv =
     state.provinces.find((p) => p.id === provinceId) ?? state.provinces[0];
+
+  const validateAddressFields = (lbl: string, ph: string, st: string) => {
+    const errs: Record<string, string> = {};
+    if (lbl.trim().length < 2) errs.label = 'Tên gợi nhớ tối thiểu 2 ký tự';
+    if (!VN_PHONE_REGEX.test(ph.trim())) errs.phone = VN_PHONE_MESSAGE;
+    if (st.trim().length < 5) errs.streetAddress = 'Địa chỉ chi tiết tối thiểu 5 ký tự';
+    return errs;
+  };
 
   const handleLoadNew = () => {
     setEditingId(undefined);
@@ -50,19 +62,29 @@ export function AddressesPage() {
     setPhone('');
     setStreetAddress('');
     setIsDefault(false);
+    setAddrErrors({});
+    setAddrSubmitted(false);
   };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    setAddrSubmitted(true);
+    const errs = validateAddressFields(label || contactName, phone, streetAddress);
+    setAddrErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      const firstKey = Object.keys(errs)[0];
+      document.getElementById(`addr-${firstKey}`)?.focus();
+      return;
+    }
     saveAddress({
       id: editingId,
       customerId: custId,
-      label: label || contactName,
-      contactName,
-      phone,
+      label: (label || contactName).trim(),
+      contactName: (contactName || label).trim(),
+      phone: phone.trim(),
       provinceId,
-      ward,
-      streetAddress,
+      ward: ward.trim(),
+      streetAddress: streetAddress.trim(),
       lat,
       lng,
       isDefault,
@@ -178,6 +200,7 @@ export function AddressesPage() {
             </div>
 
             <form
+              noValidate
               onSubmit={handleSave}
               className="space-y-3 rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-xs"
             >
@@ -190,22 +213,42 @@ export function AddressesPage() {
                     Tên gợi nhớ / Kho
                   </label>
                   <input
+                    id="addr-label"
                     value={label}
-                    onChange={(e) => setLabel(e.target.value)}
-                    className="h-9 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-xs"
-                    required
+                    onBlur={() => {
+                      const errs = validateAddressFields(label, phone, streetAddress);
+                      setAddrErrors((p) => ({ ...p, label: errs.label ?? '' }));
+                    }}
+                    onChange={(e) => {
+                      setLabel(e.target.value);
+                      if (addrSubmitted) {
+                        setAddrErrors(validateAddressFields(e.target.value, phone, streetAddress));
+                      }
+                    }}
+                    className={`h-9 w-full rounded-lg border px-2.5 text-xs focus:outline-hidden ${errorInputClass(Boolean(addrErrors.label))}`}
                   />
+                  <FieldError message={addrErrors.label || undefined} />
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                     Số điện thoại
                   </label>
                   <input
+                    id="addr-phone"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="h-9 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-xs"
-                    required
+                    onBlur={() => {
+                      const errs = validateAddressFields(label, phone, streetAddress);
+                      setAddrErrors((p) => ({ ...p, phone: errs.phone ?? '' }));
+                    }}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      if (addrSubmitted) {
+                        setAddrErrors(validateAddressFields(label, e.target.value, streetAddress));
+                      }
+                    }}
+                    className={`h-9 w-full rounded-lg border px-2.5 text-xs focus:outline-hidden ${errorInputClass(Boolean(addrErrors.phone))}`}
                   />
+                  <FieldError message={addrErrors.phone || undefined} />
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#475569]">
@@ -240,13 +283,23 @@ export function AddressesPage() {
                   Địa chỉ chi tiết (Google Places Autocomplete)
                 </label>
                 <input
+                  id="addr-streetAddress"
                   value={streetAddress}
                   onFocus={() => setShowSuggest(true)}
-                  onBlur={() => setTimeout(() => setShowSuggest(false), 180)}
-                  onChange={(e) => setStreetAddress(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-[#0F4C81] px-2.5 text-xs"
-                  required
+                  onBlur={() => {
+                    setTimeout(() => setShowSuggest(false), 180);
+                    const errs = validateAddressFields(label, phone, streetAddress);
+                    setAddrErrors((p) => ({ ...p, streetAddress: errs.streetAddress ?? '' }));
+                  }}
+                  onChange={(e) => {
+                    setStreetAddress(e.target.value);
+                    if (addrSubmitted) {
+                      setAddrErrors(validateAddressFields(label, phone, e.target.value));
+                    }
+                  }}
+                  className={`h-9 w-full rounded-lg border px-2.5 text-xs focus:outline-hidden ${errorInputClass(Boolean(addrErrors.streetAddress))}`}
                 />
+                <FieldError message={addrErrors.streetAddress || undefined} />
                 {showSuggest && (
                   <div className="absolute z-20 mt-1 w-full rounded-xl border border-[#CBD5E1] bg-white py-1 shadow-lg">
                     {GOOGLE_PLACES_MOCK.map((g) => (

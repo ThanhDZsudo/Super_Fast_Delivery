@@ -48,7 +48,7 @@ export const SAMPLE_EPOD_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(
     <rect x="65" y="42" width="190" height="122" rx="8" fill="#D97706" fill-opacity="0.22" stroke="#B45309" stroke-width="2"/>
     <path d="M65 78 L255 78" stroke="#B45309" stroke-width="2"/>
     <rect x="112" y="92" width="96" height="44" rx="4" fill="#FFFFFF" stroke="#0F172A"/>
-    <text x="160" y="112" font-family="monospace" font-size="10" text-anchor="middle" fill="#0F172A">OLX e-POD VERIFIED</text>
+    <text x="160" y="112" font-family="monospace" font-size="10" text-anchor="middle" fill="#0F172A">SFD e-POD VERIFIED</text>
     <text x="160" y="128" font-family="monospace" font-size="9" text-anchor="middle" fill="#16A34A">GPS CONFIRMED</text>
   </svg>`,
 )}`;
@@ -65,107 +65,167 @@ export const SAMPLE_FAILED_PHOTO_SVG = `data:image/svg+xml;utf8,${encodeURICompo
   </svg>`,
 )}`;
 
+// Precomputed salted SHA-256 digests (see src/utils/passwordHash.ts) — no plaintext passwords in client bundle
+const SEED_SUBADMIN_HASH = 'sha256$136f914c96781b8766accd659b96bcfd2f1e52da1d9db818f67b944f443c8594';
+const SEED_CUSTOMER_HASH = 'sha256$cc35f135d2ab5aa83198250a7b3fcb4e038430c25d70d43525f74f1b3faa7292';
+const SEED_STAFF_HASH = 'sha256$f67b51091adea41f516434e59cdf24372a39ca2b0d527fbca42d3dd18f8909ca';
+const SEED_DRIVER_HASH = 'sha256$8169bfd55080c275cc664f59c00e0e02a2b127f221e6471f428ebd235e52a6da';
+
 export function createInitialSeedState(): OmniLogiXState {
   const users: User[] = [
     {
       id: 'user-cust-shop',
-      email: 'shop.minhanh@omnilogix.vn',
+      email: 'shop.minhanh@superfast.vn',
       phone: '0912345678',
       fullName: 'Shop Thời Trang Minh Anh',
-      passwordHash: 'demo123',
+      passwordHash: SEED_CUSTOMER_HASH,
       role: 'CUSTOMER',
       accountStatus: 'ACTIVE',
     },
     {
       id: 'user-cust-b2b',
-      email: 'vietduc.b2b@omnilogix.vn',
+      email: 'vietduc.b2b@superfast.vn',
       phone: '0903456789',
       fullName: 'Công ty Điện máy Việt Đức',
-      passwordHash: 'demo123',
+      passwordHash: SEED_CUSTOMER_HASH,
       role: 'CUSTOMER',
       accountStatus: 'ACTIVE',
     },
     {
       id: 'user-ops-1',
-      email: 'tuan.ops@omnilogix.vn',
+      email: 'tuan.ops@superfast.vn',
       phone: '0988112233',
       fullName: 'Phạm Minh Tuấn (Điều phối)',
-      passwordHash: 'demo123',
+      passwordHash: SEED_STAFF_HASH,
       role: 'OPERATIONS_STAFF',
       accountStatus: 'ACTIVE',
       assignedHubId: 'hub-hn-01',
     },
     {
       id: 'user-drv-1',
-      email: 'hung.driver@omnilogix.vn',
+      email: 'hung.driver@superfast.vn',
       phone: '0912345670',
       fullName: 'Nguyễn Văn Hùng',
-      passwordHash: 'demo123',
+      passwordHash: SEED_DRIVER_HASH,
       role: 'DRIVER',
       accountStatus: 'ACTIVE',
     },
     {
       id: 'user-drv-2',
-      email: 'thang.driver@omnilogix.vn',
+      email: 'thang.driver@superfast.vn',
       phone: '0988776655',
       fullName: 'Trần Đức Thắng',
-      passwordHash: 'demo123',
+      passwordHash: SEED_DRIVER_HASH,
       role: 'DRIVER',
       accountStatus: 'ACTIVE',
     },
     {
       id: 'user-drv-3',
-      email: 'tuan.bike@omnilogix.vn',
+      email: 'tuan.bike@superfast.vn',
       phone: '0977223344',
       fullName: 'Phạm Minh Tuấn (Xe máy)',
-      passwordHash: 'demo123',
+      passwordHash: SEED_DRIVER_HASH,
       role: 'DRIVER',
       accountStatus: 'ACTIVE',
     },
     {
       id: 'user-drv-4',
-      email: 'nam.truck2t@omnilogix.vn',
+      email: 'nam.truck2t@superfast.vn',
       phone: '0966554433',
       fullName: 'Lê Hoàng Nam',
-      passwordHash: 'demo123',
+      passwordHash: SEED_DRIVER_HASH,
       role: 'DRIVER',
       accountStatus: 'ACTIVE',
     },
     {
       id: 'user-drv-pending-1',
-      email: 'hai.pending@omnilogix.vn',
+      email: 'hai.pending@superfast.vn',
       phone: '0918445566',
       fullName: 'Ngô Quang Hải',
-      passwordHash: 'demo123',
+      passwordHash: SEED_DRIVER_HASH,
       role: 'DRIVER',
       accountStatus: 'PENDING_APPROVAL',
     },
     {
       id: 'user-drv-pending-2',
-      email: 'son.pending@omnilogix.vn',
+      email: 'son.pending@superfast.vn',
       phone: '0905889911',
       fullName: 'Đinh Văn Sơn',
-      passwordHash: 'demo123',
+      passwordHash: SEED_DRIVER_HASH,
       role: 'DRIVER',
       accountStatus: 'PENDING_APPROVAL',
     },
     {
       id: 'user-drv-locked',
-      email: 'quan.locked@omnilogix.vn',
+      email: 'quan.locked@superfast.vn',
       phone: '0977112233',
       fullName: 'Lê Minh Quân',
-      passwordHash: 'demo123',
+      passwordHash: SEED_DRIVER_HASH,
       role: 'DRIVER',
       accountStatus: 'LOCKED',
+      rejectionReason: 'GPLX hết hạn — cần cập nhật bổ sung.',
     },
     {
-      id: 'user-admin',
-      email: 'admin.thanh@omnilogix.vn',
-      phone: '0909000111',
-      fullName: 'Nguyễn Tiến Thành',
-      passwordHash: 'demo123',
+      id: 'user-super-admin',
+      email: 'thanhadmink6@gmail.com',
+      phone: '0909000001',
+      fullName: 'Admin Tổng Super Fast Delivery',
+      passwordHash: '__BACKEND_MANAGED__',
       role: 'ADMIN',
       accountStatus: 'ACTIVE',
+      isSuperAdmin: true,
+      permissions: [
+        'MANAGE_DRIVERS',
+        'MANAGE_STAFF',
+        'MANAGE_HUBS',
+        'MANAGE_PRICING',
+        'MANAGE_COD',
+        'VIEW_REPORTS',
+      ],
+      mustChangePassword: false,
+      managedRegion: 'ALL',
+    },
+    {
+      id: 'user-sub-01',
+      email: 'subadmin.north@superfast.vn',
+      phone: '0909000101',
+      fullName: 'Trần Quốc Bảo (Admin phụ Miền Bắc)',
+      passwordHash: SEED_SUBADMIN_HASH,
+      role: 'ADMIN',
+      accountStatus: 'ACTIVE',
+      isSuperAdmin: false,
+      permissions: ['MANAGE_DRIVERS', 'MANAGE_STAFF'],
+      mustChangePassword: false,
+      managedRegion: 'NORTH',
+      assignedHubId: 'hub-hn-01',
+    },
+    {
+      id: 'user-sub-02',
+      email: 'subadmin.finance@superfast.vn',
+      phone: '0909000102',
+      fullName: 'Lê Thu Hà (Admin phụ Kế toán COD)',
+      passwordHash: SEED_SUBADMIN_HASH,
+      role: 'ADMIN',
+      accountStatus: 'ACTIVE',
+      isSuperAdmin: false,
+      permissions: ['MANAGE_COD', 'VIEW_REPORTS'],
+      mustChangePassword: false,
+      managedRegion: 'ALL',
+      assignedHubId: 'hub-hcm-01',
+    },
+    {
+      id: 'user-sub-03',
+      email: 'subadmin.central@superfast.vn',
+      phone: '0909000103',
+      fullName: 'Võ Minh Khoa (Admin phụ Miền Trung)',
+      passwordHash: SEED_SUBADMIN_HASH,
+      role: 'ADMIN',
+      accountStatus: 'ACTIVE',
+      isSuperAdmin: false,
+      permissions: ['MANAGE_HUBS', 'MANAGE_PRICING'],
+      mustChangePassword: false,
+      managedRegion: 'CENTRAL',
+      assignedHubId: 'hub-dn-01',
     },
   ];
 
@@ -384,7 +444,7 @@ export function createInitialSeedState(): OmniLogiXState {
   const orders: Order[] = [
     {
       id: 'ord-1',
-      waybillCode: 'OLX-2612-88412',
+      waybillCode: 'SFD-2612-88412',
       customerId: 'user-cust-shop',
       originProvinceId: 'prov-hn',
       destProvinceId: 'prov-dn',
@@ -428,7 +488,7 @@ export function createInitialSeedState(): OmniLogiXState {
     },
     {
       id: 'ord-2',
-      waybillCode: 'OLX-2612-90124',
+      waybillCode: 'SFD-2612-90124',
       customerId: 'user-cust-shop',
       originProvinceId: 'prov-hn',
       destProvinceId: 'prov-hn',
@@ -472,8 +532,8 @@ export function createInitialSeedState(): OmniLogiXState {
     },
     {
       id: 'ord-3',
-      waybillCode: 'OLX-2612-88390',
-      customerId: 'user-cust-shop',
+      waybillCode: 'SFD-2612-88390',
+      customerId: 'user-cust-03',
       originProvinceId: 'prov-hn',
       destProvinceId: 'prov-hcm',
       senderName: 'Shop Thời Trang Minh Anh',
@@ -516,7 +576,7 @@ export function createInitialSeedState(): OmniLogiXState {
     },
     {
       id: 'ord-4',
-      waybillCode: 'OLX-2612-88501',
+      waybillCode: 'SFD-2612-88501',
       customerId: 'user-cust-shop',
       originProvinceId: 'prov-hn',
       destProvinceId: 'prov-dn',
@@ -560,7 +620,7 @@ export function createInitialSeedState(): OmniLogiXState {
     },
     {
       id: 'ord-5',
-      waybillCode: 'OLX-2612-88419',
+      waybillCode: 'SFD-2612-88419',
       customerId: 'user-cust-shop',
       originProvinceId: 'prov-hn',
       destProvinceId: 'prov-dn',
@@ -604,7 +664,7 @@ export function createInitialSeedState(): OmniLogiXState {
     },
     {
       id: 'ord-6',
-      waybillCode: 'OLX-2612-85210',
+      waybillCode: 'SFD-2612-85210',
       customerId: 'user-cust-shop',
       originProvinceId: 'prov-hn',
       destProvinceId: 'prov-dn',
@@ -651,7 +711,7 @@ export function createInitialSeedState(): OmniLogiXState {
     },
     {
       id: 'ord-7',
-      waybillCode: 'OLX-2612-84905',
+      waybillCode: 'SFD-2612-84905',
       customerId: 'user-cust-b2b',
       originProvinceId: 'prov-hcm',
       destProvinceId: 'prov-dn',
@@ -698,7 +758,7 @@ export function createInitialSeedState(): OmniLogiXState {
     },
     {
       id: 'ord-8',
-      waybillCode: 'OLX-2612-88011',
+      waybillCode: 'SFD-2612-88011',
       customerId: 'user-cust-b2b',
       originProvinceId: 'prov-hcm',
       destProvinceId: 'prov-ct',
@@ -742,8 +802,8 @@ export function createInitialSeedState(): OmniLogiXState {
     },
     {
       id: 'ord-9',
-      waybillCode: 'OLX-2612-80112',
-      customerId: 'user-cust-shop',
+      waybillCode: 'SFD-2612-80112',
+      customerId: 'user-cust-04',
       originProvinceId: 'prov-hn',
       destProvinceId: 'prov-dn',
       senderName: 'Shop Thời Trang Minh Anh',
@@ -786,8 +846,8 @@ export function createInitialSeedState(): OmniLogiXState {
     },
     {
       id: 'ord-10',
-      waybillCode: 'OLX-2612-88620',
-      customerId: 'user-cust-shop',
+      waybillCode: 'SFD-2612-88620',
+      customerId: 'user-cust-05',
       originProvinceId: 'prov-hn',
       destProvinceId: 'prov-hp',
       senderName: 'Shop Thời Trang Minh Anh',
@@ -835,7 +895,7 @@ export function createInitialSeedState(): OmniLogiXState {
     {
       id: 'leg-88412-1',
       orderId: 'ord-1',
-      waybillCode: 'OLX-2612-88412',
+      waybillCode: 'SFD-2612-88412',
       legSequence: 1,
       legType: 'FIRST_MILE',
       fromProvinceId: 'prov-hn',
@@ -854,7 +914,7 @@ export function createInitialSeedState(): OmniLogiXState {
     {
       id: 'leg-88412-2',
       orderId: 'ord-1',
-      waybillCode: 'OLX-2612-88412',
+      waybillCode: 'SFD-2612-88412',
       legSequence: 2,
       legType: 'INTER_PROVINCE',
       fromProvinceId: 'prov-hn',
@@ -878,7 +938,7 @@ export function createInitialSeedState(): OmniLogiXState {
     {
       id: 'leg-88412-3',
       orderId: 'ord-1',
-      waybillCode: 'OLX-2612-88412',
+      waybillCode: 'SFD-2612-88412',
       legSequence: 3,
       legType: 'LAST_MILE',
       fromProvinceId: 'prov-dn',
@@ -893,7 +953,7 @@ export function createInitialSeedState(): OmniLogiXState {
     {
       id: 'leg-90124-2',
       orderId: 'ord-2',
-      waybillCode: 'OLX-2612-90124',
+      waybillCode: 'SFD-2612-90124',
       legSequence: 2,
       legType: 'LAST_MILE',
       fromProvinceId: 'prov-hn',
@@ -917,7 +977,7 @@ export function createInitialSeedState(): OmniLogiXState {
     {
       id: 'leg-88390-3',
       orderId: 'ord-3',
-      waybillCode: 'OLX-2612-88390',
+      waybillCode: 'SFD-2612-88390',
       legSequence: 3,
       legType: 'LAST_MILE',
       fromProvinceId: 'prov-hcm',
@@ -941,7 +1001,7 @@ export function createInitialSeedState(): OmniLogiXState {
     {
       id: 'leg-88501-1',
       orderId: 'ord-4',
-      waybillCode: 'OLX-2612-88501',
+      waybillCode: 'SFD-2612-88501',
       legSequence: 1,
       legType: 'FIRST_MILE',
       fromProvinceId: 'prov-hn',
@@ -955,7 +1015,7 @@ export function createInitialSeedState(): OmniLogiXState {
     {
       id: 'leg-88419-2',
       orderId: 'ord-5',
-      waybillCode: 'OLX-2612-88419',
+      waybillCode: 'SFD-2612-88419',
       legSequence: 2,
       legType: 'INTER_PROVINCE',
       fromProvinceId: 'prov-hn',
@@ -969,7 +1029,7 @@ export function createInitialSeedState(): OmniLogiXState {
     {
       id: 'leg-88620-2',
       orderId: 'ord-10',
-      waybillCode: 'OLX-2612-88620',
+      waybillCode: 'SFD-2612-88620',
       legSequence: 2,
       legType: 'LAST_MILE',
       fromProvinceId: 'prov-hp',
@@ -984,7 +1044,7 @@ export function createInitialSeedState(): OmniLogiXState {
     {
       id: 'leg-hn-hcm-assign',
       orderId: 'ord-5',
-      waybillCode: 'OLX-2612-88419',
+      waybillCode: 'SFD-2612-88419',
       legSequence: 3,
       legType: 'INTER_PROVINCE',
       fromProvinceId: 'prov-hn',
@@ -1049,7 +1109,7 @@ export function createInitialSeedState(): OmniLogiXState {
       location: 'Diễn Châu, Nghệ An (Cao tốc Bắc – Nam)',
       createdAt: '2026-12-21T08:30:00+07:00',
     },
-    // Order 2: OLX-2612-90124 (Nội thành Hà Nội -> Cầu Giấy)
+    // Order 2: SFD-2612-90124 (Nội thành Hà Nội -> Cầu Giấy)
     {
       id: 'hist-ord2-4',
       orderId: 'ord-2',
@@ -1090,7 +1150,7 @@ export function createInitialSeedState(): OmniLogiXState {
       location: 'Hoàn Kiếm, Hà Nội',
       createdAt: '2026-12-21T07:30:00+07:00',
     },
-    // Order 3: OLX-2612-88390 (Delivered HN -> HCM)
+    // Order 3: SFD-2612-88390 (Delivered HN -> HCM)
     {
       id: 'hist-ord3-4',
       orderId: 'ord-3',
@@ -1131,7 +1191,7 @@ export function createInitialSeedState(): OmniLogiXState {
       location: 'Cầu Giấy, Hà Nội',
       createdAt: '2026-12-17T08:00:00+07:00',
     },
-    // Order 6: OLX-2612-85210 (Delivery failed)
+    // Order 6: SFD-2612-85210 (Delivery failed)
     {
       id: 'hist-ord6-3',
       orderId: 'ord-6',
@@ -1330,6 +1390,227 @@ export function createInitialSeedState(): OmniLogiXState {
       createdAt: '21/12/2026 • 09:38',
     },
   ];
+
+  const allStatuses: Order['status'][] = [
+    'CREATED',
+    'PICKUP_REQUESTED',
+    'PICKED_UP',
+    'IN_ORIGIN_HUB',
+    'LINEHAUL_IN_TRANSIT',
+    'IN_TRANSIT_HUB',
+    'IN_DEST_HUB',
+    'OUT_FOR_DELIVERY',
+    'DELIVERED',
+    'DELIVERY_FAILED',
+    'RETURNING',
+    'RETURNED',
+    'CANCELLED',
+  ];
+  const vehicleCycle: DriverProfile['vehicleType'][] = [
+    'MOTORBIKE',
+    'VAN',
+    'TRUCK_2T',
+    'TRUCK_5T',
+    'TRUCK_CONTAINER',
+  ];
+  const custTiers: CustomerProfile['tier'][] = ['INDIVIDUAL', 'SHOP', 'ENTERPRISE'];
+
+  for (let i = 3; i <= 18; i++) {
+    const id = `user-cust-${String(i).padStart(2, '0')}`;
+    const tier = custTiers[(i - 1) % 3];
+    const fullName =
+      tier === 'ENTERPRISE'
+        ? `Doanh nghiệp B2B Đối tác ${String(i).padStart(2, '0')}`
+        : tier === 'SHOP'
+          ? `Shop TMĐT Minh Anh ${String(i).padStart(2, '0')}`
+          : `Nguyễn Văn Khách ${String(i).padStart(2, '0')}`;
+    users.push({
+      id,
+      email: `khachhang${String(i).padStart(2, '0')}@superfast.vn`,
+      phone: `0912000${String(i).padStart(3, '0')}`,
+      fullName,
+      passwordHash: SEED_CUSTOMER_HASH,
+      role: 'CUSTOMER',
+      accountStatus: 'ACTIVE',
+    });
+    customerProfiles.push({
+      id: `cp-cust-${String(i).padStart(2, '0')}`,
+      userId: id,
+      tier,
+      companyName: fullName,
+      taxCode: tier === 'ENTERPRISE' ? `0108840${String(i).padStart(3, '0')}` : undefined,
+      discountRate: tier === 'ENTERPRISE' ? 15 : tier === 'SHOP' ? 8 : 0,
+      creditLimit: tier === 'ENTERPRISE' ? 50_000_000 : 0,
+      currentDebt: tier === 'ENTERPRISE' ? 8_500_000 : 0,
+      bankName: i % 2 === 0 ? 'Techcombank' : 'Vietcombank',
+      bankAccountNumber: `190345678${String(i).padStart(4, '0')}`,
+    });
+  }
+
+  for (let i = 2; i <= 18; i++) {
+    const hub = INITIAL_HUBS[(i - 1) % Math.min(INITIAL_HUBS.length, 9)];
+    const status: User['accountStatus'] =
+      i <= 12 ? 'ACTIVE' : i <= 16 ? 'PENDING_APPROVAL' : 'LOCKED';
+    users.push({
+      id: `user-staff-${String(i).padStart(2, '0')}`,
+      email: `nhanvien${String(i).padStart(2, '0')}@superfast.vn`,
+      phone: `0988100${String(i).padStart(3, '0')}`,
+      fullName: `Nhân viên Kho ${String(i).padStart(2, '0')} (${hub.provinceName})`,
+      passwordHash: SEED_STAFF_HASH,
+      role: 'OPERATIONS_STAFF',
+      accountStatus: status,
+      assignedHubId: hub.id,
+      rejectionReason:
+        status === 'LOCKED' ? 'Tài khoản tạm ngưng do chuyển công tác.' : undefined,
+    });
+  }
+
+  for (let i = 8; i <= 18; i++) {
+    const prov = PROVINCES_63[(i * 2) % Math.min(PROVINCES_63.length, 15)];
+    const hub =
+      INITIAL_HUBS.find((h) => h.provinceId === prov.id) ?? INITIAL_HUBS[0];
+    const vt = vehicleCycle[(i - 1) % vehicleCycle.length];
+    const status: User['accountStatus'] =
+      i <= 14 ? 'ACTIVE' : i <= 17 ? 'PENDING_APPROVAL' : 'LOCKED';
+    const userId = `user-drv-${String(i).padStart(2, '0')}`;
+    users.push({
+      id: userId,
+      email: `taixe${String(i).padStart(2, '0')}@superfast.vn`,
+      phone: `0977200${String(i).padStart(3, '0')}`,
+      fullName: `Tài xế ${String(i).padStart(2, '0')} (${prov.name})`,
+      passwordHash: SEED_DRIVER_HASH,
+      role: 'DRIVER',
+      accountStatus: status,
+      assignedHubId: hub.id,
+      rejectionReason:
+        status === 'LOCKED' ? 'GPLX hết hạn — cần cập nhật bổ sung.' : undefined,
+    });
+    driverProfiles.push({
+      id: `drv-${String(i).padStart(2, '0')}`,
+      userId,
+      homeProvinceId: prov.id,
+      homeHubId: hub.id,
+      vehicleType: vt,
+      plateNumber: `29H-${100 + i * 7}.${10 + i}`,
+      licenseNumber: `01019500${String(i).padStart(4, '0')}`,
+      maxWeightKg:
+        vt === 'MOTORBIKE'
+          ? 50
+          : vt === 'VAN'
+            ? 800
+            : vt === 'TRUCK_2T'
+              ? 2000
+              : vt === 'TRUCK_5T'
+                ? 5000
+                : 28000,
+      maxVolumeCbm:
+        vt === 'MOTORBIKE'
+          ? 0.25
+          : vt === 'VAN'
+            ? 5
+            : vt === 'TRUCK_2T'
+              ? 10
+              : vt === 'TRUCK_5T'
+                ? 22
+                : 65,
+      isAvailable: status === 'ACTIVE',
+      gplxDocName: `gplx_drv_${String(i).padStart(2, '0')}.jpg`,
+      vehicleDocName: `dang_kiem_${String(i).padStart(2, '0')}.jpg`,
+      submittedAt: '20/12/2026',
+    });
+  }
+
+  const seedCustomers = users.filter((u) => u.role === 'CUSTOMER');
+  let seq = 11;
+  seedCustomers.forEach((cust, cIdx) => {
+    const existingCount = orders.filter((o) => o.customerId === cust.id).length;
+    for (let k = existingCount; k < 5; k++) {
+      const origin = PROVINCES_63[(cIdx * 2) % PROVINCES_63.length];
+      const dest = PROVINCES_63[(cIdx * 2 + k + 5) % PROVINCES_63.length];
+      const status: Order['status'] =
+        k === 4 ? 'DELIVERED' : allStatuses[(seq - 1) % allStatuses.length];
+      const vt = vehicleCycle[(seq - 1) % vehicleCycle.length];
+      const codAmount =
+        status === 'DELIVERED' || seq % 2 === 0 ? 600_000 + seq * 50_000 : 0;
+      const fee = 58_000 + seq * 3_500;
+      const ordId = `ord-seed-${String(seq).padStart(3, '0')}`;
+      const waybillCode = `SFD-2612-${80000 + seq}`;
+
+      orders.push({
+        id: ordId,
+        waybillCode,
+        customerId: cust.id,
+        originProvinceId: origin.id,
+        destProvinceId: dest.id,
+        senderName: cust.fullName,
+        senderPhone: cust.phone,
+        senderAddress: `${20 + seq} Xuân Thủy, ${origin.name}`,
+        receiverName: `Người nhận #${seq}`,
+        receiverPhone: `0905110${String(seq).padStart(3, '0')}`,
+        receiverAddress: `${100 + seq} Lê Duẩn, ${dest.name}`,
+        receiverLat: dest.centerLat,
+        receiverLng: dest.centerLng,
+        lengthCm: 40,
+        widthCm: 30,
+        heightCm: 25,
+        actualWeightKg: 5 + k * 2.5,
+        chargeableWeightKg: 7.5 + k * 2.5,
+        cargoType: 'NORMAL',
+        serviceSpeed: k % 2 === 0 ? 'FAST' : 'STANDARD',
+        deliveryModel: 'DOOR_TO_DOOR',
+        feePayer: 'SENDER',
+        vehicleType: vt,
+        pricingModel: 'ZONE_WEIGHT',
+        zoneType: origin.id === dest.id ? 'INTRA_PROVINCE' : 'INTER_REGION',
+        standardDistanceKm: 760,
+        declaredValue: 2_000_000,
+        codAmount,
+        baseFreightFee: fee,
+        speedSurcharge: 0,
+        cargoSurcharge: 0,
+        fuelSurcharge: 3500,
+        discountAmount: 0,
+        insuranceFee: 0,
+        codFee: codAmount > 0 ? 10000 : 0,
+        totalShippingFee: fee + 3500 + (codAmount > 0 ? 10000 : 0),
+        status,
+        failedAttempts: status === 'DELIVERY_FAILED' ? 2 : 0,
+        codSettlementId: null,
+        etaLabel: status === 'DELIVERED' ? 'Đã giao • Chờ COD' : '22/12/2026',
+        createdAt: '2026-12-20T09:00:00+07:00',
+        updatedAt: '2026-12-21T10:00:00+07:00',
+      });
+
+      shipmentLegs.push({
+        id: `leg-seed-${seq}`,
+        orderId: ordId,
+        waybillCode,
+        legSequence: 1,
+        legType: origin.id === dest.id ? 'LAST_MILE' : 'INTER_PROVINCE',
+        fromProvinceId: origin.id,
+        toProvinceId: dest.id,
+        fromLabel: `${20 + seq} Xuân Thủy, ${origin.name}`,
+        toLabel: `${100 + seq} Lê Duẩn, ${dest.name}`,
+        status: status === 'DELIVERED' ? 'COMPLETED' : 'PENDING',
+        selectedPolyline: [
+          [origin.centerLng, origin.centerLat],
+          [dest.centerLng, dest.centerLat],
+        ],
+      });
+
+      statusHistories.push({
+        id: `hist-seed-${seq}`,
+        orderId: ordId,
+        status,
+        title: `Cập nhật trạng thái (${status})`,
+        description: `Vận đơn ${waybillCode} tuyến ${origin.name} → ${dest.name}.`,
+        actorName: 'Hệ thống Super Fast Delivery',
+        location: dest.name,
+        createdAt: '2026-12-21T10:00:00+07:00',
+      });
+      seq++;
+    }
+  });
 
   return {
     provinces: PROVINCES_63,

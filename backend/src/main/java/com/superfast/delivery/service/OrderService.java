@@ -1,0 +1,181 @@
+package com.superfast.delivery.service;
+
+import com.superfast.delivery.dto.OrderDtos;
+import com.superfast.delivery.entity.OrderEntity;
+import com.superfast.delivery.entity.OrderStatusHistoryEntity;
+import com.superfast.delivery.entity.ProvinceEntity;
+import com.superfast.delivery.entity.ShipmentLegEntity;
+import com.superfast.delivery.exception.ApiExceptions;
+import com.superfast.delivery.repository.OrderRepository;
+import com.superfast.delivery.repository.OrderStatusHistoryRepository;
+import com.superfast.delivery.repository.ProvinceRepository;
+import com.superfast.delivery.repository.ShipmentLegRepository;
+import com.superfast.delivery.security.UserPrincipal;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+
+@Service
+public class OrderService {
+
+    private final OrderRepository orderRepository;
+    private final ShipmentLegRepository legRepository;
+    private final OrderStatusHistoryRepository historyRepository;
+    private final ProvinceRepository provinceRepository;
+    private final RateLimitService rateLimitService;
+
+    public OrderService(
+            OrderRepository orderRepository,
+            ShipmentLegRepository legRepository,
+            OrderStatusHistoryRepository historyRepository,
+            ProvinceRepository provinceRepository,
+            RateLimitService rateLimitService) {
+        this.orderRepository = orderRepository;
+        this.legRepository = legRepository;
+        this.historyRepository = historyRepository;
+        this.provinceRepository = provinceRepository;
+        this.rateLimitService = rateLimitService;
+    }
+
+    @Transactional
+    public OrderEntity createSingleOrder(UserPrincipal customer, OrderDtos.CreateOrderRequest req) {
+        rateLimitService.checkSingleOrderLimit(customer.getId());
+        return persistOrder(customer, req);
+    }
+
+    @Transactional
+    public List<OrderEntity> importOrders(UserPrincipal customer, OrderDtos.BulkImportOrdersRequest req) {
+        rateLimitService.checkBulkImportLimit(customer.getId());
+        List<OrderEntity> created = new ArrayList<>();
+        for (OrderDtos.CreateOrderRequest item : req.orders()) {
+            created.add(persistOrder(customer, item));
+        }
+        return created;
+    }
+
+    public List<OrderEntity> listOrdersForUser(UserPrincipal principal) {
+        if ("CUSTOMER".equals(principal.getRole())) {
+            return orderRepository.findAllByCustomerIdOrderByCreatedAtDesc(principal.getId());
+        }
+        return orderRepository.findAll();
+    }
+
+    private OrderEntity persistOrder(UserPrincipal customer, OrderDtos.CreateOrderRequest req) {
+        ProvinceEntity origin = provinceRepository.findById(req.originProvinceId().trim())
+                .orElseThrow(() -> new ApiExceptions.BadRequestException(
+                        "Tỉnh gửi không tồn tại",
+                        Map.of("originProvinceId", "Mã Tỉnh gửi không hợp lệ")
+                ));
+        ProvinceEntity dest = provinceRepository.findById(req.destProvinceId().trim())
+                .orElseThrow(() -> new ApiExceptions.BadRequestException(
+                        "Tỉnh nhận không tồn tại",
+                        Map.of("destProvinceId", "Mã Tỉnh nhận không hợp lệ")
+                ));
+
+        if ("MOTORBIKE".equalsIgnoreCase(req.vehicleType())
+                && ("BULKY".equalsIgnoreCase(req.cargoType()) || req.actualWeightKg() > 50 || req.lengthCm() > 80)) {
+            throw new ApiExceptions.BadRequestException(
+                    "Xe máy bị khóa đối với hàng cồng kềnh hoặc vượt 50kg / 80cm.",
+                    Map.of("vehicleType", "Không thể chọn Xe máy cho kiện hàng này")
+            );
+        }
+
+        double volumetricKg = (req.lengthCm() * req.widthCm() * req.heightCm()) / 4000.0;
+        double chargeableKg = Math.round(Math.max(req.actualWeightKg(), volumetricKg) * 100.0) / 100.0;
+        String zoneType = origin.isRemote() || dest.isRemote()
+                ? "REMOTE"
+                : origin.getId().equals(dest.getId())
+                    ? "INTRA_PROVINCE"
+                    : origin.getRegion().equals(dest.getRegion()) ? "INTRA_REGION" : "INTER_REGION";
+
+        double distKm = estimateDistanceKm(origin, dest);
+        long baseFee = switch (zoneType) {
+            case "INTRA_PROVINCE" -> 22000L;
+            case "INTRA_REGION" -> 42000L;
+            default -> 65000L;
+        };
+        long fee = Math.round(baseFee + Math.max(0, chargeableKg - 2.0) * 8500.0);
+
+        String now = Instant.now().toString();
+        String code = "SFD-2612-" + ThreadLocalRandom.current().nextInt(10000, 99999);
+        OrderEntity order = new OrderEntity();
+        order.setId("ord-" + UUID.randomUUID().toString().substring(0, 8));
+        order.setWaybillCode(code);
+        order.setCustomerId(customer.getId());
+        order.setOriginProvinceId(origin.getId());
+        order.setDestProvinceId(dest.getId());
+        order.setSenderName(req.senderName().trim());
+        order.setSenderPhone(req.senderPhone().trim());
+        order.setSenderAddress(req.senderAddress().trim());
+        order.setReceiverName(req.receiverName().trim());
+        order.setReceiverPhone(req.receiverPhone().trim());
+        order.setReceiverAddress(req.receiverAddress().trim());
+        order.setReceiverLat(dest.getCenterLat());
+        order.setReceiverLng(dest.getCenterLng());
+        order.setLengthCm(req.lengthCm());
+        order.setWidthCm(req.widthCm());
+        order.setHeightCm(req.heightCm());
+        order.setActualWeightKg(req.actualWeightKg());
+        order.setChargeableWeightKg(chargeableKg);
+        order.setCargoType(req.cargoType().trim().toUpperCase());
+        order.setServiceSpeed(req.serviceSpeed().trim().toUpperCase());
+        order.setDeliveryModel(req.deliveryModel().trim().toUpperCase());
+        order.setFeePayer(req.feePayer().trim().toUpperCase());
+        order.setVehicleType(req.vehicleType().trim().toUpperCase());
+        order.setPricingModel(req.pricingModel().trim().toUpperCase());
+        order.setZoneType(zoneType);
+        order.setStandardDistanceKm(distKm);
+        order.setDeclaredValue(req.declaredValue() != null ? req.declaredValue() : BigDecimal.ZERO);
+        order.setCodAmount(req.codAmount() != null ? req.codAmount() : BigDecimal.ZERO);
+        order.setTotalShippingFee(BigDecimal.valueOf(fee));
+        order.setStatus("CREATED");
+        order.setFailedAttempts(0);
+        order.setEtaLabel("2–3 ngày");
+        order.setCreatedAt(now);
+        order.setUpdatedAt(now);
+        orderRepository.save(order);
+
+        ShipmentLegEntity leg = new ShipmentLegEntity();
+        leg.setId("leg-" + UUID.randomUUID().toString().substring(0, 8));
+        leg.setOrderId(order.getId());
+        leg.setWaybillCode(code);
+        leg.setLegSequence(1);
+        leg.setLegType(origin.getId().equals(dest.getId()) ? "LAST_MILE" : "FIRST_MILE");
+        leg.setFromProvinceId(origin.getId());
+        leg.setToProvinceId(dest.getId());
+        leg.setFromLabel(order.getSenderAddress());
+        leg.setToLabel(order.getReceiverAddress());
+        leg.setStatus("PENDING");
+        legRepository.save(leg);
+
+        OrderStatusHistoryEntity hist = new OrderStatusHistoryEntity();
+        hist.setId("hist-" + UUID.randomUUID().toString().substring(0, 8));
+        hist.setOrderId(order.getId());
+        hist.setStatus("CREATED");
+        hist.setTitle("Đơn hàng được khởi tạo (CREATED)");
+        hist.setDescription("Tạo vận đơn đường bộ Super Fast Delivery trực tuyến.");
+        hist.setActorName(customer.getFullName());
+        hist.setLocation(origin.getName());
+        hist.setCreatedAt(now);
+        historyRepository.save(hist);
+
+        return order;
+    }
+
+    private static double estimateDistanceKm(ProvinceEntity o, ProvinceEntity d) {
+        if (o.getId().equals(d.getId())) return 18.0;
+        double dLat = Math.toRadians(d.getCenterLat() - o.getCenterLat());
+        double dLng = Math.toRadians(d.getCenterLng() - o.getCenterLng());
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(o.getCenterLat())) * Math.cos(Math.toRadians(d.getCenterLat()))
+                * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return Math.round(6371.0 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.25);
+    }
+}

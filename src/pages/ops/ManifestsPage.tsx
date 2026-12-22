@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import { OperationsLayout } from '../../layouts/OperationsLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
+import { FieldError } from '../../components/ui/FieldError';
+import { errorInputClass } from '../../validation/schemas';
 import type { ManifestStatus } from '../../types/domain';
 import { ToneBadge, OrderStatusBadge } from '../../components/ui/StatusBadge';
 import { VEHICLE_LABELS } from '../../domain/pricing';
@@ -30,6 +32,7 @@ export function ManifestsPage() {
     state.manifests[0]?.id ?? '',
   );
   const [addCode, setAddCode] = useState('');
+  const [addCodeError, setAddCodeError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const filtered = useMemo(() => {
@@ -66,8 +69,15 @@ export function ManifestsPage() {
 
   const handleAddOrder = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeManifest || !addCode.trim()) return;
-    const res = addOrderToManifest(activeManifest.id, addCode.trim());
+    if (!activeManifest) return;
+    const clean = addCode.trim();
+    if (clean.length < 3) {
+      setAddCodeError('Vui lòng nhập mã vận đơn hợp lệ (VD: SFD-2612-88620).');
+      document.getElementById('manifest-add-code')?.focus();
+      return;
+    }
+    setAddCodeError(null);
+    const res = addOrderToManifest(activeManifest.id, clean);
     if (!res.ok) {
       setNotice({ ok: false, text: res.error || 'Không thể thêm đơn.' });
       return;
@@ -299,22 +309,29 @@ export function ManifestsPage() {
 
                 {/* Barcode add inside PACKING Manifest */}
                 {activeManifest.status === 'PACKING' && (
-                  <form onSubmit={handleAddOrder} className="mt-4 flex gap-2">
-                    <input
-                      type="text"
-                      value={addCode}
-                      onChange={(e) => setAddCode(e.target.value)}
-                      placeholder="Nhập mã vận đơn để xếp xe (VD: OLX-2612-88620)"
-                      className="h-9 flex-1 rounded-lg border border-[#CBD5E1] px-3 font-mono text-xs"
-                    />
-                    <button
-                      type="submit"
-                      className="inline-flex h-9 items-center gap-1 rounded-lg border border-[#0F4C81] px-3 text-xs font-bold text-[#0F4C81] hover:bg-[#EFF6FF]"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Thêm kiện
-                    </button>
-                  </form>
+                  <div className="mt-4">
+                    <form noValidate onSubmit={handleAddOrder} className="flex gap-2">
+                      <input
+                        id="manifest-add-code"
+                        type="text"
+                        value={addCode}
+                        onChange={(e) => {
+                          setAddCode(e.target.value);
+                          if (e.target.value.trim().length >= 3) setAddCodeError(null);
+                        }}
+                        placeholder="Nhập mã vận đơn để xếp xe (VD: SFD-2612-88620)"
+                        className={`h-9 flex-1 rounded-lg border px-3 font-mono text-xs focus:outline-hidden ${errorInputClass(Boolean(addCodeError))}`}
+                      />
+                      <button
+                        type="submit"
+                        className="inline-flex h-9 items-center gap-1 rounded-lg border border-[#0F4C81] px-3 text-xs font-bold text-[#0F4C81] hover:bg-[#EFF6FF]"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Thêm kiện
+                      </button>
+                    </form>
+                    <FieldError message={addCodeError ?? undefined} />
+                  </div>
                 )}
 
                 {/* Orders in Manifest */}

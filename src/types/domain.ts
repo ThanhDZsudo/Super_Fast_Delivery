@@ -91,6 +91,16 @@ export interface Hub {
   active: boolean;
 }
 
+export type AdminPermission =
+  | 'MANAGE_DRIVERS'
+  | 'MANAGE_STAFF'
+  | 'MANAGE_HUBS'
+  | 'MANAGE_PRICING'
+  | 'MANAGE_COD'
+  | 'VIEW_REPORTS';
+
+export type ManagedRegion = 'ALL' | 'NORTH' | 'CENTRAL' | 'SOUTH';
+
 export interface User {
   id: string;
   email: string;
@@ -100,6 +110,11 @@ export interface User {
   role: UserRole;
   accountStatus: AccountStatus;
   assignedHubId?: string;
+  isSuperAdmin?: boolean;
+  permissions?: AdminPermission[];
+  mustChangePassword?: boolean;
+  managedRegion?: ManagedRegion;
+  rejectionReason?: string;
 }
 
 export interface CustomerProfile {
@@ -320,7 +335,7 @@ export interface AuditLog {
   action: string;
   entity: string;
   detail: string;
-  category: 'PRICING' | 'SURCHARGE' | 'FLEET' | 'COD' | 'HUB';
+  category: 'PRICING' | 'SURCHARGE' | 'FLEET' | 'COD' | 'HUB' | 'STAFF' | 'ADMIN';
   createdAt: string;
 }
 

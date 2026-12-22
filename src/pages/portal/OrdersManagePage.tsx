@@ -4,6 +4,8 @@ import { Edit3, Plus, Printer, Search, Trash2 } from 'lucide-react';
 import type { OrderStatus } from '../../types/domain';
 import { CustomerLayout } from '../../layouts/CustomerLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
+import { FieldError } from '../../components/ui/FieldError';
+import { VN_PHONE_REGEX, VN_PHONE_MESSAGE, errorInputClass } from '../../validation/schemas';
 import { canEditOrCancelOrder } from '../../domain/stateMachine';
 import { formatVnd } from '../../utils/format';
 import { OrderStatusBadge } from '../../components/ui/StatusBadge';
@@ -17,12 +19,14 @@ export function OrdersManagePage() {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<OrderStatus | 'ALL'>('ALL');
   const [selectedOrderId, setSelectedOrderId] = useState<string>(
-    routeOrderId || state.orders.find((o) => o.waybillCode === 'OLX-2612-88412')?.id || state.orders[0]?.id || '',
+    routeOrderId || state.orders.find((o) => o.waybillCode === 'SFD-2612-88412')?.id || state.orders[0]?.id || '',
   );
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [printModalOpen, setPrintModalOpen] = useState(false);
   const [paperSize, setPaperSize] = useState<'A5' | 'A6'>('A6');
   const [editName, setEditName] = useState('');
+  const [editFieldErrors, setEditFieldErrors] = useState<Record<string, string>>({});
+  const [editSubmitted, setEditSubmitted] = useState(false);
 
   useEffect(() => {
     if (routeOrderId) {
@@ -62,16 +66,40 @@ export function OrdersManagePage() {
     setEditName(activeOrder.receiverName);
     setEditPhone(activeOrder.receiverPhone);
     setEditAddr(activeOrder.receiverAddress);
+    setEditFieldErrors({});
+    setEditSubmitted(false);
     setEditModalOpen(true);
+  };
+
+  const validateEditFields = (name: string, phone: string, addr: string) => {
+    const errs: Record<string, string> = {};
+    if (name.trim().length < 2 || name.trim().length > 120) {
+      errs.receiverName = 'Tên người nhận phải từ 2 đến 120 ký tự';
+    }
+    if (!VN_PHONE_REGEX.test(phone.trim())) {
+      errs.receiverPhone = VN_PHONE_MESSAGE;
+    }
+    if (addr.trim().length < 5 || addr.trim().length > 255) {
+      errs.receiverAddress = 'Địa chỉ nhận hàng tối thiểu 5 ký tự';
+    }
+    return errs;
   };
 
   const handleSaveEdit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeOrder) return;
+    setEditSubmitted(true);
+    const errs = validateEditFields(editName, editPhone, editAddr);
+    setEditFieldErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      const firstKey = Object.keys(errs)[0];
+      document.getElementById(`edit-${firstKey}`)?.focus();
+      return;
+    }
     const res = updateOrderReceiver(activeOrder.id, {
-      receiverName: editName,
-      receiverPhone: editPhone,
-      receiverAddress: editAddr,
+      receiverName: editName.trim(),
+      receiverPhone: editPhone.trim(),
+      receiverAddress: editAddr.trim(),
     });
     setFeedback({
       ok: res.ok,
@@ -300,33 +328,69 @@ export function OrdersManagePage() {
         onClose={() => setEditModalOpen(false)}
         title="Chỉnh sửa thông tin người nhận (FR-09)"
       >
-        <form onSubmit={handleSaveEdit} className="space-y-3">
+        <form noValidate onSubmit={handleSaveEdit} className="space-y-3">
           <div>
             <label className="mb-1 block text-xs font-medium">Tên người nhận</label>
             <input
+              id="edit-receiverName"
               value={editName}
-              onChange={(e) => setEditName(e.target.value)}
-              className="h-10 w-full rounded-lg border border-[#CBD5E1] px-3 text-sm"
-              required
+              onBlur={() => {
+                const errs = validateEditFields(editName, editPhone, editAddr);
+                setEditFieldErrors((p) => ({ ...p, receiverName: errs.receiverName ?? '' }));
+              }}
+              onChange={(e) => {
+                const v = e.target.value;
+                setEditName(v);
+                if (editSubmitted) {
+                  const errs = validateEditFields(v, editPhone, editAddr);
+                  setEditFieldErrors(errs);
+                }
+              }}
+              className={`h-10 w-full rounded-lg border px-3 text-sm focus:outline-hidden ${errorInputClass(Boolean(editFieldErrors.receiverName))}`}
             />
+            <FieldError message={editFieldErrors.receiverName || undefined} />
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium">Số điện thoại</label>
             <input
+              id="edit-receiverPhone"
               value={editPhone}
-              onChange={(e) => setEditPhone(e.target.value)}
-              className="h-10 w-full rounded-lg border border-[#CBD5E1] px-3 text-sm"
-              required
+              onBlur={() => {
+                const errs = validateEditFields(editName, editPhone, editAddr);
+                setEditFieldErrors((p) => ({ ...p, receiverPhone: errs.receiverPhone ?? '' }));
+              }}
+              onChange={(e) => {
+                const v = e.target.value;
+                setEditPhone(v);
+                if (editSubmitted) {
+                  const errs = validateEditFields(editName, v, editAddr);
+                  setEditFieldErrors(errs);
+                }
+              }}
+              className={`h-10 w-full rounded-lg border px-3 text-sm focus:outline-hidden ${errorInputClass(Boolean(editFieldErrors.receiverPhone))}`}
             />
+            <FieldError message={editFieldErrors.receiverPhone || undefined} />
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium">Địa chỉ nhận hàng</label>
             <input
+              id="edit-receiverAddress"
               value={editAddr}
-              onChange={(e) => setEditAddr(e.target.value)}
-              className="h-10 w-full rounded-lg border border-[#CBD5E1] px-3 text-sm"
-              required
+              onBlur={() => {
+                const errs = validateEditFields(editName, editPhone, editAddr);
+                setEditFieldErrors((p) => ({ ...p, receiverAddress: errs.receiverAddress ?? '' }));
+              }}
+              onChange={(e) => {
+                const v = e.target.value;
+                setEditAddr(v);
+                if (editSubmitted) {
+                  const errs = validateEditFields(editName, editPhone, v);
+                  setEditFieldErrors(errs);
+                }
+              }}
+              className={`h-10 w-full rounded-lg border px-3 text-sm focus:outline-hidden ${errorInputClass(Boolean(editFieldErrors.receiverAddress))}`}
             />
+            <FieldError message={editFieldErrors.receiverAddress || undefined} />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button

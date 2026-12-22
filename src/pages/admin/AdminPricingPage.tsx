@@ -22,6 +22,8 @@ import {
 import { formatVnd } from '../../utils/format';
 import { ToneBadge } from '../../components/ui/StatusBadge';
 import { Modal } from '../../components/ui/Modal';
+import { FieldError } from '../../components/ui/FieldError';
+import { errorInputClass } from '../../validation/schemas';
 
 export function AdminPricingPage() {
   const { state, upsertPricingRule, updateSurchargeConfig } =
@@ -41,6 +43,7 @@ export function AdminPricingPage() {
   const [stepUnit, setStepUnit] = useState('1');
   const [stepPrice, setStepPrice] = useState('9000');
   const [formError, setFormError] = useState<string | null>(null);
+  const [ruleFieldErrors, setRuleFieldErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
 
   const rulesForTab = useMemo(() => {
@@ -86,6 +89,7 @@ export function AdminPricingPage() {
 
   const handleOpenAdd = () => {
     setFormError(null);
+    setRuleFieldErrors({});
     if (tab !== 'SURCHARGE') {
       setRuleModel(tab);
     }
@@ -96,14 +100,28 @@ export function AdminPricingPage() {
     e.preventDefault();
     setFormError(null);
     setNotice(null);
+    const errs: Record<string, string> = {};
+    if (ruleCode.trim().length < 3) errs.code = 'Mã quy tắc tối thiểu 3 ký tự';
+    const minN = Number(minUnit);
+    const maxN = Number(maxUnit);
+    const baseN = Number(basePrice);
+    if (!Number.isFinite(minN) || minN < 0) errs.minUnit = 'Giá trị min phải >= 0';
+    if (!Number.isFinite(maxN) || maxN <= minN) errs.maxUnit = 'Giá trị max phải lớn hơn min';
+    if (!Number.isFinite(baseN) || baseN < 1000) errs.basePrice = 'Giá nền tối thiểu 1.000 VNĐ';
+    setRuleFieldErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      const first = Object.keys(errs)[0];
+      document.getElementById(`rule-${first === 'code' ? 'code' : first === 'minUnit' ? 'min' : first === 'maxUnit' ? 'max' : 'base'}`)?.focus();
+      return;
+    }
     const res = upsertPricingRule({
-      code: ruleCode.trim() || `PR-${Date.now()}`,
+      code: ruleCode.trim(),
       pricingModel: ruleModel,
       zoneType: ruleZone,
       vehicleType: ruleVehicle,
-      minUnit: Number(minUnit) || 0,
-      maxUnit: Number(maxUnit) || 0,
-      basePrice: Number(basePrice) || 0,
+      minUnit: minN,
+      maxUnit: maxN,
+      basePrice: baseN,
       stepUnit: Number(stepUnit) || 1,
       stepPrice: Number(stepPrice) || 0,
       volumetricDivisor: 4000,
@@ -121,7 +139,7 @@ export function AdminPricingPage() {
     const ws = XLSX.utils.json_to_sheet(state.auditLogs);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'AuditLogs');
-    XLSX.writeFile(wb, 'OmniLogiX_Audit_Logs.csv');
+    XLSX.writeFile(wb, 'SuperFast_Audit_Logs.csv');
   };
 
   return (
@@ -351,7 +369,7 @@ export function AdminPricingPage() {
           title="Thêm Quy tắc Bảng giá Đường bộ"
           subtitle="Hệ thống tự động kiểm tra chống chồng lấn khoảng [minUnit, maxUnit]."
         >
-          <form onSubmit={handleSaveRule} className="space-y-4 text-xs">
+          <form noValidate onSubmit={handleSaveRule} className="space-y-4 text-xs">
             {(formError || !liveOverlap.valid) && (
               <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 font-semibold text-red-700">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -368,9 +386,9 @@ export function AdminPricingPage() {
                   id="rule-code"
                   value={ruleCode}
                   onChange={(e) => setRuleCode(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-[#CBD5E1] px-3 font-mono font-bold"
-                  required
+                  className={`h-9 w-full rounded-lg border px-3 font-mono font-bold focus:outline-hidden ${errorInputClass(Boolean(ruleFieldErrors.code))}`}
                 />
+                <FieldError message={ruleFieldErrors.code} />
               </div>
               <div>
                 <label htmlFor="rule-model" className="mb-1 block font-semibold">
@@ -435,8 +453,9 @@ export function AdminPricingPage() {
                   type="number"
                   value={minUnit}
                   onChange={(e) => setMinUnit(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-[#CBD5E1] px-3"
+                  className={`h-9 w-full rounded-lg border px-3 focus:outline-hidden ${errorInputClass(Boolean(ruleFieldErrors.minUnit))}`}
                 />
+                <FieldError message={ruleFieldErrors.minUnit} />
               </div>
               <div>
                 <label htmlFor="rule-max" className="mb-1 block font-semibold">
@@ -447,8 +466,9 @@ export function AdminPricingPage() {
                   type="number"
                   value={maxUnit}
                   onChange={(e) => setMaxUnit(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-[#CBD5E1] px-3"
+                  className={`h-9 w-full rounded-lg border px-3 focus:outline-hidden ${errorInputClass(Boolean(ruleFieldErrors.maxUnit))}`}
                 />
+                <FieldError message={ruleFieldErrors.maxUnit} />
               </div>
               <div>
                 <label htmlFor="rule-base" className="mb-1 block font-semibold">
@@ -459,8 +479,9 @@ export function AdminPricingPage() {
                   type="number"
                   value={basePrice}
                   onChange={(e) => setBasePrice(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-[#CBD5E1] px-3"
+                  className={`h-9 w-full rounded-lg border px-3 focus:outline-hidden ${errorInputClass(Boolean(ruleFieldErrors.basePrice))}`}
                 />
+                <FieldError message={ruleFieldErrors.basePrice} />
               </div>
               <div>
                 <label htmlFor="rule-step" className="mb-1 block font-semibold">

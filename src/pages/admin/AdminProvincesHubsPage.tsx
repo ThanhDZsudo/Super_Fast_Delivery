@@ -6,6 +6,8 @@ import type { HubType, Region } from '../../types/domain';
 import { VietnamHubMap } from '../../components/maps/VietnamHubMap';
 import { ToneBadge } from '../../components/ui/StatusBadge';
 import { Modal } from '../../components/ui/Modal';
+import { FieldError } from '../../components/ui/FieldError';
+import { errorInputClass } from '../../validation/schemas';
 
 export function AdminProvincesHubsPage() {
   const { state, upsertHub, updateProvince } = useOmniLogiXStore();
@@ -24,6 +26,7 @@ export function AdminProvincesHubsPage() {
   const [newHubProvId, setNewHubProvId] = useState('prov-hn');
   const [newHubDistrict, setNewHubDistrict] = useState('Quận Tây Hồ');
   const [newHubAddress, setNewHubAddress] = useState('210 Lạc Long Quân, Tây Hồ, Hà Nội');
+  const [hubErrors, setHubErrors] = useState<Record<string, string>>({});
 
   const filteredProvinces = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -63,16 +66,26 @@ export function AdminProvincesHubsPage() {
 
   const handleSaveHub = (e: React.FormEvent) => {
     e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (newHubCode.trim().length < 3) errs.code = 'Mã Bưu cục tối thiểu 3 ký tự';
+    if (newHubName.trim().length < 5) errs.name = 'Tên Kho / Bưu cục tối thiểu 5 ký tự';
+    if (newHubAddress.trim().length < 5) errs.address = 'Địa chỉ Bưu cục tối thiểu 5 ký tự';
+    setHubErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      const first = Object.keys(errs)[0];
+      document.getElementById(`hub-new-${first}`)?.focus();
+      return;
+    }
     const prov =
       state.provinces.find((p) => p.id === newHubProvId) ?? state.provinces[0];
     upsertHub({
-      hubCode: newHubCode,
-      name: newHubName,
+      hubCode: newHubCode.trim(),
+      name: newHubName.trim(),
       hubType: newHubType,
       provinceId: prov.id,
       provinceName: prov.name,
-      district: newHubDistrict,
-      address: newHubAddress,
+      district: newHubDistrict.trim(),
+      address: newHubAddress.trim(),
       lat: prov.centerLat,
       lng: prov.centerLng,
       workingHours: '07:30 - 21:00',
@@ -290,16 +303,17 @@ export function AdminProvincesHubsPage() {
           onClose={() => setHubModalOpen(false)}
           title="Thêm Kho Tổng hoặc Bưu cục Mới"
         >
-          <form onSubmit={handleSaveHub} className="space-y-3 text-xs">
+          <form noValidate onSubmit={handleSaveHub} className="space-y-3 text-xs">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block font-semibold">Mã Bưu cục</label>
                 <input
+                  id="hub-new-code"
                   value={newHubCode}
                   onChange={(e) => setNewHubCode(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-[#CBD5E1] px-3 font-mono font-bold"
-                  required
+                  className={`h-9 w-full rounded-lg border px-3 font-mono font-bold focus:outline-hidden ${errorInputClass(Boolean(hubErrors.code))}`}
                 />
+                <FieldError message={hubErrors.code} />
               </div>
               <div>
                 <label className="mb-1 block font-semibold">Loại điểm</label>
@@ -316,11 +330,12 @@ export function AdminProvincesHubsPage() {
             <div>
               <label className="mb-1 block font-semibold">Tên Kho / Bưu cục</label>
               <input
+                id="hub-new-name"
                 value={newHubName}
                 onChange={(e) => setNewHubName(e.target.value)}
-                className="h-9 w-full rounded-lg border border-[#CBD5E1] px-3"
-                required
+                className={`h-9 w-full rounded-lg border px-3 focus:outline-hidden ${errorInputClass(Boolean(hubErrors.name))}`}
               />
+              <FieldError message={hubErrors.name} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -349,11 +364,12 @@ export function AdminProvincesHubsPage() {
             <div>
               <label className="mb-1 block font-semibold">Địa chỉ chi tiết</label>
               <input
+                id="hub-new-address"
                 value={newHubAddress}
                 onChange={(e) => setNewHubAddress(e.target.value)}
-                className="h-9 w-full rounded-lg border border-[#CBD5E1] px-3"
-                required
+                className={`h-9 w-full rounded-lg border px-3 focus:outline-hidden ${errorInputClass(Boolean(hubErrors.address))}`}
               />
+              <FieldError message={hubErrors.address} />
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button

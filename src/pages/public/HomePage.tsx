@@ -38,7 +38,8 @@ export function HomePage() {
   const { state, currentUser } = useOmniLogiXStore();
   const navigate = useNavigate();
 
-  const [waybillQuery, setWaybillQuery] = useState('OLX-2612-88412');
+  const [waybillQuery, setWaybillQuery] = useState('SFD-2612-88412');
+  const [trackError, setTrackError] = useState<string | null>(null);
   const [originId, setOriginId] = useState('prov-hn');
   const [destId, setDestId] = useState('prov-dn');
   const [weightKg, setWeightKg] = useState(12.5);
@@ -113,8 +114,14 @@ export function HomePage() {
 
   const handleTrackSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const target = waybillQuery.trim() || trackedOrder.waybillCode;
-    navigate(`/tra-cuu/${encodeURIComponent(target)}`);
+    const cleaned = waybillQuery.trim();
+    if (cleaned.length < 3) {
+      setTrackError('Vui lòng nhập mã vận đơn tối thiểu 3 ký tự (VD: SFD-2612-88412).');
+      document.getElementById('home-waybill-query')?.focus();
+      return;
+    }
+    setTrackError(null);
+    navigate(`/tra-cuu/${encodeURIComponent(cleaned)}`);
   };
 
   return (
@@ -131,20 +138,35 @@ export function HomePage() {
             </p>
 
             <form
+              noValidate
               onSubmit={handleTrackSubmit}
-              className="mt-6 flex items-center gap-2 rounded-xl bg-white p-2 shadow-lg"
+              className={`mt-6 flex items-center gap-2 rounded-xl bg-white p-2 shadow-lg border-2 ${
+                trackError ? 'border-[#DC2626]' : 'border-transparent'
+              }`}
             >
               <Search className="ml-3 h-5 w-5 shrink-0 text-[#64748B]" />
               <input
+                id="home-waybill-query"
                 type="text"
                 value={waybillQuery}
-                onChange={(e) => setWaybillQuery(e.target.value)}
-                placeholder="Nhập mã vận đơn (VD: OLX-2612-88412) hoặc quét mã QR..."
+                onChange={(e) => {
+                  setWaybillQuery(e.target.value);
+                  if (e.target.value.trim().length >= 3) setTrackError(null);
+                }}
+                onBlur={() => {
+                  if (waybillQuery.trim().length < 3) {
+                    setTrackError('Vui lòng nhập mã vận đơn tối thiểu 3 ký tự (VD: SFD-2612-88412).');
+                  }
+                }}
+                placeholder="Nhập mã vận đơn (VD: SFD-2612-88412) hoặc quét mã QR..."
                 className="h-10 flex-1 bg-transparent px-2 text-sm text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-hidden"
               />
               <button
                 type="button"
-                onClick={() => setWaybillQuery('OLX-2612-88412')}
+                onClick={() => {
+                  setWaybillQuery('SFD-2612-88412');
+                  setTrackError(null);
+                }}
                 title="Quét nhanh mã mẫu"
                 className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#E2E8F0] px-3 text-xs font-semibold text-[#475569] hover:bg-slate-50"
               >
@@ -158,6 +180,11 @@ export function HomePage() {
                 Tra cứu ngay
               </button>
             </form>
+            {trackError && (
+              <p role="alert" className="mt-2 text-xs font-semibold text-red-200">
+                {trackError}
+              </p>
+            )}
           </div>
         </section>
 

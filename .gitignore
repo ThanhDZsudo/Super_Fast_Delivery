@@ -5,4 +5,8 @@ dist-ssr/
 .superpowers/
 .env
 .env.*
+!.env.example
 coverage/
+backend/target/
+.mvn/wrapper/maven-wrapper.jar
+docs/SEED_ACCOUNTS.md

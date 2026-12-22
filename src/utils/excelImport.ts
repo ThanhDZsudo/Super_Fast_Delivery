@@ -447,8 +447,8 @@ export function downloadSampleTemplateXlsx(): void {
   ];
   const ws = XLSX.utils.json_to_sheet(sample);
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Mau_Don_OmniLogiX');
-  XLSX.writeFile(wb, 'omnilogix_mau_nhap_van_don.xlsx');
+  XLSX.utils.book_append_sheet(wb, ws, 'Mau_Don_SuperFast');
+  XLSX.writeFile(wb, 'superfast_mau_nhap_van_don.xlsx');
 }
 
 export function downloadErrorRowsXlsx(rows: ValidatedImportRow[]): void {
@@ -466,5 +466,5 @@ export function downloadErrorRowsXlsx(rows: ValidatedImportRow[]): void {
   const ws = XLSX.utils.json_to_sheet(errorRows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Dong_Loi');
-  XLSX.writeFile(wb, 'omnilogix_danh_sach_dong_loi.xlsx');
+  XLSX.writeFile(wb, 'superfast_danh_sach_dong_loi.xlsx');
 }

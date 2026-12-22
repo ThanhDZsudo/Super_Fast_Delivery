@@ -30,7 +30,7 @@ export function WaybillLabelCard({
         <div className="flex items-center justify-between border-b-2 border-[#0F172A] pb-2">
           <div>
             <div className="text-xs font-extrabold tracking-wide">
-              OMNILOGIX ROAD FREIGHT
+              SUPER FAST DELIVERY
             </div>
             <div className="text-[10px] text-[#475569]">
               {originProvince?.code ?? 'HN'} → {destProvince?.code ?? 'DN'} •{' '}

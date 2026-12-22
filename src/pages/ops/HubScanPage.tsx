@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { OperationsLayout } from '../../layouts/OperationsLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
+import { FieldError } from '../../components/ui/FieldError';
 import { OrderStatusBadge, ToneBadge } from '../../components/ui/StatusBadge';
 import { VEHICLE_LABELS } from '../../domain/pricing';
 import { formatDateTimeVi } from '../../utils/format';
@@ -21,6 +22,7 @@ export function HubScanPage() {
 
   const [mode, setMode] = useState<'INBOUND' | 'OUTBOUND'>('INBOUND');
   const [barcodeInput, setBarcodeInput] = useState('');
+  const [scanError, setScanError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     ok: boolean;
     text: string;
@@ -90,8 +92,14 @@ export function HubScanPage() {
 
   const handleScanSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!barcodeInput.trim()) return;
-    const res = scanHubOrder(barcodeInput.trim(), mode);
+    const clean = barcodeInput.trim();
+    if (clean.length < 3) {
+      setScanError('Vui lòng nhập hoặc quét mã vận đơn tối thiểu 3 ký tự.');
+      inputRef.current?.focus();
+      return;
+    }
+    setScanError(null);
+    const res = scanHubOrder(clean, mode);
     if (!res.ok) {
       setFeedback({ ok: false, text: res.error || 'Lỗi quét mã.' });
       return;
@@ -192,16 +200,23 @@ export function HubScanPage() {
                 </span>
               </div>
 
-              <form onSubmit={handleScanSubmit} className="mt-4 flex gap-2.5">
+              <form noValidate onSubmit={handleScanSubmit} className="mt-4 flex gap-2.5">
                 <div className="relative flex-1">
                   <ScanBarcode className="pointer-events-none absolute top-3.5 left-3.5 h-5 w-5 text-[#0F4C81]" />
                   <input
                     ref={inputRef}
                     type="text"
                     value={barcodeInput}
-                    onChange={(e) => setBarcodeInput(e.target.value)}
-                    placeholder="Quét mã vạch bằng máy quét USB hoặc gõ OLX-2612-88501..."
-                    className="h-12 w-full rounded-xl border-2 border-[#0F4C81]/30 bg-[#F8FAFC] pr-4 pl-11 font-mono text-sm font-bold text-[#0F172A] focus:border-[#F97316] focus:bg-white focus:outline-hidden"
+                    onChange={(e) => {
+                      setBarcodeInput(e.target.value);
+                      if (e.target.value.trim().length >= 3) setScanError(null);
+                    }}
+                    placeholder="Quét mã vạch bằng máy quét USB hoặc gõ SFD-2612-88501..."
+                    className={`h-12 w-full rounded-xl border-2 bg-[#F8FAFC] pr-4 pl-11 font-mono text-sm font-bold text-[#0F172A] focus:bg-white focus:outline-hidden ${
+                      scanError
+                        ? 'border-[#DC2626]'
+                        : 'border-[#0F4C81]/30 focus:border-[#F97316]'
+                    }`}
                   />
                 </div>
                 <button
@@ -211,15 +226,19 @@ export function HubScanPage() {
                   Quét xử lý
                 </button>
               </form>
+              <FieldError message={scanError ?? undefined} />
 
               <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
                 <span className="text-[#64748B]">Quét nhanh thử:</span>
-                {['OLX-2612-88501', 'OLX-2612-88419', 'OLX-2612-88412', 'OLX-2612-88620'].map(
+                {['SFD-2612-88501', 'SFD-2612-88419', 'SFD-2612-88412', 'SFD-2612-88620'].map(
                   (code) => (
                     <button
                       key={code}
                       type="button"
-                      onClick={() => setBarcodeInput(code)}
+                      onClick={() => {
+                        setBarcodeInput(code);
+                        setScanError(null);
+                      }}
                       className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#0F4C81] hover:border-[#0F4C81]"
                     >
                       {code}

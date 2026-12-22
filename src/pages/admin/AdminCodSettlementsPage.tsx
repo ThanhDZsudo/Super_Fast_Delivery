@@ -102,7 +102,7 @@ export function AdminCodSettlementsPage() {
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'DoiSoatCOD');
-    XLSX.writeFile(wb, 'OmniLogiX_DoiSoat_COD.xlsx');
+    XLSX.writeFile(wb, 'SuperFast_DoiSoat_COD.xlsx');
   };
 
   return (

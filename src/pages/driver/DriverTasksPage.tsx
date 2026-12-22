@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { DriverDesktopLayout } from '../../layouts/DriverDesktopLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
+import { FieldError } from '../../components/ui/FieldError';
+import { errorInputClass } from '../../validation/schemas';
 import type { LegStatus } from '../../types/domain';
 import { SAMPLE_EPOD_SVG, SAMPLE_FAILED_PHOTO_SVG } from '../../data/seed';
 import { formatVnd } from '../../utils/format';
@@ -65,6 +67,7 @@ export function DriverTasksPage() {
   const [failModalOpen, setFailModalOpen] = useState(false);
   const [failReason, setFailReason] = useState('Khách không nghe máy');
   const [failNote, setFailNote] = useState('');
+  const [failNoteError, setFailNoteError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
@@ -155,9 +158,15 @@ export function DriverTasksPage() {
   const handleSubmitFailure = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedLeg) return;
+    if (failNote.trim().length > 255) {
+      setFailNoteError('Ghi chú hiện trường tối đa 255 ký tự.');
+      document.getElementById('fail-note')?.focus();
+      return;
+    }
+    setFailNoteError(null);
     const res = reportLegFailure(selectedLeg.id, {
       reason: failReason,
-      note: failNote,
+      note: failNote.trim(),
       photoUrl: SAMPLE_FAILED_PHOTO_SVG,
     });
     if (!res.ok) {
@@ -498,7 +507,7 @@ export function DriverTasksPage() {
           title="Báo cáo Giao hàng Thất bại"
           subtitle="Hệ thống tự động lưu ảnh hiện trường & chuyển đơn về Hàng đợi Điều phối (tối đa 3 lượt giao)."
         >
-          <form onSubmit={handleSubmitFailure} className="space-y-4">
+          <form noValidate onSubmit={handleSubmitFailure} className="space-y-4">
             <div>
               <label
                 htmlFor="fail-reason"
@@ -529,10 +538,14 @@ export function DriverTasksPage() {
                 id="fail-note"
                 rows={3}
                 value={failNote}
-                onChange={(e) => setFailNote(e.target.value)}
+                onChange={(e) => {
+                  setFailNote(e.target.value);
+                  if (e.target.value.trim().length <= 255) setFailNoteError(null);
+                }}
                 placeholder="VD: Đã gọi 3 lần không phản hồi, cửa hàng đóng..."
-                className="w-full rounded-lg border border-[#CBD5E1] p-3 text-xs"
+                className={`w-full rounded-lg border p-3 text-xs focus:outline-hidden ${errorInputClass(Boolean(failNoteError))}`}
               />
+              <FieldError message={failNoteError ?? undefined} />
             </div>
             <div className="flex justify-end gap-2">
               <button

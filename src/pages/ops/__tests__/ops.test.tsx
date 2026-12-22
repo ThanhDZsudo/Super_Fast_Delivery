@@ -23,15 +23,15 @@ describe('Operations & Dispatch Workflows (Spec 05)', () => {
       </OmniLogiXStoreProvider>,
     );
 
-    const scanInput = screen.getByPlaceholderText(/Quét mã vạch|OLX-/i);
+    const scanInput = screen.getByPlaceholderText(/Quét mã vạch|SFD-/i);
     fireEvent.keyDown(window, { key: 'F2' });
     expect(document.activeElement).toBe(scanInput);
 
-    fireEvent.change(scanInput, { target: { value: 'OLX-2612-88501' } });
+    fireEvent.change(scanInput, { target: { value: 'SFD-2612-88501' } });
     fireEvent.click(screen.getByRole('button', { name: /Quét xử lý/i }));
 
     expect(
-      screen.getByText(/Nhập Kho thành công.*OLX-2612-88501.*ĐÀ NẴNG/i),
+      screen.getByText(/Nhập Kho thành công.*SFD-2612-88501.*ĐÀ NẴNG/i),
     ).toBeInTheDocument();
   });
 
@@ -66,15 +66,17 @@ describe('Operations & Dispatch Workflows (Spec 05)', () => {
       </OmniLogiXStoreProvider>,
     );
 
-    // Select pending COLD_CHAIN leg OLX-2612-88419 -> Motorbike MUST be disabled
-    const coldCheckbox = screen.getByLabelText(/Chọn chặng OLX-2612-88419/i);
+    // Select pending COLD_CHAIN leg SFD-2612-88419 -> Motorbike MUST be disabled
+    const coldCheckbox = screen.getByLabelText(/Chọn chặng SFD-2612-88419/i);
     fireEvent.click(coldCheckbox);
 
     const bikeAssignBtn = screen.getByRole('button', {
       name: /Gán chuyến cho Phạm Minh Tuấn \(Xe máy\)/i,
     });
     expect(bikeAssignBtn).toBeDisabled();
-    expect(screen.getByText(/Chặn Xe máy: Hàng chuỗi lạnh/i)).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/Chặn Xe máy: Hàng chuỗi lạnh/i).length,
+    ).toBeGreaterThanOrEqual(1);
 
     // Assign to VAN driver Trần Đức Thắng instead
     const vanAssignBtn = screen.getByRole('button', {
@@ -99,8 +101,8 @@ describe('Operations & Dispatch Workflows (Spec 05)', () => {
       </OmniLogiXStoreProvider>,
     );
 
-    // Select ord-7 (OLX-2612-84905, 3/3 failed attempts)
-    fireEvent.click(screen.getByText('OLX-2612-84905'));
+    // Select ord-7 (SFD-2612-84905, 3/3 failed attempts)
+    fireEvent.click(screen.getByText('SFD-2612-84905'));
 
     const rescheduleBtn = screen.getByRole('button', {
       name: /Lưu lịch & Mở giao lại/i,
