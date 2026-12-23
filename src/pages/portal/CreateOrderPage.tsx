@@ -29,6 +29,7 @@ import {
 import { formatVnd } from '../../utils/format';
 import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
 import { Modal } from '../../components/ui/Modal';
+import { MoneyInput } from '../../components/ui/MoneyInput';
 import { WaybillLabelCard } from '../../components/portal/WaybillLabelCard';
 import { ToneBadge } from '../../components/ui/StatusBadge';
 import { backendApi } from '../../services/apiClient';
@@ -562,13 +563,11 @@ export function CreateOrderPage() {
                   <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                     Giá trị khai báo (VNĐ)
                   </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="100000"
+                  <MoneyInput
+                    aria-label="Giá trị khai báo (VNĐ)"
                     value={declaredValue}
-                    onChange={(e) => setDeclaredValue(Number(e.target.value) || 0)}
-                    className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-sm font-semibold tabular-nums"
+                    onValueChange={setDeclaredValue}
+                    className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-sm font-semibold tabular-nums focus:outline-hidden"
                   />
                   <span className="text-[10px] text-[#0F4C81]">
                     Bắt buộc bảo hiểm khi &gt; 3.000.000 ₫
@@ -578,15 +577,12 @@ export function CreateOrderPage() {
                   <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                     Tiền thu hộ COD (VNĐ)
                   </label>
-                  <input
+                  <MoneyInput
                     id="order-codAmount"
-                    type="number"
-                    step="50000"
+                    aria-label="Tiền thu hộ COD (VNĐ)"
                     value={codAmount}
                     onBlur={() => handleFieldBlur('codAmount')}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      const nextVal = Number.isNaN(val) ? 0 : val;
+                    onValueChange={(nextVal) => {
                       setCodAmount(nextVal);
                       if (hasSubmitted) setFieldErrors(validateOrderForm({ codAmount: nextVal }));
                     }}

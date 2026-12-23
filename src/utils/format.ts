@@ -7,9 +7,20 @@ export function removeAccents(input: string): string {
     .trim();
 }
 
+export function formatVndDots(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.max(0, Math.round(amount)) : 0;
+  return String(safe).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+export function parseVndDigits(raw: string): number {
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return 0;
+  const num = Number(digits);
+  return Number.isSafeInteger(num) ? num : 0;
+}
+
 export function formatVnd(amount: number): string {
-  const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
-  return `${new Intl.NumberFormat('vi-VN').format(safe)} ₫`;
+  return `${formatVndDots(amount)} ₫`;
 }
 
 export function maskPhone(phone: string): string {

@@ -23,6 +23,7 @@ import { formatVnd } from '../../utils/format';
 import { ToneBadge } from '../../components/ui/StatusBadge';
 import { Modal } from '../../components/ui/Modal';
 import { FieldError } from '../../components/ui/FieldError';
+import { MoneyInput } from '../../components/ui/MoneyInput';
 import { errorInputClass } from '../../validation/schemas';
 
 export function AdminPricingPage() {
@@ -474,12 +475,11 @@ export function AdminPricingPage() {
                 <label htmlFor="rule-base" className="mb-1 block font-semibold">
                   Giá nền (Base VNĐ)
                 </label>
-                <input
+                <MoneyInput
                   id="rule-base"
-                  type="number"
-                  value={basePrice}
-                  onChange={(e) => setBasePrice(e.target.value)}
-                  className={`h-9 w-full rounded-lg border px-3 focus:outline-hidden ${errorInputClass(Boolean(ruleFieldErrors.basePrice))}`}
+                  value={Number(basePrice) || 0}
+                  onValueChange={(v) => setBasePrice(String(v))}
+                  className={`h-9 w-full rounded-lg border px-3 tabular-nums focus:outline-hidden ${errorInputClass(Boolean(ruleFieldErrors.basePrice))}`}
                 />
                 <FieldError message={ruleFieldErrors.basePrice} />
               </div>
@@ -496,11 +496,11 @@ export function AdminPricingPage() {
                     onChange={(e) => setStepUnit(e.target.value)}
                     className="h-9 rounded-lg border border-[#CBD5E1] px-2"
                   />
-                  <input
-                    type="number"
-                    value={stepPrice}
-                    onChange={(e) => setStepPrice(e.target.value)}
-                    className="h-9 rounded-lg border border-[#CBD5E1] px-2"
+                  <MoneyInput
+                    aria-label="Giá bước (VNĐ)"
+                    value={Number(stepPrice) || 0}
+                    onValueChange={(v) => setStepPrice(String(v))}
+                    className="h-9 w-full rounded-lg border border-[#CBD5E1] px-2 tabular-nums focus:outline-hidden"
                   />
                 </div>
               </div>

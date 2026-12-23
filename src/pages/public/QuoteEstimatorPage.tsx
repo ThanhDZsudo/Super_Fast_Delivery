@@ -19,6 +19,7 @@ import {
   ZONE_LABELS,
 } from '../../domain/pricing';
 import { formatVnd } from '../../utils/format';
+import { MoneyInput } from '../../components/ui/MoneyInput';
 import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
 
 const STRATEGIES: { model: PricingModel; label: string }[] = [
@@ -258,27 +259,22 @@ export function QuoteEstimatorPage() {
                 <label className="mb-1 block text-xs font-medium text-[#475569]">
                   Giá trị khai báo (VNĐ)
                 </label>
-                <input
-                  type="number"
-                  step="100000"
-                  min="0"
+                <MoneyInput
+                  aria-label="Giá trị khai báo (VNĐ)"
                   value={declaredValue}
-                  onChange={(e) => setDeclaredValue(Number(e.target.value) || 0)}
-                  className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-sm font-semibold tabular-nums"
+                  onValueChange={setDeclaredValue}
+                  className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-sm font-semibold tabular-nums focus:outline-hidden"
                 />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-[#475569]">
                   Tiền thu hộ COD (VNĐ)
                 </label>
-                <input
-                  type="number"
-                  step="100000"
-                  min="0"
-                  max="100000000"
+                <MoneyInput
+                  aria-label="Tiền thu hộ COD (VNĐ)"
                   value={codAmount}
-                  onChange={(e) => setCodAmount(Number(e.target.value) || 0)}
-                  className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-sm font-semibold tabular-nums"
+                  onValueChange={setCodAmount}
+                  className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-sm font-semibold tabular-nums focus:outline-hidden"
                 />
               </div>
             </div>
