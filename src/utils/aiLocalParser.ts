@@ -74,19 +74,32 @@ export function parseOrderFromTextLocal(
 
   const findIndex = (p: Province): number => {
     const pNorm = removeAccents(p.name);
+    let best = Number.MAX_SAFE_INTEGER;
     const idx = norm.indexOf(pNorm);
-    if (idx >= 0) return idx;
+    if (idx >= 0) best = Math.min(best, idx);
     if (p.code === 'HCM') {
-      const s = norm.indexOf('sai gon');
-      if (s >= 0) return s;
-      const h = norm.indexOf('hcm');
-      if (h >= 0) return h;
+      for (const alias of ['tp ho chi minh', 'tp. ho chi minh', 'ho chi minh', 'sai gon', 'tphcm']) {
+        const i = norm.indexOf(alias);
+        if (i >= 0) best = Math.min(best, i);
+      }
+      const h = norm.match(/(?<![a-z0-9])hcm(?![a-z0-9])/);
+      if (h?.index !== undefined) best = Math.min(best, h.index);
+    } else if (p.code === 'HN') {
+      const i = norm.indexOf('ha noi');
+      if (i >= 0) best = Math.min(best, i);
+      const h = norm.match(/(?<![a-z0-9])hn(?![a-z0-9])/);
+      if (h?.index !== undefined) best = Math.min(best, h.index);
+    } else if (p.code === 'DN') {
+      const i = norm.indexOf('da nang');
+      if (i >= 0) best = Math.min(best, i);
+    } else if (p.code === 'HP') {
+      const i = norm.indexOf('hai phong');
+      if (i >= 0) best = Math.min(best, i);
+    } else if (p.code === 'CT') {
+      const i = norm.indexOf('can tho');
+      if (i >= 0) best = Math.min(best, i);
     }
-    if (p.code === 'HN') {
-      const h = norm.indexOf(' hn');
-      if (h >= 0) return h;
-    }
-    return Number.MAX_SAFE_INTEGER;
+    return best;
   };
 
   const matched = provinces
@@ -128,6 +141,13 @@ export function parseOrderFromTextLocal(
         : 'VAN'
       : 'TRUCK_2T';
 
+  const hasEnoughInfo =
+    matched.length > 0 ||
+    Boolean(phoneMatch) ||
+    Boolean(weightMatch) ||
+    Boolean(addrMatch && addrMatch[1].trim().length >= 6) ||
+    Boolean(nameMatch);
+
   return {
     originProvinceId: origin.id,
     originProvinceName: origin.name,
@@ -141,7 +161,9 @@ export function parseOrderFromTextLocal(
     serviceSpeed,
     vehicleType,
     codAmount,
-  };
+    hasEnoughInfo,
+    provinceMentionCount: matched.length,
+  } as ParsedOrderSuggestion & { hasEnoughInfo: boolean; provinceMentionCount: number };
 }
 
 export function runOfflineAiChatFallback(
@@ -164,7 +186,7 @@ export function runOfflineAiChatFallback(
 
   const wb = message.match(/SFD-\d{4}-\d{4,6}/i);
   if (wb) {
-    toolsInvoked.push('track_waybill (Local Cache)');
+    toolsInvoked.push('Tra vận đơn');
     const found = opts.orders.find(
       (o) => o.waybillCode.toUpperCase() === wb[0].toUpperCase(),
     );
@@ -175,17 +197,40 @@ export function runOfflineAiChatFallback(
     );
   }
 
-  if (
+  const parsed = parseOrderFromTextLocal(message, opts.provinces) as ParsedOrderSuggestion & {
+    hasEnoughInfo?: boolean;
+    provinceMentionCount?: number;
+  };
+  const looksLikeCreateOrder =
     norm.includes('tao don') ||
     norm.includes('giao gap') ||
     norm.includes('gui hang') ||
-    /0\d{9}/.test(message)
+    norm.includes('boc tach') ||
+    /0\d{9}/.test(message);
+
+  if (looksLikeCreateOrder) {
+    if (parsed.hasEnoughInfo) {
+      toolsInvoked.push('Bóc tách tạo đơn');
+      extractedOrder = parsed as unknown as Record<string, unknown>;
+      parts.push(
+        `📝 Đã bóc tách đơn: ${parsed.originProvinceName} → ${parsed.destProvinceName}, ${parsed.receiverName} (${parsed.receiverPhone}), ${parsed.actualWeightKg} kg (${parsed.cargoType}), COD ${formatVnd(parsed.codAmount)}.`,
+      );
+    } else {
+      toolsInvoked.push('Hướng dẫn tạo đơn');
+      parts.push(
+        'Mình sẵn sàng hỗ trợ bạn tạo đơn nhanh! Bạn vui lòng nhắn rõ Tỉnh đi → Tỉnh đến, khối lượng (kg), địa chỉ và SĐT người nhận.\nVí dụ: "Gửi 5kg hàng dễ vỡ từ Hà Nội vào 120 Lê Lợi TP. Hồ Chí Minh cho anh Nam 0987654321 COD 1tr2".',
+      );
+    }
+  } else if (
+    norm.includes('tuyen') ||
+    norm.includes('cuoc') ||
+    norm.includes('bao nhieu') ||
+    (parsed.provinceMentionCount ?? 0) >= 2
   ) {
-    toolsInvoked.push('parse_order_from_text');
-    const parsed = parseOrderFromTextLocal(message, opts.provinces);
-    extractedOrder = parsed as unknown as Record<string, unknown>;
+    toolsInvoked.push('Tư vấn tuyến & cước');
+    const isInter = parsed.originProvinceId !== parsed.destProvinceId;
     parts.push(
-      `📝 Bóc tách đơn: ${parsed.originProvinceName} → ${parsed.destProvinceName}, ${parsed.receiverName} (${parsed.receiverPhone}), ${parsed.actualWeightKg} kg (${parsed.cargoType}), COD ${formatVnd(parsed.codAmount)}.`,
+      `🚚 Tuyến ${parsed.originProvinceName} → ${parsed.destProvinceName} (${isInter ? 'Liên miền / Liên tỉnh đường bộ' : 'Nội tỉnh'} • Hàng ${parsed.actualWeightKg} kg):\n• Hỗ trợ cả 4 gói tốc độ (Hỏa tốc, Nhanh, Chuẩn, Tiết kiệm) và đội xe 5 phân khúc từ Xe máy đến Container FTL.\n• Bạn có thể nhắn thêm khối lượng, loại hàng hoặc địa chỉ + SĐT người nhận để mình báo cước và tạo đơn ngay trên tuyến này.`,
     );
   }
 
@@ -194,7 +239,7 @@ export function runOfflineAiChatFallback(
     norm.includes('diem gui') ||
     (norm.includes('kho ') && !norm.includes('kho ngoai quan'))
   ) {
-    toolsInvoked.push('search_hubs (RAM)');
+    toolsInvoked.push('Tìm bưu cục');
     const hub = opts.hubs.find((h) =>
       norm.includes(removeAccents(h.provinceName)),
     );
@@ -217,24 +262,25 @@ export function runOfflineAiChatFallback(
     norm.includes('cong kenh') ||
     norm.includes('so sanh xe')
   ) {
-    toolsInvoked.push('compare_vehicles_and_packaging');
+    toolsInvoked.push('Tư vấn xe & đóng gói');
     parts.push(
       '🚚 Đội xe 5 loại & Đóng gói: Xe máy (≤50kg, tự chặn BULKY/>50kg/>80cm); Xe Van (≤800kg) hợp hàng dễ vỡ/nội đô; Tải 2T/5–10T/Container cho hàng nặng/FTL. Hàng dễ vỡ cần quấn xốp nổ 2–3 lớp + thùng carton 5 lớp.',
     );
   }
 
-  if (
+  const looksLikePolicy =
     norm.includes('chinh sach') ||
     norm.includes('chiet khau') ||
     norm.includes('uu dai') ||
-    norm.includes('cod') ||
     norm.includes('excel') ||
     norm.includes('import') ||
     norm.includes('hoan hang') ||
     norm.includes('sua don') ||
-    norm.includes('huy don')
-  ) {
-    toolsInvoked.push('get_platform_policies_and_guides');
+    norm.includes('huy don') ||
+    (norm.includes('cod') && !looksLikeCreateOrder);
+
+  if (looksLikePolicy) {
+    toolsInvoked.push('Chính sách & hướng dẫn');
     parts.push(
       '📋 Chính sách: Cá nhân (0%), Shop TMĐT (8%), B2B Enterprise (15% + công nợ tháng). Sửa/hủy đơn trước khi lấy hàng (FR-09), giao lại tối đa 3 lần, Import Excel 500 dòng/lượt. Hotline 0368318206.',
     );
@@ -247,7 +293,7 @@ export function runOfflineAiChatFallback(
     norm.includes('lich tet') ||
     norm.includes('acfta')
   ) {
-    toolsInvoked.push('search_logistics_news');
+    toolsInvoked.push('Tin tức Logistics');
     const items = (opts.newsArticles ?? []).filter((n) => n.active).slice(0, 3);
     if (items.length > 0) {
       parts.push(
@@ -258,7 +304,7 @@ export function runOfflineAiChatFallback(
 
   if (parts.length === 0) {
     parts.push(
-      'Mình là Trợ lý AI Super Fast Delivery (8 kỹ năng: Tra đơn, Tính 4 gói cước, Chọn xe & Đóng gói, Chính sách Shop/COD, Tin tức Logistics, Tìm ~1.000 bưu cục, Bóc tách đơn, Vận hành). Gắn Gemini API Key 3.8 Flash ở nút 🔑 phía trên để mở khóa tư vấn chuyên sâu không giới hạn!',
+      'Mình là Trợ lý AI Super Fast Delivery. Bạn có thể hỏi mình về: tra cứu vận đơn (SFD-...), xem tuyến & cước đường bộ giữa 63 Tỉnh/TP, tạo đơn nhanh, tìm bưu cục gần nhất, tư vấn chọn xe/đóng gói hoặc chính sách dịch vụ!',
     );
   }
 

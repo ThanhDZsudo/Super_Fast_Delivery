@@ -35,10 +35,10 @@ export interface ChatMessage {
 
 const DEFAULT_PROMPTS = [
   'Tra đơn SFD-2612-80005',
+  'Tuyến Hà Nội đến Hồ Chí Minh',
   'Tư vấn chọn xe & đóng gói hàng dễ vỡ',
   'Chính sách chiết khấu Shop & hoàn hàng',
   'Tin tức logistics mới hôm nay',
-  'Ước tính cước Hà Nội đi Đà Nẵng 5kg dễ vỡ',
   'Giao gấp 3kg dễ vỡ từ Hà Nội vào 123 Lê Duẩn Đà Nẵng cho anh Nam 0987654321 COD 1tr2',
 ];
 
@@ -77,10 +77,9 @@ function createWelcomeMessage(): ChatMessage {
   return {
     id: 'welcome-1',
     role: 'assistant',
-    text: 'Xin chào! Mình là Trợ lý AI Super Fast Delivery (Gemini 3.8 Flash). Mình lưu toàn bộ lịch sử trò chuyện để trả lời nối tiếp ngữ cảnh, tra cứu vận đơn Redis, ước tính cước RAM và bóc tách đơn nhanh.',
+    text: 'Xin chào! Mình là Trợ lý AI Super Fast Delivery. Mình lưu toàn bộ lịch sử trò chuyện để hỗ trợ bạn tra cứu vận đơn, xem tuyến & cước đường bộ 63 Tỉnh/TP, tìm bưu cục và bóc tách tạo đơn nhanh.',
     timestamp: formatNowTime(),
-    engineUsed: 'AI_GROUNDED',
-    toolsInvoked: ['RAM 63 Tỉnh', 'Redis L2'],
+    toolsInvoked: ['Tra vận đơn', 'Tuyến & cước', 'Tìm bưu cục'],
   };
 }
 
@@ -363,9 +362,6 @@ export function AiChatbotWidget() {
   };
 
   const userMsgCount = messages.filter((m) => m.id !== 'welcome-1').length;
-  const activeKeyMode = serverHasKey || (canManageAiKey && dynamicKey)
-    ? 'Gemini AI'
-    : 'NLP nội bộ';
 
   return (
     <div className="fixed right-5 bottom-5 z-40">
@@ -402,10 +398,10 @@ export function AiChatbotWidget() {
               />
               <div>
                 <div className="text-xs font-extrabold">
-                  AI Copilot &amp; MCP Tools
+                  Trợ lý AI Super Fast
                 </div>
                 <div className="text-[10px] text-slate-200">
-                  {activeModel} • {activeKeyMode} • Lưu lịch sử
+                  Tư vấn Logistics thông minh • Lưu lịch sử
                 </div>
               </div>
             </div>
@@ -458,14 +454,14 @@ export function AiChatbotWidget() {
             </div>
           </div>
 
-          {/* Admin-Only Gemini API Key Panel */}
+          {/* Admin-Only API Key Panel */}
           {canManageAiKey && showKeyPanel && (
-            <div className="border-b border-[#E2E8F0] bg-[#EFF6FF] p-3 text-xs">
+            <div className="border-b border-[#E2E8F0] bg-[#EFF6FF] p-3 text-xs dark:border-slate-700 dark:bg-sky-950/40">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-[#0F4C81]">
-                  Gemini API Key (Chỉ Admin • {activeModel})
+                <span className="font-bold text-[#0F4C81] dark:text-sky-300">
+                  API Key hệ thống (Chỉ Admin)
                 </span>
-                <span className="shrink-0 text-[10px] text-[#475569]">
+                <span className="shrink-0 text-[10px] text-[#475569] dark:text-slate-400">
                   Mã hóa AES-256
                 </span>
               </div>
@@ -559,11 +555,6 @@ export function AiChatbotWidget() {
 
                 <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-[#64748B] dark:text-slate-400">
                   {m.timestamp && <span>{m.timestamp}</span>}
-                  {m.role === 'assistant' && m.engineUsed && (
-                    <span className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono font-semibold text-[#0F4C81] dark:bg-slate-800 dark:text-sky-300">
-                      {m.engineUsed}
-                    </span>
-                  )}
                   {m.role === 'assistant' &&
                     m.toolsInvoked?.map((t) => (
                       <span
@@ -594,7 +585,7 @@ export function AiChatbotWidget() {
           </div>
 
           {/* Input Form (noValidate + RHF + Zod) */}
-          <div className="border-t border-[#E2E8F0] bg-white p-3">
+          <div className="border-t border-[#E2E8F0] bg-white p-3 dark:border-slate-700 dark:bg-[#111827]">
             <form
               noValidate
               onSubmit={handleSubmit((v) => sendMessageText(v.message))}

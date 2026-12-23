@@ -206,7 +206,7 @@ describe('Admin Governance, Pricing Matrix, Fleet Approval & COD Workflows', () 
     fireEvent.click(
       screen.getByRole('button', { name: /Mở Trợ lý AI Chatbot/i }),
     );
-    expect(screen.getByText(/AI Copilot & MCP Tools/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tư vấn Logistics thông minh/i)).toBeInTheDocument();
   });
 
   it('allows Admin to add unlimited sliding banners and reactivate archived occasion banners', async () => {

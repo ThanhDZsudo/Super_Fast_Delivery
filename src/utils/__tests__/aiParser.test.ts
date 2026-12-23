@@ -30,12 +30,12 @@ describe('AI Vietnamese Logistics NLP Parser & Offline Grounding', () => {
       hubs: seed.hubs,
       orders: seed.orders,
     });
-    expect(res.toolsInvoked.some((t) => t.includes('track_waybill'))).toBe(true);
+    expect(res.toolsInvoked).toContain('Tra vận đơn');
     expect(res.reply).toContain('SFD-2612-88412');
     expect(res.reply).toContain('LINEHAUL_IN_TRANSIT');
   });
 
-  it('answers packaging/vehicle, policy/COD, and logistics news questions cleanly via offline skills', () => {
+  it('answers packaging/vehicle, policy/COD, route Hà Nội -> Hồ Chí Minh, and vague order prompts cleanly', () => {
     const seed = createInitialSeedState();
     const res = runOfflineAiChatFallback(
       'Tư vấn đóng gói hàng dễ vỡ, chính sách chiết khấu Shop và tin tức logistics mới nhất',
@@ -46,9 +46,24 @@ describe('AI Vietnamese Logistics NLP Parser & Offline Grounding', () => {
         newsArticles: seed.newsArticles,
       },
     );
-    expect(res.toolsInvoked).toContain('compare_vehicles_and_packaging');
-    expect(res.toolsInvoked).toContain('get_platform_policies_and_guides');
-    expect(res.toolsInvoked).toContain('search_logistics_news');
+    expect(res.toolsInvoked).toContain('Tư vấn xe & đóng gói');
+    expect(res.toolsInvoked).toContain('Chính sách & hướng dẫn');
+    expect(res.toolsInvoked).toContain('Tin tức Logistics');
     expect(res.reply).toContain('0368318206');
+
+    const routeRes = runOfflineAiChatFallback('tuyến hà nội đến hồ chí minh', {
+      provinces: seed.provinces,
+      hubs: seed.hubs,
+      orders: seed.orders,
+    });
+    expect(routeRes.reply).toContain('Hà Nội → TP. Hồ Chí Minh');
+
+    const vagueOrderRes = runOfflineAiChatFallback('tạo đơn nhanh t tao', {
+      provinces: seed.provinces,
+      hubs: seed.hubs,
+      orders: seed.orders,
+    });
+    expect(vagueOrderRes.extractedOrder).toBeNull();
+    expect(vagueOrderRes.reply).toContain('Tỉnh đi → Tỉnh đến');
   });
 });

@@ -464,35 +464,30 @@ public class LogisticsAiToolService {
         else if (norm.contains("nhanh")) speed = "FAST";
         else if (norm.contains("tiet kiem") || norm.contains("cham")) speed = "ECONOMY";
 
-        List<ProvinceEntity> mentioned = provinces.stream()
-                .filter(p -> {
-                    String pNorm = normalize(p.getName());
-                    return norm.contains(pNorm)
-                            || ("HN".equals(p.getCode()) && (norm.contains(" ha noi") || norm.startsWith("ha noi") || norm.contains(" hn")))
-                            || ("HCM".equals(p.getCode()) && (norm.contains("sai gon") || norm.contains("hcm") || norm.contains("tp ho chi minh")))
-                            || ("DN".equals(p.getCode()) && norm.contains("da nang"));
-                })
-                .toList();
+        List<ProvinceEntity> mentioned = findMentionedProvincesOrdered(norm, provinces);
 
-        // Sort mentions by earliest appearance in string so origin comes before destination
-        List<ProvinceEntity> ordered = mentioned.stream()
-                .sorted((a, b) -> Integer.compare(indexInText(norm, a), indexInText(norm, b)))
-                .toList();
+        boolean hasProvinceMention = !mentioned.isEmpty();
+        boolean hasPhone = !phone.isBlank();
+        boolean hasWeight = weightM.reset(text).find();
 
-        ProvinceEntity origin = ordered.isEmpty()
+        ProvinceEntity origin = mentioned.isEmpty()
                 ? provinces.stream().filter(p -> "prov-hn".equals(p.getId())).findFirst().orElse(provinces.get(0))
-                : ordered.get(0);
-        ProvinceEntity dest = ordered.size() >= 2
-                ? ordered.get(ordered.size() - 1)
-                : provinces.stream().filter(p -> "prov-dn".equals(p.getId())).findFirst().orElse(provinces.get(1));
+                : mentioned.get(0);
+        ProvinceEntity dest = mentioned.size() >= 2
+                ? mentioned.get(mentioned.size() - 1)
+                : (!mentioned.isEmpty() && "prov-dn".equals(mentioned.get(0).getId()))
+                    ? provinces.stream().filter(p -> "prov-hcm".equals(p.getId())).findFirst().orElse(provinces.get(1))
+                    : provinces.stream().filter(p -> "prov-dn".equals(p.getId())).findFirst().orElse(provinces.get(1));
 
         String receiverName = "Khách nhận hàng";
         Matcher nameM = Pattern.compile("(?:cho|nguoi nhan|gửi cho|gui cho)\\s+([\\p{L}]+(?:\\s+[\\p{L}]+){1,3})", Pattern.CASE_INSENSITIVE).matcher(text);
+        boolean hasReceiverName = false;
         if (nameM.find()) {
             receiverName = nameM.group(1).trim();
+            hasReceiverName = true;
         }
 
-        // Strip phone, weight, and COD tail before extracting street number so "3.5kg" never shadows "123 Lê Duẩn"
+        // Strip phone, weight, and COD tail before extracting street number so "3.5kg" never shadows street addresses
         String addrSource = text
                 .replaceAll("0\\d{9}", " ")
                 .replaceAll("(?i)\\d+(?:[.,]\\d+)?\\s*(?:kg|k[ií]|c[aâ]n)\\b", " ")
@@ -500,6 +495,7 @@ public class LogisticsAiToolService {
                 .replaceAll("(?i)\\d+(?:[.,]\\d+)?\\s*(?:tr|tri[ệe]u)\\b(?:\\s*\\d+)?", " ");
 
         String receiverAddress = "Trung tâm " + dest.getName();
+        boolean hasStreetAddress = false;
         Matcher addrM = Pattern.compile(
                 "(?:\\b(?:vào|vao|đến|den|tại|tai)\\s+|địa\\s*chỉ[:\\s]+)?(\\d{1,5}(?:/\\d{1,4})?\\s+[^\\d,\\n;]{3,65}?)(?=\\s+(?:cho|người\\s*nhận|nguoi\\s*nhan|sđt|sdt)\\b|$)",
                 Pattern.CASE_INSENSITIVE
@@ -508,8 +504,11 @@ public class LogisticsAiToolService {
             String candidate = addrM.group(1).replaceAll("[,\\s]+$", "").trim();
             if (candidate.length() >= 6) {
                 receiverAddress = candidate;
+                hasStreetAddress = true;
             }
         }
+
+        boolean hasEnoughInfo = hasProvinceMention || hasPhone || hasWeight || hasStreetAddress || hasReceiverName;
 
         String vehicleType = ("BULKY".equals(cargoType) || weightKg > 50)
                 ? (weightKg > 800 ? "TRUCK_2T" : "VAN")
@@ -528,7 +527,17 @@ public class LogisticsAiToolService {
         result.put("serviceSpeed", speed);
         result.put("vehicleType", vehicleType);
         result.put("codAmount", codAmount);
+        result.put("hasProvinceMention", hasProvinceMention);
+        result.put("provinceMentionCount", mentioned.size());
+        result.put("hasPhone", hasPhone);
+        result.put("hasWeight", hasWeight);
+        result.put("hasStreetAddress", hasStreetAddress);
+        result.put("hasEnoughInfo", hasEnoughInfo);
         return result;
+    }
+
+    public List<ProvinceEntity> detectMentionedProvinces(String text) {
+        return findMentionedProvincesOrdered(normalize(text), referenceCatalogService.getAllProvinces());
     }
 
     public Map<String, Object> getOperationsSummary(UserPrincipal caller) {
@@ -563,13 +572,23 @@ public class LogisticsAiToolService {
         );
     }
 
+    private List<ProvinceEntity> findMentionedProvincesOrdered(String norm, List<ProvinceEntity> provinces) {
+        if (norm == null || norm.isBlank()) return List.of();
+        return provinces.stream()
+                .map(p -> Map.entry(p, indexInText(norm, p)))
+                .filter(e -> e.getValue() < Integer.MAX_VALUE)
+                .sorted(Map.Entry.comparingByValue())
+                .map(Map.Entry::getKey)
+                .toList();
+    }
+
     private java.util.Optional<ProvinceEntity> findBestProvince(String input, List<ProvinceEntity> provinces) {
         String norm = normalize(input);
         if (norm.isBlank()) return java.util.Optional.empty();
         if (norm.equals("hn") || norm.contains("ha noi")) {
             return provinces.stream().filter(p -> "HN".equals(p.getCode())).findFirst();
         }
-        if (norm.equals("hcm") || norm.contains("sai gon") || norm.contains("ho chi minh")) {
+        if (norm.equals("hcm") || norm.equals("tphcm") || norm.contains("sai gon") || norm.contains("ho chi minh")) {
             return provinces.stream().filter(p -> "HCM".equals(p.getCode())).findFirst();
         }
         if (norm.equals("dn") || norm.contains("da nang")) {
@@ -584,20 +603,46 @@ public class LogisticsAiToolService {
     }
 
     private int indexInText(String normText, ProvinceEntity p) {
+        if (normText == null || normText.isBlank()) return Integer.MAX_VALUE;
+        int best = Integer.MAX_VALUE;
         String pn = normalize(p.getName());
         int idx = normText.indexOf(pn);
-        if (idx >= 0) return idx;
+        if (idx >= 0) best = Math.min(best, idx);
+
         if ("HCM".equals(p.getCode())) {
-            int s = normText.indexOf("sai gon");
-            if (s >= 0) return s;
-            int h = normText.indexOf("hcm");
-            if (h >= 0) return h;
+            for (String alias : List.of("tp ho chi minh", "tp. ho chi minh", "ho chi minh", "sai gon", "tphcm")) {
+                int i = normText.indexOf(alias);
+                if (i >= 0) best = Math.min(best, i);
+            }
+            int hcm = matchWordIndex(normText, "hcm");
+            if (hcm >= 0) best = Math.min(best, hcm);
+        } else if ("HN".equals(p.getCode())) {
+            int hn = matchWordIndex(normText, "ha noi");
+            if (hn >= 0) best = Math.min(best, hn);
+            int abbr = matchWordIndex(normText, "hn");
+            if (abbr >= 0) best = Math.min(best, abbr);
+        } else if ("DN".equals(p.getCode())) {
+            int dn = matchWordIndex(normText, "da nang");
+            if (dn >= 0) best = Math.min(best, dn);
+        } else if ("HP".equals(p.getCode())) {
+            int hp = matchWordIndex(normText, "hai phong");
+            if (hp >= 0) best = Math.min(best, hp);
+        } else if ("CT".equals(p.getCode())) {
+            int ct = matchWordIndex(normText, "can tho");
+            if (ct >= 0) best = Math.min(best, ct);
+        } else if ("TTH".equals(p.getCode())) {
+            int hue = matchWordIndex(normText, "hue");
+            if (hue >= 0) best = Math.min(best, hue);
+        } else if ("BRVT".equals(p.getCode())) {
+            int vt = matchWordIndex(normText, "vung tau");
+            if (vt >= 0) best = Math.min(best, vt);
         }
-        if ("HN".equals(p.getCode())) {
-            int h = normText.indexOf(" hn");
-            if (h >= 0) return h;
-        }
-        return Integer.MAX_VALUE;
+        return best;
+    }
+
+    private int matchWordIndex(String text, String phrase) {
+        Matcher m = Pattern.compile("(?<![a-z0-9])" + Pattern.quote(phrase) + "(?![a-z0-9])").matcher(text);
+        return m.find() ? m.start() : -1;
     }
 
     private static String normalize(String input) {

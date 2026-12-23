@@ -29,14 +29,38 @@ describe('AiChatbotWidget (Admin-Only API Key, Image-Only Launcher & History)', 
     expect(img?.getAttribute('src')).toBe('/images/ai-chatbot-avatar.jpg');
 
     fireEvent.click(launcher);
-    expect(screen.getByText(/gemini-3\.8-flash/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tư vấn Logistics thông minh/i)).toBeInTheDocument();
+    // Model name MUST NOT leak on public chatbot UI
+    expect(screen.queryByText(/gemini-3\.8-flash|fast 3\.8|NLP nội bộ/i)).toBeNull();
 
     // Non-admin guests CANNOT see or modify Chatbot API keys
     expect(
       screen.queryByRole('button', { name: /Cài đặt API Key Chatbot/i }),
     ).toBeNull();
 
-    // Send a chat prompt (offline fallback runs in vitest)
+    // Vague "tạo đơn nhanh" asks user for details rather than hallucinating fake Đà Nẵng order
+    const inputBox = screen.getByPlaceholderText(/Hỏi mã đơn, cước/i);
+    fireEvent.change(inputBox, { target: { value: 'tạo đơn nhanh t tao' } });
+    fireEvent.submit(inputBox.closest('form')!);
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Bạn vui lòng nhắn rõ Tỉnh đi → Tỉnh đến/i),
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('button', { name: /Điền vào form Tạo đơn ngay/i })).toBeNull();
+
+    // Route query "tuyến hà nội đến hồ chí minh" resolves Hà Nội -> TP. Hồ Chí Minh accurately
+    fireEvent.change(inputBox, { target: { value: 'tuyến hà nội đến hồ chí minh' } });
+    fireEvent.submit(inputBox.closest('form')!);
+    await waitFor(() => {
+      expect(screen.getByText(/Hà Nội → TP\. Hồ Chí Minh/i)).toBeInTheDocument();
+    });
+
+    // Clear conversation history cleanly
+    fireEvent.click(screen.getByRole('button', { name: /Xóa lịch sử trò chuyện/i }));
+    expect(screen.queryByText(/Hà Nội → TP\. Hồ Chí Minh/i)).not.toBeInTheDocument();
+
+    // Send a track prompt & test persistence across remount
     fireEvent.click(screen.getByRole('button', { name: /Tra đơn SFD-2612-80005/i }));
     await waitFor(() => {
       expect(screen.getAllByText(/SFD-2612-80005/).length).toBeGreaterThanOrEqual(2);
@@ -56,10 +80,6 @@ describe('AiChatbotWidget (Admin-Only API Key, Image-Only Launcher & History)', 
       screen.getByRole('button', { name: /Mở Trợ lý AI Chatbot Super Fast Delivery/i }),
     );
     expect(screen.getAllByText(/SFD-2612-80005/).length).toBeGreaterThanOrEqual(2);
-
-    // Clear conversation history cleanly
-    fireEvent.click(screen.getByRole('button', { name: /Xóa lịch sử trò chuyện/i }));
-    expect(screen.queryByText(/SMART_NLP_OFFLINE/)).not.toBeInTheDocument();
   });
 
   it('allows ONLY Super Admin to open, save, and clear the Gemini API Key in Chatbot', () => {

@@ -324,12 +324,35 @@ class SuperFastIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "sessionId", "test-session-1",
-                                "message", "Tra đơn SFD-2612-80005 và ước tính cước Hà Nội đi Đà Nẵng 5kg dễ vỡ",
+                                "message", "tuyến hà nội đến hồ chí minh",
                                 "history", List.of()
                         ))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.reply").isNotEmpty())
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("TP. Hồ Chí Minh")))
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("3.8 Flash"))))
                 .andExpect(jsonPath("$.toolsInvoked").isArray());
+
+        // Follow-up turn inherits Hà Nội -> TP. Hồ Chí Minh from history!
+        mockMvc.perform(post("/api/ai/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "sessionId", "test-session-1",
+                                "message", "100kg"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("TP. Hồ Chí Minh")))
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("100")));
+
+        // Vague "tạo đơn nhanh t tao" asks for missing fields without hallucinating extractedOrder
+        mockMvc.perform(post("/api/ai/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "sessionId", "test-session-vague",
+                                "message", "tạo đơn nhanh t tao"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.extractedOrder").doesNotExist())
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("chưa cung cấp")));
 
         mockMvc.perform(post("/api/ai/chat")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -343,7 +366,7 @@ class SuperFastIntegrationTests {
 
         mockMvc.perform(get("/api/ai/history").param("sessionId", "test-session-1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(4));
+                .andExpect(jsonPath("$.length()").value(6));
 
         mockMvc.perform(delete("/api/ai/history").param("sessionId", "test-session-1"))
                 .andExpect(status().isOk())

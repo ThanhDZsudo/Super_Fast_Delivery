@@ -95,49 +95,107 @@ public class AiChatbotService {
         Map<String, Object> vehiclePkgRes = null;
         Map<String, Object> policyRes = null;
         Map<String, Object> newsRes = null;
+        boolean needOrderDetails = false;
+
+        var currentProvinces = toolService.detectMentionedProvinces(message);
+        var inheritedProvinces = resolveInheritedProvinces(currentProvinces, historyTurns);
+
+        Matcher wtInitial = WEIGHT_PATTERN.matcher(message);
+        boolean hasExplicitWeight = wtInitial.find();
+        double explicitWeight = 2.0;
+        if (hasExplicitWeight) {
+            try {
+                explicitWeight = Double.parseDouble(wtInitial.group(1).replace(',', '.'));
+            } catch (NumberFormatException ignored) {}
+        }
+
+        boolean looksLikeCreateOrder = norm.contains("tao don") || norm.contains("gui hang")
+                || norm.contains("giao gap") || norm.contains("tach don")
+                || norm.matches(".*0\\d{9}.*")
+                || norm.contains("boc tach");
+
+        boolean looksLikePolicyQuestion = norm.contains("chinh sach") || norm.contains("chiet khau")
+                || norm.contains("uu dai") || norm.contains("cong no") || norm.contains("bao hiem")
+                || norm.contains("sua don") || norm.contains("huy don") || norm.contains("hoan hang")
+                || norm.contains("that bai") || norm.contains("excel") || norm.contains("import")
+                || norm.contains("hang loat") || norm.contains("hotline") || norm.contains("lien he")
+                || norm.contains("doi soat") || norm.contains("phi cod") || norm.contains("han muc cod");
 
         // 1. Waybill Tracking tool (Redis L2)
         Matcher wm = WAYBILL_PATTERN.matcher(message);
         if (wm.find()) {
-            toolsInvoked.add("track_waybill (Redis L2)");
+            toolsInvoked.add("Tra vận đơn");
             trackRes = toolService.trackWaybill(wm.group());
             contextBlock.append("KẾT QUẢ TRA CỨU VẬN ĐƠN: ").append(toJsonSafe(trackRes)).append("\n");
         }
 
-        // 2. Smart Order Extraction tool (RAM 63 Provinces)
-        if (norm.contains("tao don") || norm.contains("gui hang") || norm.contains("giao gap")
-                || norm.contains("tach don") || norm.matches(".*0\\d{9}.*")) {
-            toolsInvoked.add("parse_order_from_text (RAM 63 Tỉnh)");
-            extractedOrder = toolService.parseOrderFromText(message);
-            contextBlock.append("ĐƠN HÀNG BÓC TÁCH: ").append(toJsonSafe(extractedOrder)).append("\n");
+        // 2. Smart Order Extraction tool (RAM 63 Provinces) — never hallucinate fake data on vague "tạo đơn nhanh"
+        if (looksLikeCreateOrder) {
+            String orderInput = enrichMessageWithInheritedRoute(message, currentProvinces, inheritedProvinces);
+            Map<String, Object> parsedCandidate = toolService.parseOrderFromText(orderInput);
+            if (Boolean.TRUE.equals(parsedCandidate.get("hasEnoughInfo"))) {
+                toolsInvoked.add("Bóc tách tạo đơn");
+                extractedOrder = parsedCandidate;
+                contextBlock.append("ĐƠN HÀNG BÓC TÁCH: ").append(toJsonSafe(extractedOrder)).append("\n");
+            } else {
+                toolsInvoked.add("Hướng dẫn tạo đơn");
+                needOrderDetails = true;
+            }
         }
 
-        // 3. Pricing Quote tool (RAM Cache)
-        if (norm.contains("cuoc") || norm.contains("bao nhieu") || norm.contains("uoc tinh")
-                || (norm.contains("gia ") && (norm.contains("di ") || norm.contains("kg") || norm.contains("van chuyen")))) {
-            toolsInvoked.add("estimate_shipping_fee (RAM Cache)");
-            Map<String, Object> parsed = extractedOrder != null ? extractedOrder : toolService.parseOrderFromText(message);
-            double w = 2.0;
-            Matcher wtM = WEIGHT_PATTERN.matcher(message);
-            if (wtM.find()) {
-                try {
-                    w = Double.parseDouble(wtM.group(1).replace(',', '.'));
-                } catch (NumberFormatException ignored) {}
+        // 3. Route & Pricing Quote Intelligence (supports "tuyến X đến Y", multi-turn weight follow-ups, & fee queries)
+        boolean asksRouteOrQuote = norm.contains("cuoc") || norm.contains("bao nhieu") || norm.contains("uoc tinh")
+                || norm.contains("tuyen")
+                || currentProvinces.size() >= 2
+                || (hasExplicitWeight && !inheritedProvinces.isEmpty())
+                || (norm.contains("gia ") && (norm.contains("di ") || norm.contains("kg") || norm.contains("van chuyen")));
+
+        if (asksRouteOrQuote || extractedOrder != null) {
+            List<com.superfast.delivery.entity.ProvinceEntity> routeProvinces =
+                    currentProvinces.size() >= 2 ? currentProvinces : inheritedProvinces;
+            String origName;
+            String destName;
+            if (extractedOrder != null) {
+                origName = String.valueOf(extractedOrder.getOrDefault("originProvinceName", "Hà Nội"));
+                destName = String.valueOf(extractedOrder.getOrDefault("destProvinceName", "Đà Nẵng"));
+            } else if (routeProvinces.size() >= 2) {
+                origName = routeProvinces.get(0).getName();
+                destName = routeProvinces.get(routeProvinces.size() - 1).getName();
+            } else if (routeProvinces.size() == 1) {
+                String pName = routeProvinces.get(0).getName();
+                origName = pName;
+                destName = "TP. Hồ Chí Minh".equals(pName) ? "Hà Nội" : "TP. Hồ Chí Minh";
+            } else {
+                origName = "Hà Nội";
+                destName = "Đà Nẵng";
             }
-            quoteRes = toolService.estimateShippingFee(
-                    String.valueOf(parsed.getOrDefault("originProvinceName", "Hà Nội")),
-                    String.valueOf(parsed.getOrDefault("destProvinceName", "Đà Nẵng")),
-                    w,
-                    String.valueOf(parsed.getOrDefault("cargoType", "NORMAL")),
-                    String.valueOf(parsed.getOrDefault("serviceSpeed", "STANDARD"))
-            );
-            contextBlock.append("BÁO GIÁ ĐƯỜNG BỘ: ").append(toJsonSafe(quoteRes)).append("\n");
+
+            if (!toolsInvoked.contains("Tư vấn tuyến & cước")) {
+                toolsInvoked.add("Tư vấn tuyến & cước");
+            }
+            String cargo = extractedOrder != null
+                    ? String.valueOf(extractedOrder.getOrDefault("cargoType", "NORMAL"))
+                    : detectCargoFromText(norm);
+            String speed = extractedOrder != null
+                    ? String.valueOf(extractedOrder.getOrDefault("serviceSpeed", "STANDARD"))
+                    : detectSpeedFromText(norm);
+            double quoteW = extractedOrder != null && extractedOrder.get("actualWeightKg") instanceof Number n
+                    ? n.doubleValue()
+                    : explicitWeight;
+
+            quoteRes = toolService.estimateShippingFee(origName, destName, quoteW, cargo, speed);
+            contextBlock.append("TUYẾN & BÁO GIÁ ĐƯỜNG BỘ: ").append(toJsonSafe(quoteRes)).append("\n");
+
+            if (norm.contains("tuyen") || (currentProvinces.size() >= 2 && extractedOrder == null)) {
+                hubsRes = toolService.searchHubs(destName);
+                contextBlock.append("BƯU CỤC ĐẦU ĐẾN: ").append(toJsonSafe(hubsRes)).append("\n");
+            }
         }
 
         // 4. Hub Search tool (RAM Cache)
         if (norm.contains("buu cuc") || norm.contains("diem gui") || norm.contains("tram ")
                 || (norm.contains("kho ") && !norm.contains("kho ngoai quan"))) {
-            toolsInvoked.add("search_hubs (RAM Cache)");
+            toolsInvoked.add("Tìm bưu cục");
             String keyword = norm.replace("tim", "").replace("buu cuc", "").replace("diem gui", "").replace("kho", "").replace("o ", "").trim();
             hubsRes = toolService.searchHubs(keyword.isBlank() ? "Hà Nội" : keyword);
             contextBlock.append("BƯU CỤC TÌM THẤY: ").append(toJsonSafe(hubsRes)).append("\n");
@@ -149,40 +207,25 @@ public class AiChatbotService {
                 || norm.contains("de vo") || norm.contains("cong kenh") || norm.contains("lanh")
                 || norm.contains("quy doi") || norm.contains("the tich") || norm.contains("kich thuoc")
                 || norm.contains("so sanh xe")) {
-            toolsInvoked.add("compare_vehicles_and_packaging (RAM Fleet)");
-            double w = 5.0;
-            Matcher wtM = WEIGHT_PATTERN.matcher(message);
-            if (wtM.find()) {
-                try {
-                    w = Double.parseDouble(wtM.group(1).replace(',', '.'));
-                } catch (NumberFormatException ignored) {}
-            }
-            String cargo = norm.contains("de vo") || norm.contains("my pham") || norm.contains("thuy tinh") ? "FRAGILE"
-                    : norm.contains("lanh") || norm.contains("thuc pham") ? "COLD_CHAIN"
-                    : norm.contains("cong kenh") || norm.contains("qua kho") ? "BULKY"
-                    : norm.contains("gia tri cao") || norm.contains("laptop") || norm.contains("dien thoai") ? "HIGH_VALUE"
-                    : "NORMAL";
+            toolsInvoked.add("Tư vấn xe & đóng gói");
+            double w = hasExplicitWeight ? explicitWeight : 5.0;
+            String cargo = detectCargoFromText(norm);
             vehiclePkgRes = toolService.compareVehiclesAndPackaging(w, cargo, 0, 0, 0);
             contextBlock.append("TƯ VẤN PHƯƠNG TIỆN & ĐÓNG GÓI: ").append(toJsonSafe(vehiclePkgRes)).append("\n");
         }
 
         // 6. Platform Policies, Discounts, COD, Excel & Support skill
-        if (norm.contains("chinh sach") || norm.contains("chiet khau") || norm.contains("uu dai")
-                || norm.contains("cong no") || norm.contains("bao hiem") || norm.contains("sua don")
-                || norm.contains("huy don") || norm.contains("hoan hang") || norm.contains("that bai")
-                || norm.contains("excel") || norm.contains("import") || norm.contains("hang loat")
-                || norm.contains("hotline") || norm.contains("lien he") || norm.contains("doi soat")
-                || (norm.contains("cod") && (caller == null || "CUSTOMER".equals(caller.getRole())))) {
-            toolsInvoked.add("get_platform_policies_and_guides");
+        if (looksLikePolicyQuestion || (norm.contains("cod") && !looksLikeCreateOrder && !hasExplicitWeight)) {
+            toolsInvoked.add("Chính sách & hướng dẫn");
             policyRes = toolService.getPlatformPoliciesAndGuides(message);
             contextBlock.append("CHÍNH SÁCH & HƯỚNG DẪN SUPER FAST: ").append(toJsonSafe(policyRes)).append("\n");
         }
 
-        // 7. Logistics News Search skill (RAM 32 curated articles)
+        // 7. Logistics News Search skill (RAM curated articles)
         if (norm.contains("tin tuc") || norm.contains("bai bao") || norm.contains("ban tin")
                 || norm.contains("kho ngoai quan") || norm.contains("acfta") || norm.contains("phat thai")
                 || norm.contains("lich tet") || norm.contains("cao toc") || norm.contains("thi truong logistics")) {
-            toolsInvoked.add("search_logistics_news (RAM Cache)");
+            toolsInvoked.add("Tin tức Logistics");
             String newsQuery = norm.replace("tin tuc", "").replace("moi nhat", "").replace("hom nay", "").replace("ve ", "").trim();
             newsRes = toolService.searchLogisticsNews(newsQuery);
             contextBlock.append("TIN TỨC LOGISTICS LIÊN QUAN: ").append(toJsonSafe(newsRes)).append("\n");
@@ -192,7 +235,7 @@ public class AiChatbotService {
         if (caller != null && ("ADMIN".equals(caller.getRole()) || "OPERATIONS_STAFF".equals(caller.getRole()))
                 && (norm.contains("bao cao") || norm.contains("thong ke") || norm.contains("cod")
                 || norm.contains("duyet") || norm.contains("cache") || norm.contains("tong quan"))) {
-            toolsInvoked.add("get_operations_summary (Redis L2)");
+            toolsInvoked.add("Thống kê vận hành");
             opsRes = toolService.getOperationsSummary(caller);
             contextBlock.append("TỔNG QUAN VẬN HÀNH: ").append(toJsonSafe(opsRes)).append("\n");
         }
@@ -213,18 +256,18 @@ public class AiChatbotService {
             String geminiReply = callGemini(apiKey, cfg.modelName(), historyTurns, message, contextBlock.toString(), caller);
             if (geminiReply != null && !geminiReply.isBlank()) {
                 replyText = geminiReply;
-                engineUsed = "GEMINI (" + cfg.modelName() + ")";
+                engineUsed = "AI_ASSIST";
             } else {
                 replyText = buildLocalGroundedReply(
-                        message, norm, extractedOrder, trackRes, quoteRes, hubsRes, opsRes,
+                        message, norm, needOrderDetails, extractedOrder, trackRes, quoteRes, hubsRes, opsRes,
                         vehiclePkgRes, policyRes, newsRes, toolsInvoked, caller);
-                engineUsed = "SMART_NLP_LOCAL";
+                engineUsed = "AI_GROUNDED";
             }
         } else {
             replyText = buildLocalGroundedReply(
-                    message, norm, extractedOrder, trackRes, quoteRes, hubsRes, opsRes,
+                    message, norm, needOrderDetails, extractedOrder, trackRes, quoteRes, hubsRes, opsRes,
                     vehiclePkgRes, policyRes, newsRes, toolsInvoked, caller);
-            engineUsed = "SMART_NLP_LOCAL";
+            engineUsed = "AI_GROUNDED";
         }
 
         persistChatTurnPair(sessionKey, message, replyText, engineUsed, toolsInvoked, extractedOrder);
@@ -401,6 +444,7 @@ public class AiChatbotService {
     private String buildLocalGroundedReply(
             String rawMessage,
             String norm,
+            boolean needOrderDetails,
             Map<String, Object> extractedOrder,
             Map<String, Object> trackRes,
             Map<String, Object> quoteRes,
@@ -411,33 +455,41 @@ public class AiChatbotService {
             Map<String, Object> newsRes,
             List<String> toolsInvoked,
             UserPrincipal caller) {
+        if (needOrderDetails) {
+            return "Mình sẵn sàng hỗ trợ bạn tạo đơn nhanh! Hiện bạn chưa cung cấp thông tin kiện hàng.\n\n"
+                    + "Bạn chỉ cần nhắn theo mẫu tự nhiên gồm:\n"
+                    + "• Tuyến Tỉnh/TP đi → đến (VD: Hà Nội đi TP. Hồ Chí Minh)\n"
+                    + "• Khối lượng (kg), loại hàng & gói tốc độ (nếu có)\n"
+                    + "• Địa chỉ, tên và SĐT người nhận + COD (nếu thu hộ)\n\n"
+                    + "Ví dụ: \"Gửi 5kg hàng dễ vỡ từ Hà Nội vào 120 Lê Lợi TP. Hồ Chí Minh cho anh Nam 0987654321 COD 1tr2\"";
+        }
         if (toolsInvoked.isEmpty()) {
             boolean isGreeting = norm.matches("^(?:xin chao|chao|hello|hi|hey|alo|ban la ai|ban lam duoc gi).*");
             if (isGreeting) {
-                return "Chào bạn! Mình là Trợ lý AI Super Fast Delivery (chế độ Smart NLP nội bộ; dán Gemini API Key 3.8 Flash ở nút 🔑 trên đầu khung chat để bật tư vấn LLM mở rộng).\n\n"
-                        + "Mình hỗ trợ bạn được 8 nhóm kỹ năng:\n"
-                        + "• Tra vận đơn real-time (VD: \"Tra đơn SFD-2612-80005\")\n"
-                        + "• Tính & so sánh 4 gói cước (\"Ước tính cước Hà Nội đi Đà Nẵng 5kg dễ vỡ\")\n"
-                        + "• Bóc tách tin nhắn tạo đơn nhanh\n"
-                        + "• Tìm bưu cục trên ~1.000 điểm 63 Tỉnh/TP\n"
-                        + "• Tư vấn chọn 5 loại xe & đóng gói hàng hóa\n"
-                        + "• Giải đáp chính sách Shop/B2B, COD, FR-09, Excel 500 dòng\n"
-                        + "• Tìm kiếm bản tin Logistics mới (logistics.gov.vn & vlr.vn)\n"
-                        + "• Thống kê vận hành (dành cho Điều phối/Admin)";
+                return "Chào bạn! Mình là Trợ lý AI Super Fast Delivery.\n\n"
+                        + "Mình hỗ trợ bạn được ngay:\n"
+                        + "• Tra cứu hành trình vận đơn (VD: \"Tra đơn SFD-2612-80005\")\n"
+                        + "• Tra tuyến đường & ước tính 4 gói cước giữa 63 Tỉnh/TP (VD: \"Tuyến Hà Nội đến Hồ Chí Minh 10kg\")\n"
+                        + "• Tạo đơn nhanh bằng tin nhắn tự nhiên\n"
+                        + "• Tìm bưu cục gần nhất, tư vấn 5 loại xe & đóng gói hàng hóa\n"
+                        + "• Giải đáp chính sách Shop/B2B, COD, hoàn hàng và tin tức Logistics";
             }
-            return "Mình đã ghi nhận câu hỏi \"" + rawMessage + "\". Hiện chatbot đang chạy bộ kỹ năng nội bộ (Smart NLP) chưa gắn Gemini API Key, nên với câu hỏi phân tích tự do/mở rộng bạn có thể nhấn biểu tượng 🔑 ở góc trên khung chat để dán API Key Gemini 3.8 Flash.\n\n"
-                    + "Hoặc hỏi trực tiếp theo các kỹ năng sẵn có:\n"
-                    + "• \"Tư vấn chọn xe & đóng gói 10kg hàng dễ vỡ\"\n"
-                    + "• \"Chính sách chiết khấu Shop, COD và hoàn hàng\"\n"
-                    + "• \"Tin tức logistics mới hôm nay\"\n"
-                    + "• \"Tra đơn SFD-2612-80005\" hoặc \"Ước tính cước Hà Nội đi Đà Nẵng 5kg\"";
+            return "Mình đã tiếp nhận nội dung \"" + rawMessage + "\". Để hỗ trợ chính xác nhất, bạn có thể nhắn rõ nhu cầu như:\n"
+                    + "• \"Tuyến Hà Nội đến Hồ Chí Minh 10kg\"\n"
+                    + "• \"Tạo đơn 3kg từ Hà Nội vào 123 Lê Duẩn Đà Nẵng cho anh Nam 0987654321 COD 1tr2\"\n"
+                    + "• \"Tra đơn SFD-2612-80005\" hoặc \"Tìm bưu cục Đà Nẵng\"\n"
+                    + "• \"Tư vấn chọn xe & đóng gói hàng dễ vỡ\" hoặc \"Chính sách chiết khấu Shop\"";
         }
         StringBuilder sb = new StringBuilder();
         if (extractedOrder != null) {
+            boolean hasPhone = Boolean.TRUE.equals(extractedOrder.get("hasPhone"));
+            boolean hasStreet = Boolean.TRUE.equals(extractedOrder.get("hasStreetAddress"));
             sb.append("📝 Đã bóc tách thông tin vận đơn đường bộ:\n")
                     .append("• Tuyến: ").append(extractedOrder.get("originProvinceName")).append(" → ").append(extractedOrder.get("destProvinceName")).append("\n")
-                    .append("• Người nhận: ").append(extractedOrder.get("receiverName")).append(" (").append(extractedOrder.get("receiverPhone")).append(")\n")
-                    .append("• Địa chỉ: ").append(extractedOrder.get("receiverAddress")).append("\n")
+                    .append("• Người nhận: ").append(extractedOrder.get("receiverName"))
+                    .append(hasPhone ? " (" + extractedOrder.get("receiverPhone") + ")" : " (Chưa có SĐT — sẽ điền ở bước tiếp)").append("\n")
+                    .append("• Địa chỉ: ").append(extractedOrder.get("receiverAddress"))
+                    .append(hasStreet ? "" : " (Bạn có thể bổ sung số nhà/đường)").append("\n")
                     .append("• Hàng hóa: ").append(extractedOrder.get("actualWeightKg")).append(" kg • ").append(extractedOrder.get("cargoType"))
                     .append(" • Tốc độ: ").append(extractedOrder.get("serviceSpeed"))
                     .append(" • COD: ").append(formatVndNumber(extractedOrder.get("codAmount"))).append("\n\n");
@@ -445,7 +497,7 @@ public class AiChatbotService {
         if (trackRes != null) {
             boolean found = Boolean.TRUE.equals(trackRes.get("found"));
             if (found) {
-                sb.append("📦 Vận đơn ").append(trackRes.get("waybillCode")).append(" (Redis L2 Cache):\n")
+                sb.append("📦 Vận đơn ").append(trackRes.get("waybillCode")).append(":\n")
                         .append("• Tuyến: ").append(trackRes.get("route")).append(" | Xe: ").append(trackRes.get("vehicleType"))
                         .append(" | Tốc độ: ").append(trackRes.get("serviceSpeed")).append("\n")
                         .append("• Trạng thái: ").append(trackRes.get("status")).append(" | ETA: ").append(trackRes.get("etaLabel")).append("\n")
@@ -458,18 +510,21 @@ public class AiChatbotService {
             }
         }
         if (quoteRes != null) {
-            sb.append("💰 Báo giá ước tính (L1 Caffeine RAM):\n")
+            sb.append("🚚 Thông tin tuyến & Báo giá đường bộ:\n")
                     .append("• Tuyến: ").append(quoteRes.get("originProvince")).append(" → ").append(quoteRes.get("destProvince"))
                     .append(" (").append(quoteRes.get("zoneType")).append(")\n")
                     .append("• Kiện hàng: ").append(quoteRes.get("weightKg")).append(" kg • ").append(quoteRes.get("cargoType"))
-                    .append(" • Gói chọn: ").append(quoteRes.get("serviceSpeed")).append(" • Xe gợi ý: ").append(quoteRes.get("suggestedVehicle")).append("\n")
-                    .append("• Tổng cước dự kiến: ").append(formatVndNumber(quoteRes.get("estimatedFeeVnd")))
+                    .append(" • Gói gợi ý: ").append(quoteRes.get("serviceSpeed")).append(" • Xe phù hợp: ").append(quoteRes.get("suggestedVehicle")).append("\n")
+                    .append("• Cước dự kiến (").append(quoteRes.get("serviceSpeed")).append("): ").append(formatVndNumber(quoteRes.get("estimatedFeeVnd")))
                     .append(" (ETA: ").append(quoteRes.get("etaLabel")).append(")\n");
             if (quoteRes.get("speedComparisons") instanceof Map<?, ?> cmp) {
-                sb.append("• So sánh 4 tốc độ: Hỏa tốc ").append(formatVndNumber(cmp.get("EXPRESS")))
+                sb.append("• So sánh 4 gói tốc độ: Hỏa tốc ").append(formatVndNumber(cmp.get("EXPRESS")))
                         .append(" | Nhanh ").append(formatVndNumber(cmp.get("FAST")))
                         .append(" | Chuẩn ").append(formatVndNumber(cmp.get("STANDARD")))
                         .append(" | Tiết kiệm ").append(formatVndNumber(cmp.get("ECONOMY"))).append("\n");
+            }
+            if (extractedOrder == null) {
+                sb.append("💡 Bạn chỉ cần nhắn tiếp số kg, địa chỉ và SĐT người nhận để mình tạo đơn ngay trên tuyến này!\n");
             }
             sb.append("\n");
         }
@@ -556,6 +611,48 @@ public class AiChatbotService {
         } catch (Exception ex) {
             return String.valueOf(obj);
         }
+    }
+
+    private List<com.superfast.delivery.entity.ProvinceEntity> resolveInheritedProvinces(
+            List<com.superfast.delivery.entity.ProvinceEntity> current,
+            List<AiDtos.AiChatTurn> historyTurns) {
+        if (current.size() >= 2) return current;
+        if (historyTurns == null || historyTurns.isEmpty()) return current;
+        for (int i = historyTurns.size() - 1; i >= Math.max(0, historyTurns.size() - 6); i--) {
+            AiDtos.AiChatTurn turn = historyTurns.get(i);
+            if (turn.content() == null) continue;
+            var found = toolService.detectMentionedProvinces(turn.content());
+            if (found.size() >= 2) {
+                return found;
+            }
+        }
+        return current;
+    }
+
+    private String enrichMessageWithInheritedRoute(
+            String message,
+            List<com.superfast.delivery.entity.ProvinceEntity> currentProvinces,
+            List<com.superfast.delivery.entity.ProvinceEntity> inheritedProvinces) {
+        if (currentProvinces.size() >= 2 || inheritedProvinces.size() < 2) {
+            return message;
+        }
+        return message + " từ " + inheritedProvinces.get(0).getName()
+                + " đến " + inheritedProvinces.get(inheritedProvinces.size() - 1).getName();
+    }
+
+    private String detectCargoFromText(String norm) {
+        if (norm.contains("de vo") || norm.contains("my pham") || norm.contains("thuy tinh")) return "FRAGILE";
+        if (norm.contains("lanh") || norm.contains("thuc pham")) return "COLD_CHAIN";
+        if (norm.contains("cong kenh") || norm.contains("qua kho")) return "BULKY";
+        if (norm.contains("gia tri cao") || norm.contains("laptop") || norm.contains("dien thoai")) return "HIGH_VALUE";
+        return "NORMAL";
+    }
+
+    private String detectSpeedFromText(String norm) {
+        if (norm.contains("hoa toc") || norm.contains("gap")) return "EXPRESS";
+        if (norm.contains("nhanh")) return "FAST";
+        if (norm.contains("tiet kiem") || norm.contains("cham")) return "ECONOMY";
+        return "STANDARD";
     }
 
     private static String normalize(String input) {
