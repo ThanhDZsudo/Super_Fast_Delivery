@@ -40,8 +40,9 @@ describe('AiChatbotWidget (Admin-Only API Key, Image-Only Launcher & History)', 
 
     // Vague "tạo đơn nhanh" asks user for details rather than hallucinating fake Đà Nẵng order
     const inputBox = screen.getByPlaceholderText(/Hỏi mã đơn, cước/i);
+    expect(inputBox.tagName).toBe('TEXTAREA');
     fireEvent.change(inputBox, { target: { value: 'tạo đơn nhanh t tao' } });
-    fireEvent.submit(inputBox.closest('form')!);
+    fireEvent.keyDown(inputBox, { key: 'Enter', shiftKey: false });
     await waitFor(() => {
       expect(
         screen.getByText(/Bạn vui lòng nhắn rõ Tỉnh đi → Tỉnh đến/i),

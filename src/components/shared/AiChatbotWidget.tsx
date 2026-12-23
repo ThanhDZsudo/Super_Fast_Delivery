@@ -193,12 +193,25 @@ export function AiChatbotWidget() {
     register,
     handleSubmit,
     reset,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<AiChatInputValues>({
     resolver: zodResolver(aiChatInputSchema),
     mode: 'onSubmit',
     defaultValues: { message: '' },
   });
+
+  const messageValue = watch('message');
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const { ref: registerMsgRef, ...messageFieldProps } = register('message');
+
+  // Auto-grow chat textarea vertically up to 120px as text wraps or spans multiple lines
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(38, Math.min(el.scrollHeight, 120))}px`;
+  }, [messageValue, open]);
 
   const handleSaveDynamicKey = async () => {
     if (!canManageAiKey) return;
@@ -584,24 +597,34 @@ export function AiChatbotWidget() {
             ))}
           </div>
 
-          {/* Input Form (noValidate + RHF + Zod) */}
+          {/* Input Form (noValidate + RHF + Zod, multiline auto-grow upward) */}
           <div className="border-t border-[#E2E8F0] bg-white p-3 dark:border-slate-700 dark:bg-[#111827]">
             <form
               noValidate
               onSubmit={handleSubmit((v) => sendMessageText(v.message))}
-              className="flex items-center gap-2"
+              className="flex items-end gap-2"
             >
-              <input
-                type="text"
+              <textarea
+                rows={1}
                 placeholder="Hỏi mã đơn, cước, kho hoặc dán tin tạo đơn..."
-                {...register('message')}
-                className={`h-9 flex-1 rounded-xl border px-3 text-xs focus:outline-hidden ${errorInputClass(Boolean(errors.message))}`}
+                {...messageFieldProps}
+                ref={(el) => {
+                  registerMsgRef(el);
+                  textareaRef.current = el;
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleSubmit((v) => sendMessageText(v.message))();
+                  }
+                }}
+                className={`thin-scroll min-h-[38px] max-h-[120px] flex-1 resize-none overflow-y-auto rounded-xl border px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words focus:outline-hidden ${errorInputClass(Boolean(errors.message))}`}
               />
               <button
                 type="submit"
                 disabled={isSubmitting}
                 aria-label="Gửi tin nhắn AI"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F97316] text-white hover:bg-[#EA580C] disabled:opacity-60"
+                className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl bg-[#F97316] text-white hover:bg-[#EA580C] disabled:opacity-60"
               >
                 <Send className="h-4 w-4" />
               </button>
