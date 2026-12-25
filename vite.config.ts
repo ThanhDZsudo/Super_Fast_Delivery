@@ -18,6 +18,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-lottie': ['lottie-web/build/player/lottie_light'],
           'vendor-maplibre': ['maplibre-gl', 'supercluster'],
           'vendor-xlsx': ['xlsx'],
           'vendor-forms': ['react-hook-form', '@hookform/resolvers', 'zod'],

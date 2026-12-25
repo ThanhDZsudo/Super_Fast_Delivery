@@ -31,6 +31,8 @@ import { formatVnd } from '../../utils/format';
 import { ToneBadge } from '../../components/ui/StatusBadge';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { FieldError } from '../../components/ui/FieldError';
+import { PageLoadingScreen } from '../../components/ui/PageLoadingScreen';
+import { getAuthToken } from '../../services/apiClient';
 import {
   ADMIN_PERMISSION_OPTIONS,
   REGION_OPTIONS,
@@ -99,13 +101,24 @@ export function AdminFleetDriversPage() {
     () => state.users.find((u) => u.role === 'CUSTOMER')?.id ?? '',
   );
   const [remoteCustomerOrders, setRemoteCustomerOrders] = useState<Record<string, number>>({});
+  const [isSyncingGovernance, setIsSyncingGovernance] = useState(false);
 
   useEffect(() => {
-    void syncAdminGovernanceFromBackend().then((counts) => {
-      if (Object.keys(counts).length > 0) {
-        setRemoteCustomerOrders(counts);
-      }
-    });
+    if (!getAuthToken()) return;
+    let alive = true;
+    setIsSyncingGovernance(true);
+    void syncAdminGovernanceFromBackend()
+      .then((counts) => {
+        if (alive && Object.keys(counts).length > 0) {
+          setRemoteCustomerOrders(counts);
+        }
+      })
+      .finally(() => {
+        if (alive) setIsSyncingGovernance(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, [syncAdminGovernanceFromBackend]);
   const [selectedDriverId, setSelectedDriverId] = useState<string>(
     () =>
@@ -505,6 +518,13 @@ export function AdminFleetDriversPage() {
             </button>
           )}
         </div>
+
+        {isSyncingGovernance && (
+          <PageLoadingScreen
+            variant="inline"
+            label="Đang đồng bộ danh sách nhân sự & thống kê đơn từ máy chủ..."
+          />
+        )}
 
         {notice && (
           <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-800">

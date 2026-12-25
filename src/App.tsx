@@ -1,8 +1,9 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { OmniLogiXStoreProvider } from './store/OmniLogiXContext';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { AiChatbotWidget } from './components/shared/AiChatbotWidget';
+import { PageLoadingScreen } from './components/ui/PageLoadingScreen';
 
 // Lazy-loaded pages per portal for faster initial bundle load
 const HomePage = lazy(() =>
@@ -118,18 +119,58 @@ const AdminContentPage = lazy(() =>
 
 function RouteLoadingFallback() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC]">
-      <div className="flex items-center gap-3 rounded-2xl border border-[#E2E8F0] bg-white px-5 py-3.5 text-xs font-bold text-[#0F4C81] shadow-xs">
-        <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#0F4C81] border-t-transparent" />
-        Đang tải trang Super Fast Delivery...
-      </div>
-    </div>
+    <PageLoadingScreen
+      variant="route"
+      label="Đang tải trang Super Fast Delivery..."
+    />
   );
 }
 
-export function AppRoutes() {
+function RouteReadySignal({ onReady }: { onReady?: () => void }) {
+  useEffect(() => {
+    onReady?.();
+  }, [onReady]);
+  return null;
+}
+
+function BootSplashOverlay({
+  routeReady,
+  visible,
+  fading,
+}: {
+  routeReady: boolean;
+  visible: boolean;
+  fading: boolean;
+}) {
+  useEffect(() => {
+    const htmlSplash = document.getElementById('sfd-boot-splash');
+    if (htmlSplash) {
+      htmlSplash.remove();
+    }
+  }, []);
+
+  if (!visible) return null;
+
   return (
-    <Suspense fallback={<RouteLoadingFallback />}>
+    <PageLoadingScreen
+      variant="boot"
+      label="Đang khởi động Super Fast Delivery..."
+      className={
+        fading && routeReady ? 'pointer-events-none opacity-0' : 'opacity-100'
+      }
+    />
+  );
+}
+
+export function AppRoutes({
+  suppressFallback = false,
+  onReady,
+}: {
+  suppressFallback?: boolean;
+  onReady?: () => void;
+} = {}) {
+  return (
+    <Suspense fallback={suppressFallback ? null : <RouteLoadingFallback />}>
       <Routes>
         {/* Public Portal */}
         <Route path="/" element={<HomePage />} />
@@ -331,15 +372,62 @@ export function AppRoutes() {
         {/* Fallback */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <RouteReadySignal onReady={onReady} />
     </Suspense>
   );
 }
 
 export function App() {
+  const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+  const isTest = mode === 'test';
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const [bootVisible, setBootVisible] = useState(
+    () => !isTest && !prefersReducedMotion,
+  );
+  const [minElapsed, setMinElapsed] = useState(() => isTest || prefersReducedMotion);
+  const [routeReady, setRouteReady] = useState(() => isTest || prefersReducedMotion);
+  const [fading, setFading] = useState(false);
+
+  useEffect(() => {
+    if (!bootVisible) return;
+    const minTimer = window.setTimeout(() => setMinElapsed(true), 750);
+    const maxTimer = window.setTimeout(() => {
+      setMinElapsed(true);
+      setRouteReady(true);
+    }, 1800);
+    return () => {
+      window.clearTimeout(minTimer);
+      window.clearTimeout(maxTimer);
+    };
+  }, [bootVisible]);
+
+  useEffect(() => {
+    if (!bootVisible || !minElapsed || !routeReady) return;
+    setFading(true);
+    const hideTimer = window.setTimeout(() => setBootVisible(false), 240);
+    return () => window.clearTimeout(hideTimer);
+  }, [bootVisible, minElapsed, routeReady]);
+
+  const handleInitialRouteReady = useCallback(() => {
+    setRouteReady(true);
+  }, []);
+
   return (
     <OmniLogiXStoreProvider>
       <BrowserRouter>
-        <AppRoutes />
+        <BootSplashOverlay
+          visible={bootVisible}
+          fading={fading}
+          routeReady={routeReady}
+        />
+        <AppRoutes
+          suppressFallback={bootVisible}
+          onReady={handleInitialRouteReady}
+        />
         <AiChatbotWidget />
       </BrowserRouter>
     </OmniLogiXStoreProvider>

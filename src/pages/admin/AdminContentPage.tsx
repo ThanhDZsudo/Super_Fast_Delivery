@@ -26,6 +26,8 @@ import {
 } from '../../validation/schemas';
 import { FieldError } from '../../components/ui/FieldError';
 import { ToneBadge } from '../../components/ui/StatusBadge';
+import { PageLoadingScreen } from '../../components/ui/PageLoadingScreen';
+import { getAuthToken } from '../../services/apiClient';
 import type { HeroBanner, NewsArticle } from '../../types/domain';
 
 const PRESET_IMAGES = [
@@ -120,9 +122,17 @@ export function AdminContentPage() {
   );
   const [uploadingBannerImg, setUploadingBannerImg] = useState(false);
   const [uploadingNewsImg, setUploadingNewsImg] = useState(false);
+  const [isSyncingCms, setIsSyncingCms] = useState(() => Boolean(getAuthToken()));
 
   useEffect(() => {
-    syncAdminCmsFromBackend();
+    if (!getAuthToken()) return;
+    let alive = true;
+    void syncAdminCmsFromBackend().finally(() => {
+      if (alive) setIsSyncingCms(false);
+    });
+    return () => {
+      alive = false;
+    };
   }, [syncAdminCmsFromBackend]);
 
   const bannerForm = useForm<HeroBannerFormValues>({
@@ -352,6 +362,17 @@ export function AdminContentPage() {
             <ToneBadge tone="orange">{archivedBannerCount} Banner lưu kho</ToneBadge>
           </div>
         </header>
+
+        {(isSyncingCms || uploadingBannerImg || uploadingNewsImg) && (
+          <PageLoadingScreen
+            variant="inline"
+            label={
+              uploadingBannerImg || uploadingNewsImg
+                ? 'Đang xử lý & tối ưu hình ảnh...'
+                : 'Đang đồng bộ banner & tin tức từ máy chủ...'
+            }
+          />
+        )}
 
         {feedback && (
           <div

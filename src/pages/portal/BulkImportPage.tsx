@@ -13,6 +13,7 @@ import {
 } from '../../utils/excelImport';
 import { formatVnd } from '../../utils/format';
 import { ToneBadge } from '../../components/ui/StatusBadge';
+import { PageLoadingScreen } from '../../components/ui/PageLoadingScreen';
 import { VEHICLE_LABELS } from '../../domain/pricing';
 
 const EMPTY_IMPORT_RESULT: ImportParseResult = {
@@ -39,6 +40,7 @@ export function BulkImportPage() {
   const [filterTab, setFilterTab] = useState<'ALL' | 'VALID' | 'ERROR'>('ALL');
   const [fileError, setFileError] = useState<string | null>(null);
   const [createdCount, setCreatedCount] = useState<number | null>(null);
+  const [isParsingFile, setIsParsingFile] = useState(false);
 
   const visibleRows = useMemo(() => {
     return parseResult.rows.filter((r) => {
@@ -53,6 +55,7 @@ export function BulkImportPage() {
     if (!file) return;
     setFileError(null);
     setCreatedCount(null);
+    setIsParsingFile(true);
     try {
       const result = await parseOrderSpreadsheetFile(
         file,
@@ -65,6 +68,8 @@ export function BulkImportPage() {
       setParseResult(result);
     } catch (err) {
       setFileError(err instanceof Error ? err.message : 'Lỗi đọc tệp Excel/CSV.');
+    } finally {
+      setIsParsingFile(false);
     }
   };
 
@@ -232,6 +237,13 @@ export function BulkImportPage() {
             </button>
           </div>
         </section>
+
+        {isParsingFile && (
+          <PageLoadingScreen
+            variant="inline"
+            label="Đang đọc & chuẩn hóa dữ liệu Excel (tối đa 500 dòng)..."
+          />
+        )}
 
         {fileError && (
           <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">

@@ -20,8 +20,10 @@ import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import { FieldError } from '../../components/ui/FieldError';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { ToneBadge } from '../../components/ui/StatusBadge';
+import { PageLoadingScreen } from '../../components/ui/PageLoadingScreen';
 import {
   backendApi,
+  getAuthToken,
   type AiConfigStatusDto,
   type CacheTelemetryDto,
 } from '../../services/apiClient';
@@ -54,6 +56,7 @@ export function AdminAiSettingsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [isLoadingConfig, setIsLoadingConfig] = useState(() => Boolean(getAuthToken()));
 
   const {
     register,
@@ -74,6 +77,11 @@ export function AdminAiSettingsPage() {
   });
 
   const loadConfig = useCallback(async () => {
+    if (!getAuthToken()) {
+      setIsLoadingConfig(false);
+      return;
+    }
+    setIsLoadingConfig(true);
     try {
       const data = await backendApi.getAdminAiConfig();
       setConfig(data.config);
@@ -83,6 +91,8 @@ export function AdminAiSettingsPage() {
       setValue('mcpEnabled', data.config.mcpEnabled);
     } catch {
       // Offline mode fallback telemetry preview
+    } finally {
+      setIsLoadingConfig(false);
     }
   }, [setValue]);
 
@@ -205,6 +215,13 @@ export function AdminAiSettingsPage() {
             Làm mới toàn bộ Cache RAM &amp; Redis
           </button>
         </header>
+
+        {isLoadingConfig && (
+          <PageLoadingScreen
+            variant="inline"
+            label="Đang tải cấu hình AI & bộ nhớ Cache RAM/Redis..."
+          />
+        )}
 
         {/* Cache KPI Cards */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-4">

@@ -4,6 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { Minus, Plus } from 'lucide-react';
 import type { RouteOption, RoutePoint } from '../../types/domain';
 import { useTheme } from '../../store/ThemeContext';
+import { PageLoadingScreen } from '../ui/PageLoadingScreen';
 import {
   buildVietnamCorridorPolyline,
   HOANG_SA_ISLANDS,
@@ -551,6 +552,13 @@ function VietnamCorridorMapInner({
         ref={containerRef}
         className={`h-full w-full ${webglReady ? 'block' : 'hidden'}`}
       />
+
+      {webglReady && !mapReady && (
+        <PageLoadingScreen
+          variant="overlay"
+          label="Đang tải bản đồ tuyến vận chuyển..."
+        />
+      )}
 
       {webglReady && (
         <div className="absolute top-2.5 right-2.5 z-10 flex flex-col overflow-hidden rounded-lg border border-[#E2E8F0] bg-white/95 shadow-xs dark:border-slate-700 dark:bg-[#111827]/95">

@@ -5,6 +5,7 @@ import Supercluster from 'supercluster';
 import { Navigation, Plus, Minus, X } from 'lucide-react';
 import type { Hub } from '../../types/domain';
 import { useTheme } from '../../store/ThemeContext';
+import { PageLoadingScreen } from '../ui/PageLoadingScreen';
 import {
   HOANG_SA_ISLANDS,
   TRUONG_SA_ISLANDS,
@@ -629,6 +630,13 @@ function VietnamHubMapInner({
         ref={mapContainerRef}
         className={`h-full w-full ${webglReady ? 'block' : 'hidden'}`}
       />
+
+      {webglReady && !styleLoaded && (
+        <PageLoadingScreen
+          variant="overlay"
+          label="Đang tải bản đồ mạng lưới bưu cục..."
+        />
+      )}
 
       {/* Offline / No-WebGL SVG GeoJSON Fallback preserving identical GHN UX */}
       {!webglReady && (

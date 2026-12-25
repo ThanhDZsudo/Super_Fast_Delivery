@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.24",
+    "lottie-web": "^5.13.0",
     "lucide-react": "^0.511.0",
     "maplibre-gl": "^5.4.0",
     "react": "^19.1.0",
