@@ -122,8 +122,8 @@ export function HomePage() {
     [state.heroBanners],
   );
 
-  // Waybill lookup bar inside hero
-  const [waybillQuery, setWaybillQuery] = useState('SFD-2612-88412');
+  // Waybill lookup bar inside hero (starts empty so users type freely)
+  const [waybillQuery, setWaybillQuery] = useState('');
   const [trackError, setTrackError] = useState<string | null>(null);
 
   // Quick Lookup section tabs (Image 2: Tìm bưu cục | Ước tính cước phí | Theo dõi hành trình)
@@ -334,9 +334,7 @@ export function HomePage() {
     e.preventDefault();
     const cleaned = waybillQuery.trim();
     if (cleaned.length < 3) {
-      setTrackError(
-        'Vui lòng nhập mã vận đơn tối thiểu 3 ký tự (VD: SFD-2612-88412).',
-      );
+      setTrackError('Vui lòng nhập mã vận đơn tối thiểu 3 ký tự.');
       document.getElementById('home-waybill-query')?.focus();
       return;
     }
@@ -383,13 +381,11 @@ export function HomePage() {
               if (e.target.value.trim().length >= 3) setTrackError(null);
             }}
             onBlur={() => {
-              if (waybillQuery.trim().length < 3) {
-                setTrackError(
-                  'Vui lòng nhập mã vận đơn tối thiểu 3 ký tự (VD: SFD-2612-88412).',
-                );
+              if (waybillQuery.trim().length > 0 && waybillQuery.trim().length < 3) {
+                setTrackError('Vui lòng nhập mã vận đơn tối thiểu 3 ký tự.');
               }
             }}
-            placeholder="Nhập mã vận đơn để tra cứu hành trình (VD: SFD-2612-88412)..."
+            placeholder="Nhập mã vận đơn để tra cứu hành trình..."
             className="h-9 flex-1 bg-transparent px-2 text-sm text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-hidden"
           />
           <button

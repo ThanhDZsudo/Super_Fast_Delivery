@@ -100,7 +100,7 @@ export function SiteFooter() {
             <ul className="mt-4 space-y-2.5 text-xs">
               <li>
                 <Link
-                  to="/tra-cuu/SFD-2612-88412"
+                  to="/tra-cuu"
                   className="hover:text-[#0F4C81] hover:underline"
                 >
                   Tra cứu vận đơn trực tuyến

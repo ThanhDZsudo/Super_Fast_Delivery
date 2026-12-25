@@ -7,7 +7,7 @@ import { useOmniLogiXStore } from '../store/OmniLogiXContext';
 
 const PUBLIC_NAV_ITEMS = [
   { to: '/', label: 'Trang chủ', end: true },
-  { to: '/tra-cuu/SFD-2612-88412', label: 'Tra cứu vận đơn', end: false },
+  { to: '/tra-cuu', label: 'Tra cứu vận đơn', end: false },
   { to: '/uoc-tinh-cuoc', label: 'Ước tính cước', end: true },
   { to: '/mang-luoi-buu-cuc', label: 'Mạng lưới bưu cục', end: true },
   { to: '/tin-tuc', label: 'Tin tức', end: false },

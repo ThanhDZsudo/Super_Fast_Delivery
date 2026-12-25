@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -25,9 +25,13 @@ export function WaybillTrackingPage() {
   const navigate = useNavigate();
   const { state, currentUser } = useOmniLogiXStore();
 
-  const [searchInput, setSearchInput] = useState(waybillCode ?? 'SFD-2612-88412');
+  const [searchInput, setSearchInput] = useState(waybillCode ?? '');
   const [searchError, setSearchError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setSearchInput(waybillCode ?? '');
+  }, [waybillCode]);
 
   const activeOrder = useMemo(() => {
     const target = (waybillCode || 'SFD-2612-88412').trim().toUpperCase();
@@ -129,7 +133,7 @@ export function WaybillTrackingPage() {
                     if (e.target.value.trim().length >= 3) setSearchError(null);
                   }}
                   onBlur={() => {
-                    if (searchInput.trim().length < 3) {
+                    if (searchInput.trim().length > 0 && searchInput.trim().length < 3) {
                       setSearchError('Vui lòng nhập mã vận đơn tối thiểu 3 ký tự (VD: SFD-2612-88412).');
                     }
                   }}

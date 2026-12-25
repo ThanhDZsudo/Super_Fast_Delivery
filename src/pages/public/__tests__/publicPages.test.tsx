@@ -97,6 +97,13 @@ describe('Public Portal & GHN-Style Vietnam Map Pages', () => {
     expect(
       screen.getByRole('heading', { name: /Vận tải Đường bộ Toàn quốc/i }),
     ).toBeInTheDocument();
+    const heroSearch = screen.getByPlaceholderText(/Nhập mã vận đơn để tra cứu hành trình/i) as HTMLInputElement;
+    expect(heroSearch.value).toBe('');
+    const trackLinks = screen.getAllByRole('link', { name: 'Tra cứu vận đơn' });
+    expect(trackLinks.length).toBeGreaterThanOrEqual(1);
+    for (const link of trackLinks) {
+      expect(link).toHaveAttribute('href', '/tra-cuu');
+    }
     expect(screen.getByRole('button', { name: /Banner tiếp theo/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Tra cứu nhanh/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Tìm bưu cục/i })).toBeInTheDocument();
