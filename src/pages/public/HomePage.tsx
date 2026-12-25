@@ -30,7 +30,7 @@ import { formatDateTimeVi, formatVnd, maskPhone } from '../../utils/format';
 import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
 import { VietnamHubMap } from '../../components/maps/VietnamHubMap';
 import { buildVietnamCorridorPolyline } from '../../data/vietnamMapGeo';
-import { computeLiveTrackingTelemetry } from '../../domain/trackingTelemetry';
+import { computeLiveTrackingTelemetry, computeOrderArrivalAssessment } from '../../domain/trackingTelemetry';
 import {
   extractDistrictsForProvince,
   filterHubs,
@@ -328,6 +328,10 @@ export function HomePage() {
   const trackedTelemetry = useMemo(
     () => computeLiveTrackingTelemetry(trackedOrder, trackedPolyline, liveNowMs),
     [trackedOrder, trackedPolyline, liveNowMs],
+  );
+  const trackedArrival = useMemo(
+    () => computeOrderArrivalAssessment(trackedOrder, liveNowMs),
+    [trackedOrder, liveNowMs],
   );
 
   // News articles for Section 3 (Image 3: 1 featured left + 3 right)
@@ -868,9 +872,11 @@ export function HomePage() {
                 Theo dõi hành trình thực tế — Mã: {trackedOrder.waybillCode}
               </h3>
               <div className="flex items-center gap-2 text-xs">
-                <ToneBadge tone="navy">Đang vận chuyển liên tỉnh</ToneBadge>
+                <ToneBadge tone={trackedArrival.arrived ? 'green' : 'navy'}>
+                  {trackedArrival.arrived ? 'Hàng đã đến nơi' : trackedArrival.headline}
+                </ToneBadge>
                 <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-[#334155]">
-                  {trackedOrigin.name} → {trackedDest.name}
+                  {trackedArrival.routeTierLabel} • {trackedOrigin.name} → {trackedDest.name}
                 </span>
               </div>
             </div>
@@ -883,7 +889,8 @@ export function HomePage() {
                   {currentUser
                     ? trackedOrder.receiverPhone
                     : maskPhone(trackedOrder.receiverPhone)}
-                </strong>
+                </strong>{' '}
+                • {trackedArrival.arrived ? trackedArrival.remainingLabel : `Dự kiến đến: ${trackedArrival.estimatedDeliveryFormatted}`}
               </span>
               <Link
                 to={`/tra-cuu/${trackedOrder.waybillCode}`}
@@ -902,10 +909,10 @@ export function HomePage() {
                   destPoint={trackedDestPoint}
                   activePolyline={trackedPolyline}
                   truckMarker={
-                    trackedTelemetry
+                    trackedTelemetry && !trackedArrival.arrived
                       ? {
                           point: trackedTelemetry.point,
-                          label: `${trackedTelemetry.speedKmh} km/h • ${trackedTelemetry.progressPct}%`,
+                          label: `Lịch trình: ${trackedArrival.progressPct}%`,
                         }
                       : null
                   }

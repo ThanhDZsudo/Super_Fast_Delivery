@@ -16,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Duration;
-import java.time.Instant;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +32,7 @@ public class OrderService {
     private final ReferenceCatalogService referenceCatalogService;
     private final DynamicRedisCacheService dynamicRedisCacheService;
     private final RateLimitService rateLimitService;
+    private final OrderLifecycleService orderLifecycleService;
 
     public OrderService(
             OrderRepository orderRepository,
@@ -39,13 +40,15 @@ public class OrderService {
             OrderStatusHistoryRepository historyRepository,
             ReferenceCatalogService referenceCatalogService,
             DynamicRedisCacheService dynamicRedisCacheService,
-            RateLimitService rateLimitService) {
+            RateLimitService rateLimitService,
+            OrderLifecycleService orderLifecycleService) {
         this.orderRepository = orderRepository;
         this.legRepository = legRepository;
         this.historyRepository = historyRepository;
         this.referenceCatalogService = referenceCatalogService;
         this.dynamicRedisCacheService = dynamicRedisCacheService;
         this.rateLimitService = rateLimitService;
+        this.orderLifecycleService = orderLifecycleService;
     }
 
     @Transactional
@@ -76,6 +79,7 @@ public class OrderService {
 
     public List<OrderEntity> listOrdersForUser(UserPrincipal principal) {
         if ("CUSTOMER".equals(principal.getRole())) {
+            orderLifecycleService.reconcileForCustomer(principal.getId());
             return dynamicRedisCacheService.getOrLoad(
                     "orders:cust:" + principal.getId(),
                     Duration.ofSeconds(90),
@@ -83,6 +87,7 @@ public class OrderService {
                     () -> orderRepository.findAllByCustomerIdOrderByCreatedAtDesc(principal.getId())
             );
         }
+        orderLifecycleService.reconcileAllActiveOrders();
         return orderRepository.findAll();
     }
 
@@ -122,8 +127,20 @@ public class OrderService {
         };
         long fee = Math.round(baseFee + Math.max(0, chargeableKg - 2.0) * 8500.0);
 
-        String now = Instant.now().toString();
-        String code = "SFD-2612-" + ThreadLocalRandom.current().nextInt(10000, 99999);
+        String now = ZonedDateTime.now(OrderLifecycleService.VN_ZONE).format(OrderLifecycleService.ISO_FMT);
+        String requestedCode = req.waybillCode() != null ? req.waybillCode().trim().toUpperCase() : "";
+        String code = (!requestedCode.isBlank() && !orderRepository.existsByWaybillCodeIgnoreCase(requestedCode))
+                ? requestedCode
+                : "SFD-2612-" + ThreadLocalRandom.current().nextInt(10000, 99999);
+
+        String normalizedSpeed = req.serviceSpeed().trim().toUpperCase();
+        OrderLifecycleService.SlaSpec sla = orderLifecycleService.computeSlaSpec(
+                zoneType,
+                normalizedSpeed,
+                distKm,
+                now
+        );
+
         OrderEntity order = new OrderEntity();
         order.setId("ord-" + UUID.randomUUID().toString().substring(0, 8));
         order.setWaybillCode(code);
@@ -144,7 +161,7 @@ public class OrderService {
         order.setActualWeightKg(req.actualWeightKg());
         order.setChargeableWeightKg(chargeableKg);
         order.setCargoType(req.cargoType().trim().toUpperCase());
-        order.setServiceSpeed(req.serviceSpeed().trim().toUpperCase());
+        order.setServiceSpeed(normalizedSpeed);
         order.setDeliveryModel(req.deliveryModel().trim().toUpperCase());
         order.setFeePayer(req.feePayer().trim().toUpperCase());
         order.setVehicleType(req.vehicleType().trim().toUpperCase());
@@ -156,7 +173,8 @@ public class OrderService {
         order.setTotalShippingFee(BigDecimal.valueOf(fee));
         order.setStatus("CREATED");
         order.setFailedAttempts(0);
-        order.setEtaLabel("2–3 ngày");
+        order.setEtaLabel(sla.etaDisplayLabel());
+        order.setEstimatedDeliveryAt(sla.estimatedDeliveryAt().format(OrderLifecycleService.ISO_FMT));
         order.setCreatedAt(now);
         order.setUpdatedAt(now);
         orderRepository.save(order);

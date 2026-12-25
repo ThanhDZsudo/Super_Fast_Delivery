@@ -6,6 +6,7 @@ import com.superfast.delivery.entity.UserEntity;
 import com.superfast.delivery.repository.OrderRepository;
 import com.superfast.delivery.repository.ProvinceRepository;
 import com.superfast.delivery.repository.UserRepository;
+import com.superfast.delivery.service.OrderLifecycleService;
 import com.superfast.delivery.service.RateLimitService;
 import jakarta.mail.BodyPart;
 import jakarta.mail.Multipart;
@@ -63,6 +64,7 @@ class SuperFastIntegrationTests {
     @Autowired private OrderRepository orderRepository;
     @Autowired private ProvinceRepository provinceRepository;
     @Autowired private RateLimitService rateLimitService;
+    @Autowired private OrderLifecycleService orderLifecycleService;
     @MockitoBean private JavaMailSender javaMailSender;
 
     @BeforeEach
@@ -582,6 +584,88 @@ class SuperFastIntegrationTests {
                                 "newPassword", "AnotherPass@2026!"
                         ))))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @Order(9)
+    void slaLifecycleAutoAdvancesShortAndLongOrdersAcrossElapsedDays() throws Exception {
+        // Long overdue order SFD-2612-88390 (created 4 days ago) must be auto-promoted to DELIVERED
+        mockMvc.perform(get("/api/public/tracking/SFD-2612-88390"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DELIVERED"))
+                .andExpect(jsonPath("$.arrived").value(true))
+                .andExpect(jsonPath("$.routeTier").value("LONG"))
+                .andExpect(jsonPath("$.slaProgressPct").value(100))
+                .andExpect(jsonPath("$.histories.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(5)));
+
+        // Short overdue order SFD-2612-89001 (created 3 days ago) must be auto-promoted to DELIVERED
+        mockMvc.perform(get("/api/public/tracking/SFD-2612-89001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DELIVERED"))
+                .andExpect(jsonPath("$.arrived").value(true))
+                .andExpect(jsonPath("$.routeTier").value("SHORT"))
+                .andExpect(jsonPath("$.totalSlaHours").value(18));
+
+        // Active long order SFD-2612-88412 remains in transit until tomorrow
+        mockMvc.perform(get("/api/public/tracking/SFD-2612-88412"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("LINEHAUL_IN_TRANSIT"))
+                .andExpect(jsonPath("$.arrived").value(false))
+                .andExpect(jsonPath("$.routeTier").value("LONG"));
+
+        // Active short order SFD-2612-90124 stays in OUT_FOR_DELIVERY within its 6h intra-province SLA
+        mockMvc.perform(get("/api/public/tracking/SFD-2612-90124"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("OUT_FOR_DELIVERY"))
+                .andExpect(jsonPath("$.arrived").value(false))
+                .andExpect(jsonPath("$.routeTier").value("SHORT"))
+                .andExpect(jsonPath("$.totalSlaHours").value(6));
+
+        // Exception DELIVERY_FAILED order SFD-2612-85210 must NOT auto-promote to DELIVERED
+        mockMvc.perform(get("/api/public/tracking/SFD-2612-85210"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DELIVERY_FAILED"))
+                .andExpect(jsonPath("$.arrived").value(false));
+
+        // Newly created short order transitions step-by-step when future time reaches its SLA
+        String custToken = loginAndGetToken("khachhang01@superfast.vn", "SfdCustomer@2026!");
+        MvcResult createdRes = mockMvc.perform(post("/api/orders")
+                        .header("Authorization", "Bearer " + custToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.ofEntries(
+                                Map.entry("originProvinceId", "prov-hn"),
+                                Map.entry("destProvinceId", "prov-hn"),
+                                Map.entry("senderName", "Shop Test SLA"),
+                                Map.entry("senderPhone", "0912345678"),
+                                Map.entry("senderAddress", "144 Xuân Thủy, Cầu Giấy, Hà Nội"),
+                                Map.entry("receiverName", "Khách Nội Thành"),
+                                Map.entry("receiverPhone", "0987654321"),
+                                Map.entry("receiverAddress", "20 Trần Duy Hưng, Cầu Giấy, Hà Nội"),
+                                Map.entry("lengthCm", 25),
+                                Map.entry("widthCm", 20),
+                                Map.entry("heightCm", 15),
+                                Map.entry("actualWeightKg", 2.0),
+                                Map.entry("cargoType", "NORMAL"),
+                                Map.entry("serviceSpeed", "FAST"),
+                                Map.entry("deliveryModel", "DOOR_TO_DOOR"),
+                                Map.entry("feePayer", "SENDER"),
+                                Map.entry("vehicleType", "VAN"),
+                                Map.entry("pricingModel", "ZONE_WEIGHT"),
+                                Map.entry("declaredValue", 500000),
+                                Map.entry("codAmount", 300000),
+                                Map.entry("waybillCode", "SFD-2612-99111")
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("CREATED"))
+                .andExpect(jsonPath("$.estimatedDeliveryAt").isNotEmpty())
+                .andReturn();
+        String newWaybill = (String) objectMapper.readValue(createdRes.getResponse().getContentAsString(), Map.class).get("waybillCode");
+        var freshOrder = orderRepository.findByWaybillCodeIgnoreCase(newWaybill).orElseThrow();
+        var futureVn = java.time.ZonedDateTime.now(OrderLifecycleService.VN_ZONE).plusHours(7);
+        boolean advanced = orderLifecycleService.reconcileOrder(freshOrder, futureVn);
+        assertThat(advanced).isTrue();
+        assertThat(orderRepository.findByWaybillCodeIgnoreCase(newWaybill).orElseThrow().getStatus())
+                .isEqualTo("DELIVERED");
     }
 
     private String extractPlainOrHtmlText(Part part) throws Exception {

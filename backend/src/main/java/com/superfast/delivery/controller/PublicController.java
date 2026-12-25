@@ -8,6 +8,7 @@ import com.superfast.delivery.repository.OrderStatusHistoryRepository;
 import com.superfast.delivery.repository.ShipmentLegRepository;
 import com.superfast.delivery.service.DynamicRedisCacheService;
 import com.superfast.delivery.service.HomepageContentService;
+import com.superfast.delivery.service.OrderLifecycleService;
 import com.superfast.delivery.service.ReferenceCatalogService;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -17,11 +18,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
-import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 @RestController
@@ -34,6 +35,7 @@ public class PublicController {
     private final OrderRepository orderRepository;
     private final ShipmentLegRepository legRepository;
     private final OrderStatusHistoryRepository historyRepository;
+    private final OrderLifecycleService orderLifecycleService;
 
     public PublicController(
             ReferenceCatalogService referenceCatalogService,
@@ -41,13 +43,15 @@ public class PublicController {
             DynamicRedisCacheService dynamicRedisCacheService,
             OrderRepository orderRepository,
             ShipmentLegRepository legRepository,
-            OrderStatusHistoryRepository historyRepository) {
+            OrderStatusHistoryRepository historyRepository,
+            OrderLifecycleService orderLifecycleService) {
         this.referenceCatalogService = referenceCatalogService;
         this.homepageContentService = homepageContentService;
         this.dynamicRedisCacheService = dynamicRedisCacheService;
         this.orderRepository = orderRepository;
         this.legRepository = legRepository;
         this.historyRepository = historyRepository;
+        this.orderLifecycleService = orderLifecycleService;
     }
 
     @GetMapping("/bootstrap")
@@ -101,6 +105,7 @@ public class PublicController {
     @GetMapping("/tracking/{waybillCode}")
     public ResponseEntity<Map<String, Object>> trackWaybill(@PathVariable String waybillCode) {
         String cleanCode = waybillCode.trim().toUpperCase();
+        orderLifecycleService.reconcileByWaybillCode(cleanCode);
         Map<String, Object> payload = dynamicRedisCacheService.getOrLoad(
                 "tracking:" + cleanCode,
                 Duration.ofSeconds(10),
@@ -108,6 +113,11 @@ public class PublicController {
                 () -> {
                     OrderEntity ord = orderRepository.findByWaybillCodeIgnoreCase(cleanCode)
                             .orElseThrow(() -> new ApiExceptions.BadRequestException("Không tìm thấy mã vận đơn: " + waybillCode));
+
+                    ZonedDateTime nowVn = ZonedDateTime.now(OrderLifecycleService.VN_ZONE);
+                    OrderLifecycleService.SlaSpec sla = orderLifecycleService.computeSlaSpecForOrder(ord);
+                    int slaProgressPct = orderLifecycleService.computeSlaProgressPct(ord, sla, nowVn);
+                    long elapsedHours = Math.max(0L, Duration.between(sla.createdAt(), nowVn).toHours());
 
                     Map<String, Object> res = new LinkedHashMap<>();
                     res.put("waybillCode", ord.getWaybillCode());
@@ -126,9 +136,19 @@ public class PublicController {
                     res.put("codAmount", ord.getCodAmount());
                     res.put("totalShippingFee", ord.getTotalShippingFee());
                     res.put("etaLabel", ord.getEtaLabel());
+                    res.put("createdAt", ord.getCreatedAt());
+                    res.put("estimatedDeliveryAt", ord.getEstimatedDeliveryAt() != null
+                            ? ord.getEstimatedDeliveryAt()
+                            : sla.estimatedDeliveryAt().format(OrderLifecycleService.ISO_FMT));
+                    res.put("routeTier", sla.routeTier());
+                    res.put("routeTierLabel", sla.routeTierLabel());
+                    res.put("totalSlaHours", sla.totalSlaHours());
+                    res.put("elapsedHours", elapsedHours);
+                    res.put("slaProgressPct", slaProgressPct);
+                    res.put("arrived", "DELIVERED".equals(ord.getStatus()));
+                    res.put("arrivedAtDestHub", Set.of("IN_DEST_HUB", "OUT_FOR_DELIVERY", "DELIVERED").contains(ord.getStatus()));
                     res.put("updatedAt", ord.getUpdatedAt());
-                    res.put("serverTime", ZonedDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"))
-                            .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
+                    res.put("serverTime", nowVn.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
                     res.put("legs", legRepository.findAllByOrderIdOrderByLegSequenceAsc(ord.getId()));
                     res.put("histories", historyRepository.findAllByOrderIdOrderByCreatedAtDesc(ord.getId()));
                     return res;

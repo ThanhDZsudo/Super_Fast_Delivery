@@ -36,6 +36,7 @@ import com.superfast.delivery.repository.SurchargeConfigRepository;
 import com.superfast.delivery.repository.UserRepository;
 import com.superfast.delivery.security.PermissionCodec;
 import com.superfast.delivery.security.PermissionConstants;
+import com.superfast.delivery.service.OrderLifecycleService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -91,6 +92,7 @@ public class DataSeeder implements ApplicationRunner {
     private final HeroBannerRepository heroBannerRepository;
     private final NewsArticleRepository newsArticleRepository;
     private final PasswordEncoder passwordEncoder;
+    private final OrderLifecycleService orderLifecycleService;
 
     private final String superAdminEmail;
     private final String superAdminPassword;
@@ -113,6 +115,7 @@ public class DataSeeder implements ApplicationRunner {
             HeroBannerRepository heroBannerRepository,
             NewsArticleRepository newsArticleRepository,
             PasswordEncoder passwordEncoder,
+            OrderLifecycleService orderLifecycleService,
             @Value("${app.super-admin.email:}") String superAdminEmail,
             @Value("${app.super-admin.password:}") String superAdminPassword) {
         this.provinceRepository = provinceRepository;
@@ -132,6 +135,7 @@ public class DataSeeder implements ApplicationRunner {
         this.heroBannerRepository = heroBannerRepository;
         this.newsArticleRepository = newsArticleRepository;
         this.passwordEncoder = passwordEncoder;
+        this.orderLifecycleService = orderLifecycleService;
         this.superAdminEmail = superAdminEmail == null ? "" : superAdminEmail.trim();
         this.superAdminPassword = superAdminPassword == null ? "" : superAdminPassword.trim();
     }
@@ -149,6 +153,7 @@ public class DataSeeder implements ApplicationRunner {
         seedDrivers(provinces, hubs);
         seedOrders90(customers, provinces);
         seedShowcaseTrackingOrders(customers);
+        orderLifecycleService.reconcileAllActiveOrders();
         seedSampleCodAndAudit(customers);
         seedHeroBannersAndNews();
         log.info("Super Fast Delivery DataSeeder ready: {} provinces, {} hubs, {} users, {} orders",
@@ -559,18 +564,37 @@ public class DataSeeder implements ApplicationRunner {
                 if (orderRepository.existsByWaybillCodeIgnoreCase(waybillCode)) {
                     continue;
                 }
+                boolean isShortSeed = (j == 1 || j == 2);
                 ProvinceEntity origin = provinces.get((cIdx * 2) % provinces.size());
-                ProvinceEntity dest = provinces.get((cIdx * 2 + j + 5) % provinces.size());
-                // Ensure multiple DELIVERED orders with COD > 0 for COD settlement testing
+                ProvinceEntity dest = isShortSeed
+                        ? origin
+                        : provinces.get((cIdx * 2 + j + 5) % provinces.size());
+                // Ensure mix of active short/long orders, elapsed auto-arrived orders, and exception states
                 String status = (j == 5)
-                        ? "DELIVERED"
+                        ? "IN_ORIGIN_HUB" // older elapsed order -> auto-promotes to DELIVERED via OrderLifecycleService!
                         : ORDER_STATUSES_13[(globalSeq - 1) % ORDER_STATUSES_13.length];
                 String vt = VEHICLE_TYPES[(globalSeq - 1) % VEHICLE_TYPES.length];
-                long cod = ("DELIVERED".equals(status) || globalSeq % 2 == 0)
+                long cod = (j == 5 || globalSeq % 2 == 0)
                         ? 500_000L + (globalSeq * 150_000L)
                         : 0L;
                 long fee = 65_000L + (globalSeq * 4_500L);
                 String ordId = String.format("ord-seed-%03d", globalSeq);
+
+                String zoneType = origin.getId().equals(dest.getId()) ? "INTRA_PROVINCE" : "INTER_REGION";
+                double distKm = origin.getId().equals(dest.getId()) ? 18.0 : 760.0 + ((globalSeq % 5) * 180.0);
+                String speed = j % 2 == 0 ? "FAST" : "STANDARD";
+
+                java.time.ZonedDateTime nowVn = java.time.ZonedDateTime.now(OrderLifecycleService.VN_ZONE);
+                long hoursAgo = switch (j) {
+                    case 5 -> 96L;  // 4 days ago -> auto DELIVERED
+                    case 4 -> 72L;  // 3 days ago -> auto DELIVERED if not failed/returning/cancelled
+                    case 3 -> 16L;  // Long order in transit
+                    case 2 -> 3L;   // Short order active
+                    default -> 1L;
+                };
+                String createdIso = nowVn.minusHours(hoursAgo).format(OrderLifecycleService.ISO_FMT);
+                String updatedIso = nowVn.minusMinutes(10L + (globalSeq % 50)).format(OrderLifecycleService.ISO_FMT);
+                OrderLifecycleService.SlaSpec sla = orderLifecycleService.computeSlaSpec(zoneType, speed, distKm, createdIso);
 
                 OrderEntity ord = new OrderEntity();
                 ord.setId(ordId);
@@ -592,26 +616,21 @@ public class DataSeeder implements ApplicationRunner {
                 ord.setActualWeightKg(5.0 + (j * 2.5));
                 ord.setChargeableWeightKg(7.5 + (j * 2.5));
                 ord.setCargoType("NORMAL");
-                ord.setServiceSpeed(j % 2 == 0 ? "FAST" : "STANDARD");
+                ord.setServiceSpeed(speed);
                 ord.setDeliveryModel("DOOR_TO_DOOR");
                 ord.setFeePayer("SENDER");
                 ord.setVehicleType(vt);
                 ord.setPricingModel("ZONE_WEIGHT");
-                ord.setZoneType(origin.getId().equals(dest.getId()) ? "INTRA_PROVINCE" : "INTER_REGION");
-                ord.setStandardDistanceKm(760);
+                ord.setZoneType(zoneType);
+                ord.setStandardDistanceKm(distKm);
                 ord.setDeclaredValue(BigDecimal.valueOf(2_000_000));
                 ord.setCodAmount(BigDecimal.valueOf(cod));
                 ord.setTotalShippingFee(BigDecimal.valueOf(fee));
                 ord.setStatus(status);
                 ord.setFailedAttempts("DELIVERY_FAILED".equals(status) ? 2 : 0);
                 ord.setCodSettlementId(null);
-                java.time.ZonedDateTime nowVn = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
-                String createdIso = nowVn.minusHours(24L - ((long) j * 3L)).format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME);
-                String updatedIso = nowVn.minusMinutes(10L + (globalSeq % 50)).format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME);
-                String dynamicEta = "DELIVERED".equals(status)
-                        ? "Đã giao"
-                        : "Trong ngày " + nowVn.plusDays(j >= 4 ? 1 : 0).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
-                ord.setEtaLabel(dynamicEta);
+                ord.setEstimatedDeliveryAt(sla.estimatedDeliveryAt().format(OrderLifecycleService.ISO_FMT));
+                ord.setEtaLabel(sla.etaDisplayLabel());
                 ord.setCreatedAt(createdIso);
                 ord.setUpdatedAt(updatedIso);
                 orderRepository.save(ord);
@@ -646,9 +665,8 @@ public class DataSeeder implements ApplicationRunner {
     private void seedShowcaseTrackingOrders(List<UserEntity> customers) {
         if (customers.isEmpty()) return;
         String customerId = customers.get(0).getId();
-        java.time.ZonedDateTime nowVn = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
-        java.time.format.DateTimeFormatter isoFmt = java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME;
-        java.time.format.DateTimeFormatter dayFmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        java.time.ZonedDateTime nowVn = java.time.ZonedDateTime.now(OrderLifecycleService.VN_ZONE);
+        java.time.format.DateTimeFormatter isoFmt = OrderLifecycleService.ISO_FMT;
 
         // 1. SFD-2612-90124 (Nội thành Hà Nội -> Cầu Giấy OUT_FOR_DELIVERY)
         if (!orderRepository.existsByWaybillCodeIgnoreCase("SFD-2612-90124")) {
@@ -684,8 +702,11 @@ public class DataSeeder implements ApplicationRunner {
             o2.setTotalShippingFee(BigDecimal.valueOf(86_790));
             o2.setStatus("OUT_FOR_DELIVERY");
             o2.setFailedAttempts(0);
-            o2.setEtaLabel("Trong ngày " + nowVn.format(dayFmt));
-            o2.setCreatedAt(nowVn.minusMinutes(130).format(isoFmt));
+            String created2 = nowVn.minusMinutes(255).format(isoFmt);
+            OrderLifecycleService.SlaSpec sla2 = orderLifecycleService.computeSlaSpec("INTRA_PROVINCE", "FAST", 18, created2);
+            o2.setEstimatedDeliveryAt(sla2.estimatedDeliveryAt().format(isoFmt));
+            o2.setEtaLabel(sla2.etaDisplayLabel());
+            o2.setCreatedAt(created2);
             o2.setUpdatedAt(nowVn.minusMinutes(5).format(isoFmt));
             orderRepository.save(o2);
 
@@ -761,8 +782,11 @@ public class DataSeeder implements ApplicationRunner {
             o1.setTotalShippingFee(BigDecimal.valueOf(235_990));
             o1.setStatus("LINEHAUL_IN_TRANSIT");
             o1.setFailedAttempts(0);
-            o1.setEtaLabel("17:00 • " + nowVn.plusDays(1).format(dayFmt));
-            o1.setCreatedAt(nowVn.minusMinutes(1440).format(isoFmt));
+            String created1 = nowVn.minusHours(14).format(isoFmt);
+            OrderLifecycleService.SlaSpec sla1 = orderLifecycleService.computeSlaSpec("INTER_REGION", "FAST", 768, created1);
+            o1.setEstimatedDeliveryAt(sla1.estimatedDeliveryAt().format(isoFmt));
+            o1.setEtaLabel(sla1.etaDisplayLabel());
+            o1.setCreatedAt(created1);
             o1.setUpdatedAt(nowVn.minusMinutes(12).format(isoFmt));
             orderRepository.save(o1);
 
@@ -795,7 +819,7 @@ public class DataSeeder implements ApplicationRunner {
             historyRepository.save(h1);
         }
 
-        // 3. SFD-2612-88390 (DELIVERED) & 4. SFD-2612-85210 (DELIVERY_FAILED)
+        // 3. SFD-2612-88390 (Long order created 4 days ago -> auto promotes to DELIVERED at ETA)
         if (!orderRepository.existsByWaybillCodeIgnoreCase("SFD-2612-88390")) {
             OrderEntity o3 = new OrderEntity();
             o3.setId("ord-3");
@@ -827,12 +851,91 @@ public class DataSeeder implements ApplicationRunner {
             o3.setDeclaredValue(BigDecimal.valueOf(4_000_000));
             o3.setCodAmount(BigDecimal.valueOf(3_400_000));
             o3.setTotalShippingFee(BigDecimal.valueOf(265_140));
-            o3.setStatus("DELIVERED");
+            // Seeded at LINEHAUL_IN_TRANSIT 4 days ago -> OrderLifecycleService promotes automatically to DELIVERED!
+            o3.setStatus("LINEHAUL_IN_TRANSIT");
             o3.setFailedAttempts(0);
-            o3.setEtaLabel("Đã giao");
-            o3.setCreatedAt(nowVn.minusHours(48).format(isoFmt));
-            o3.setUpdatedAt(nowVn.minusHours(3).format(isoFmt));
+            String created3 = nowVn.minusHours(96).format(isoFmt);
+            OrderLifecycleService.SlaSpec sla3 = orderLifecycleService.computeSlaSpec("INTER_REGION", "FAST", 1652, created3);
+            o3.setEstimatedDeliveryAt(sla3.estimatedDeliveryAt().format(isoFmt));
+            o3.setEtaLabel(sla3.etaDisplayLabel());
+            o3.setCreatedAt(created3);
+            o3.setUpdatedAt(nowVn.minusHours(72).format(isoFmt));
             orderRepository.save(o3);
+
+            ShipmentLegEntity l3 = new ShipmentLegEntity();
+            l3.setId("leg-88390-3");
+            l3.setOrderId("ord-3");
+            l3.setWaybillCode("SFD-2612-88390");
+            l3.setLegSequence(1);
+            l3.setLegType("INTER_PROVINCE");
+            l3.setFromProvinceId("prov-hn");
+            l3.setToProvinceId("prov-hcm");
+            l3.setFromLabel("Kho tổng Long Biên — Hà Nội");
+            l3.setToLabel("Kho tổng Tân Bình — TP. Hồ Chí Minh");
+            l3.setDistrict("Hà Nội → TP. Hồ Chí Minh");
+            l3.setStatus("COMPLETED");
+            l3.setSelectedRouteName("Cao tốc Bắc – Nam (CT01)");
+            l3.setSelectedDistanceKm(1652.0);
+            legRepository.save(l3);
+        }
+
+        // 4. SFD-2612-89001 (Short intra-region order created 3 days ago -> auto promotes to DELIVERED)
+        if (!orderRepository.existsByWaybillCodeIgnoreCase("SFD-2612-89001")) {
+            OrderEntity o11 = new OrderEntity();
+            o11.setId("ord-11");
+            o11.setWaybillCode("SFD-2612-89001");
+            o11.setCustomerId(customerId);
+            o11.setOriginProvinceId("prov-hn");
+            o11.setDestProvinceId("prov-hp");
+            o11.setSenderName("Shop Thời Trang Minh Anh");
+            o11.setSenderPhone("0912345678");
+            o11.setSenderAddress("144 Xuân Thủy, Cầu Giấy, Hà Nội");
+            o11.setReceiverName("Hoàng Minh Trí");
+            o11.setReceiverPhone("0983556677");
+            o11.setReceiverAddress("88 Lạch Tray, Ngô Quyền, Hải Phòng");
+            o11.setReceiverLat(20.8484);
+            o11.setReceiverLng(106.6929);
+            o11.setLengthCm(35);
+            o11.setWidthCm(25);
+            o11.setHeightCm(20);
+            o11.setActualWeightKg(3.2);
+            o11.setChargeableWeightKg(4.4);
+            o11.setCargoType("NORMAL");
+            o11.setServiceSpeed("FAST");
+            o11.setDeliveryModel("DOOR_TO_DOOR");
+            o11.setFeePayer("SENDER");
+            o11.setVehicleType("VAN");
+            o11.setPricingModel("ZONE_WEIGHT");
+            o11.setZoneType("INTRA_REGION");
+            o11.setStandardDistanceKm(112);
+            o11.setDeclaredValue(BigDecimal.valueOf(1_200_000));
+            o11.setCodAmount(BigDecimal.valueOf(780_000));
+            o11.setTotalShippingFee(BigDecimal.valueOf(64_000));
+            o11.setStatus("IN_ORIGIN_HUB");
+            o11.setFailedAttempts(0);
+            String created11 = nowVn.minusHours(72).format(isoFmt);
+            OrderLifecycleService.SlaSpec sla11 = orderLifecycleService.computeSlaSpec("INTRA_REGION", "FAST", 112, created11);
+            o11.setEstimatedDeliveryAt(sla11.estimatedDeliveryAt().format(isoFmt));
+            o11.setEtaLabel(sla11.etaDisplayLabel());
+            o11.setCreatedAt(created11);
+            o11.setUpdatedAt(nowVn.minusHours(68).format(isoFmt));
+            orderRepository.save(o11);
+
+            ShipmentLegEntity l11 = new ShipmentLegEntity();
+            l11.setId("leg-89001-2");
+            l11.setOrderId("ord-11");
+            l11.setWaybillCode("SFD-2612-89001");
+            l11.setLegSequence(1);
+            l11.setLegType("INTER_PROVINCE");
+            l11.setFromProvinceId("prov-hn");
+            l11.setToProvinceId("prov-hp");
+            l11.setFromLabel("Kho tổng Long Biên — Hà Nội");
+            l11.setToLabel("88 Lạch Tray, Ngô Quyền, Hải Phòng");
+            l11.setDistrict("Hà Nội → Hải Phòng");
+            l11.setStatus("IN_PROGRESS");
+            l11.setSelectedRouteName("Cao tốc Hà Nội – Hải Phòng (QL5B)");
+            l11.setSelectedDistanceKm(112.0);
+            legRepository.save(l11);
         }
 
         if (!orderRepository.existsByWaybillCodeIgnoreCase("SFD-2612-85210")) {
@@ -872,6 +975,40 @@ public class DataSeeder implements ApplicationRunner {
             o6.setCreatedAt(nowVn.minusMinutes(2160).format(isoFmt));
             o6.setUpdatedAt(nowVn.minusMinutes(30).format(isoFmt));
             orderRepository.save(o6);
+
+            ShipmentLegEntity l6 = new ShipmentLegEntity();
+            l6.setId("leg-85210-3");
+            l6.setOrderId("ord-6");
+            l6.setWaybillCode("SFD-2612-85210");
+            l6.setLegSequence(1);
+            l6.setLegType("LAST_MILE");
+            l6.setFromProvinceId("prov-dn");
+            l6.setToProvinceId("prov-dn");
+            l6.setFromLabel("Kho tổng Đà Nẵng — Hải Châu");
+            l6.setToLabel("48 Bạch Đằng, Hải Châu, Đà Nẵng");
+            l6.setDistrict("Quận Hải Châu");
+            l6.setStatus("IN_PROGRESS");
+            l6.setSelectedRouteName("Trục Nguyễn Văn Linh – Bạch Đằng");
+            l6.setSelectedDistanceKm(9.0);
+            legRepository.save(l6);
+
+            Object[][] histRows6 = {
+                    {"hist-ord6-1", "CREATED", "Đơn hàng được khởi tạo (CREATED)", "Tạo vận đơn Hà Nội → Đà Nẵng gói Nhanh (Fast).", "Shop Thời Trang Minh Anh", "Cầu Giấy, Hà Nội", 2160L},
+                    {"hist-ord6-2", "IN_DEST_HUB", "Đến Kho tổng Đà Nẵng — Hải Châu", "Phân loại vào rổ giao chặng cuối Quận Hải Châu.", "NV Kho Đà Nẵng", "Kho tổng Đà Nẵng — Hải Châu", 900L},
+                    {"hist-ord6-3", "DELIVERY_FAILED", "Giao thất bại lần 2/3 — Khách không nghe máy", "Tài xế đã chụp ảnh hiện trường cửa hàng đóng và chuyển về Điều phối hẹn giao lại.", "Phạm Văn Nam", "48 Bạch Đằng, Hải Châu, Đà Nẵng", 30L}
+            };
+            for (Object[] hr : histRows6) {
+                OrderStatusHistoryEntity h = new OrderStatusHistoryEntity();
+                h.setId((String) hr[0]);
+                h.setOrderId("ord-6");
+                h.setStatus((String) hr[1]);
+                h.setTitle((String) hr[2]);
+                h.setDescription((String) hr[3]);
+                h.setActorName((String) hr[4]);
+                h.setLocation((String) hr[5]);
+                h.setCreatedAt(nowVn.minusMinutes((Long) hr[6]).format(isoFmt));
+                historyRepository.save(h);
+            }
         }
     }
 

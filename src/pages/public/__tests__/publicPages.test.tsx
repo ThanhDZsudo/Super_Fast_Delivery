@@ -51,18 +51,31 @@ describe('Public Portal & GHN-Style Vietnam Map Pages', () => {
       screen.getByRole('heading', { name: /SFD-2612-88412/ }),
     ).toBeInTheDocument();
     expect(screen.getByTestId('tracking-live-badge')).toHaveTextContent(/LIVE/i);
-    expect(screen.getByText(/Tiến độ chặng:/i)).toBeInTheDocument();
+    expect(screen.getByTestId('tracking-arrival-summary')).toBeInTheDocument();
+    expect(screen.getByText(/Đơn dài/i)).toBeInTheDocument();
+    expect(screen.getByText(/Hàng chưa đến — Đang trên đường vận chuyển/i)).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Làm mới trạng thái vận đơn' }),
     ).toBeInTheDocument();
     expect(screen.getByText(/098\*\*\*4321/)).toBeInTheDocument();
     expect(screen.getAllByText(/Cao tốc Bắc – Nam/i).length).toBeGreaterThanOrEqual(1);
 
-    // Clicking local waybill SFD-2612-90124 shows populated timeline & distinct start/end pins
+    // Clicking local short waybill SFD-2612-90124 shows Đơn ngắn & active delivery today
     fireEvent.click(screen.getByRole('button', { name: 'SFD-2612-90124' }));
     expect(screen.getByText(/Đang giao hàng chặng cuối/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Đơn ngắn/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Kho tổng Long Biên/i).length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText(/Quận Cầu Giấy/i).length).toBeGreaterThanOrEqual(1);
+
+    // Clicking overdue long order SFD-2612-88390 confirms auto-arrival to DELIVERED
+    fireEvent.click(screen.getByRole('button', { name: 'SFD-2612-88390' }));
+    expect(screen.getAllByText(/Hàng đã đến nơi & Giao thành công/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Đơn dài/i)).toBeInTheDocument();
+
+    // Clicking overdue short order SFD-2612-89001 confirms auto-arrival to DELIVERED
+    fireEvent.click(screen.getByRole('button', { name: 'SFD-2612-89001' }));
+    expect(screen.getAllByText(/Hàng đã đến nơi & Giao thành công/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Đơn ngắn/i).length).toBeGreaterThanOrEqual(1);
   });
 
   it('switches all 3 road pricing strategies on /uoc-tinh-cuoc and blocks MOTORBIKE for BULKY', () => {

@@ -24,7 +24,8 @@ import { INITIAL_HERO_BANNERS, INITIAL_NEWS_ARTICLES } from './seedCms';
 import { buildVietnamCorridorPolyline } from './vietnamMapGeo';
 import {
   HANOI_LONG_BIEN_TO_CAU_GIAY_ROUTE,
-  formatTodayEtaLabel,
+  computeOrderSlaSpec,
+  reconcileAllOrdersLifecycle,
   shiftIsoMinutesFromNow,
 } from '../domain/trackingTelemetry';
 
@@ -492,8 +493,19 @@ export function createInitialSeedState(): OmniLogiXState {
       status: 'LINEHAUL_IN_TRANSIT',
       failedAttempts: 0,
       codSettlementId: null,
-      etaLabel: formatTodayEtaLabel(1, '17:00 •'),
-      createdAt: shiftIsoMinutesFromNow(-1440),
+      etaLabel: computeOrderSlaSpec({
+        zoneType: 'INTER_REGION',
+        serviceSpeed: 'FAST',
+        standardDistanceKm: 768,
+        createdAt: shiftIsoMinutesFromNow(-840),
+      }).etaDisplayLabel,
+      estimatedDeliveryAt: computeOrderSlaSpec({
+        zoneType: 'INTER_REGION',
+        serviceSpeed: 'FAST',
+        standardDistanceKm: 768,
+        createdAt: shiftIsoMinutesFromNow(-840),
+      }).estimatedDeliveryAtIso,
+      createdAt: shiftIsoMinutesFromNow(-840),
       updatedAt: shiftIsoMinutesFromNow(-12),
     },
     {
@@ -536,8 +548,19 @@ export function createInitialSeedState(): OmniLogiXState {
       status: 'OUT_FOR_DELIVERY',
       failedAttempts: 0,
       codSettlementId: null,
-      etaLabel: formatTodayEtaLabel(0, 'Trong ngày'),
-      createdAt: shiftIsoMinutesFromNow(-130),
+      etaLabel: computeOrderSlaSpec({
+        zoneType: 'INTRA_PROVINCE',
+        serviceSpeed: 'FAST',
+        standardDistanceKm: 18,
+        createdAt: shiftIsoMinutesFromNow(-255),
+      }).etaDisplayLabel,
+      estimatedDeliveryAt: computeOrderSlaSpec({
+        zoneType: 'INTRA_PROVINCE',
+        serviceSpeed: 'FAST',
+        standardDistanceKm: 18,
+        createdAt: shiftIsoMinutesFromNow(-255),
+      }).estimatedDeliveryAtIso,
+      createdAt: shiftIsoMinutesFromNow(-255),
       updatedAt: shiftIsoMinutesFromNow(-5),
     },
     {
@@ -577,12 +600,13 @@ export function createInitialSeedState(): OmniLogiXState {
       insuranceFee: 20000,
       codFee: 34000,
       totalShippingFee: 265140,
-      status: 'DELIVERED',
+      // Seeded 4 days ago -> SLA engine automatically reconciles this long order to DELIVERED on schedule
+      status: 'LINEHAUL_IN_TRANSIT',
       failedAttempts: 0,
       codSettlementId: null,
-      etaLabel: 'Đã giao',
-      createdAt: '2026-12-17T08:00:00+07:00',
-      updatedAt: '2026-12-20T14:20:00+07:00',
+      etaLabel: 'Dự kiến theo SLA',
+      createdAt: shiftIsoMinutesFromNow(-5760),
+      updatedAt: shiftIsoMinutesFromNow(-4320),
     },
     {
       id: 'ord-4',
@@ -624,9 +648,14 @@ export function createInitialSeedState(): OmniLogiXState {
       status: 'CREATED',
       failedAttempts: 0,
       codSettlementId: null,
-      etaLabel: '2–3 ngày',
-      createdAt: shiftIsoMinutesFromNow(-75),
-      updatedAt: shiftIsoMinutesFromNow(-75),
+      etaLabel: computeOrderSlaSpec({
+        zoneType: 'INTER_REGION',
+        serviceSpeed: 'STANDARD',
+        standardDistanceKm: 768,
+        createdAt: shiftIsoMinutesFromNow(-20),
+      }).etaDisplayLabel,
+      createdAt: shiftIsoMinutesFromNow(-20),
+      updatedAt: shiftIsoMinutesFromNow(-20),
     },
     {
       id: 'ord-5',
@@ -668,8 +697,13 @@ export function createInitialSeedState(): OmniLogiXState {
       status: 'IN_ORIGIN_HUB',
       failedAttempts: 0,
       codSettlementId: null,
-      etaLabel: '24 giờ',
-      createdAt: shiftIsoMinutesFromNow(-105),
+      etaLabel: computeOrderSlaSpec({
+        zoneType: 'INTER_REGION',
+        serviceSpeed: 'EXPRESS',
+        standardDistanceKm: 768,
+        createdAt: shiftIsoMinutesFromNow(-200),
+      }).etaDisplayLabel,
+      createdAt: shiftIsoMinutesFromNow(-200),
       updatedAt: shiftIsoMinutesFromNow(-45),
     },
     {
@@ -894,9 +928,59 @@ export function createInitialSeedState(): OmniLogiXState {
       status: 'IN_DEST_HUB',
       failedAttempts: 0,
       codSettlementId: null,
-      etaLabel: 'Chiều 21/12/2026',
-      createdAt: '2026-12-20T15:00:00+07:00',
-      updatedAt: '2026-12-21T07:50:00+07:00',
+      etaLabel: computeOrderSlaSpec({
+        zoneType: 'INTRA_REGION',
+        serviceSpeed: 'FAST',
+        standardDistanceKm: 112,
+        createdAt: shiftIsoMinutesFromNow(-750),
+      }).etaDisplayLabel,
+      createdAt: shiftIsoMinutesFromNow(-750),
+      updatedAt: shiftIsoMinutesFromNow(-30),
+    },
+    {
+      id: 'ord-11',
+      waybillCode: 'SFD-2612-89001',
+      customerId: 'user-cust-b2b',
+      originProvinceId: 'prov-hn',
+      destProvinceId: 'prov-hp',
+      senderName: 'Shop Thời Trang Minh Anh',
+      senderPhone: '0912345678',
+      senderAddress: '144 Xuân Thủy, Cầu Giấy, Hà Nội',
+      receiverName: 'Hoàng Minh Trí',
+      receiverPhone: '0983556677',
+      receiverAddress: '88 Lạch Tray, Ngô Quyền, Hải Phòng',
+      receiverLat: 20.8484,
+      receiverLng: 106.6929,
+      lengthCm: 35,
+      widthCm: 25,
+      heightCm: 20,
+      actualWeightKg: 3.2,
+      chargeableWeightKg: 4.4,
+      cargoType: 'NORMAL',
+      serviceSpeed: 'FAST',
+      deliveryModel: 'DOOR_TO_DOOR',
+      feePayer: 'SENDER',
+      vehicleType: 'VAN',
+      pricingModel: 'ZONE_WEIGHT',
+      zoneType: 'INTRA_REGION',
+      standardDistanceKm: 112,
+      declaredValue: 1_200_000,
+      codAmount: 780_000,
+      baseFreightFee: 56000,
+      speedSurcharge: 14000,
+      cargoSurcharge: 0,
+      fuelSurcharge: 2800,
+      discountAmount: 5824,
+      insuranceFee: 0,
+      codFee: 10000,
+      totalShippingFee: 76976,
+      // Seeded 3 days ago (72h > 18h short SLA) -> reconciles automatically to DELIVERED!
+      status: 'IN_ORIGIN_HUB',
+      failedAttempts: 0,
+      codSettlementId: null,
+      etaLabel: 'Dự kiến theo SLA',
+      createdAt: shiftIsoMinutesFromNow(-4320),
+      updatedAt: shiftIsoMinutesFromNow(-4080),
     },
   ];
 
@@ -1073,7 +1157,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Khách hàng tạo vận đơn đường bộ trực tuyến.',
       actorName: 'Shop Thời Trang Minh Anh',
       location: 'Cầu Giấy, Hà Nội',
-      createdAt: shiftIsoMinutesFromNow(-1440),
+      createdAt: shiftIsoMinutesFromNow(-840),
     },
     {
       id: 'hist-2',
@@ -1083,7 +1167,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Tài xế Trần Đức Thắng đã nhận kiện tại Cầu Giấy, Hà Nội.',
       actorName: 'Trần Đức Thắng',
       location: 'Cầu Giấy, Hà Nội',
-      createdAt: shiftIsoMinutesFromNow(-1260),
+      createdAt: shiftIsoMinutesFromNow(-760),
     },
     {
       id: 'hist-3',
@@ -1093,7 +1177,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Quét phân loại thành công về tuyến Bắc – Trung.',
       actorName: 'Phạm Minh Tuấn',
       location: 'Kho tổng Long Biên — Hà Nội',
-      createdAt: shiftIsoMinutesFromNow(-1080),
+      createdAt: shiftIsoMinutesFromNow(-640),
     },
     {
       id: 'hist-4',
@@ -1103,7 +1187,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Đã xếp lên xe tải 5T biển số 29H-884.12 hướng Mốc Tỉnh Đà Nẵng.',
       actorName: 'Phạm Minh Tuấn',
       location: 'Kho tổng Long Biên — Hà Nội',
-      createdAt: shiftIsoMinutesFromNow(-840),
+      createdAt: shiftIsoMinutesFromNow(-480),
     },
     {
       id: 'hist-5',
@@ -1124,7 +1208,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Tài xế Trần Đức Thắng (Xe van 29D-412.09) đang đi theo tuyến Đường Cầu Giấy – Xuân Thủy.',
       actorName: 'Trần Đức Thắng',
       location: 'Quận Cầu Giấy, Hà Nội',
-      createdAt: shiftIsoMinutesFromNow(-5),
+      createdAt: shiftIsoMinutesFromNow(-15),
     },
     {
       id: 'hist-ord2-3',
@@ -1134,7 +1218,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Quét mã vạch nhập kho nội thành Hà Nội & gán xe van giao nhanh.',
       actorName: 'Phạm Minh Tuấn',
       location: 'Kho tổng Long Biên — Hà Nội',
-      createdAt: shiftIsoMinutesFromNow(-50),
+      createdAt: shiftIsoMinutesFromNow(-110),
     },
     {
       id: 'hist-ord2-2',
@@ -1144,7 +1228,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Nhân viên lấy hàng đã nhận kiện hàng dễ vỡ từ Shop Thời Trang Minh Anh.',
       actorName: 'Trần Đức Thắng',
       location: '45 Hàng Bông, Hoàn Kiếm, Hà Nội',
-      createdAt: shiftIsoMinutesFromNow(-95),
+      createdAt: shiftIsoMinutesFromNow(-180),
     },
     {
       id: 'hist-ord2-1',
@@ -1154,39 +1238,9 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Khách hàng tạo vận đơn nội thành Hà Nội gói Nhanh (Fast).',
       actorName: 'Shop Thời Trang Minh Anh',
       location: 'Hoàn Kiếm, Hà Nội',
-      createdAt: shiftIsoMinutesFromNow(-130),
+      createdAt: shiftIsoMinutesFromNow(-255),
     },
-    // Order 3: SFD-2612-88390 (Delivered HN -> HCM)
-    {
-      id: 'hist-ord3-4',
-      orderId: 'ord-3',
-      status: 'DELIVERED',
-      title: 'Giao hàng thành công (DELIVERED • e-POD)',
-      description: 'Đã thu hộ 3.400.000 ₫ COD, chụp ảnh chứng từ e-POD & lưu tọa độ Quận 1.',
-      actorName: 'Trần Đức Thắng',
-      location: '120 Lê Lợi, Quận 1, TP. Hồ Chí Minh',
-      createdAt: '2026-12-20T14:20:00+07:00',
-    },
-    {
-      id: 'hist-ord3-3',
-      orderId: 'ord-3',
-      status: 'IN_DEST_HUB',
-      title: 'Nhập Kho tổng Tân Bình — TP. Hồ Chí Minh',
-      description: 'Xe container 29LD-551.02 cập bến TP.HCM hoàn tất chặng Bắc – Nam.',
-      actorName: 'NV Điều phối TP.HCM',
-      location: 'Kho tổng Tân Bình — TP. Hồ Chí Minh',
-      createdAt: '2026-12-20T09:10:00+07:00',
-    },
-    {
-      id: 'hist-ord3-2',
-      orderId: 'ord-3',
-      status: 'LINEHAUL_IN_TRANSIT',
-      title: 'Xuất bến liên tỉnh Hà Nội → TP.HCM',
-      description: 'Đóng bảng kê Manifest #MNF-HN-HCM-2112 vận chuyển đường bộ.',
-      actorName: 'Phạm Minh Tuấn',
-      location: 'Kho tổng Long Biên — Hà Nội',
-      createdAt: '2026-12-17T21:00:00+07:00',
-    },
+    // Order 3: SFD-2612-88390 (Long order created 4 days ago -> auto SLA milestones)
     {
       id: 'hist-ord3-1',
       orderId: 'ord-3',
@@ -1195,7 +1249,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Tạo đơn liên miền Hà Nội → TP. Hồ Chí Minh.',
       actorName: 'Shop Thời Trang Minh Anh',
       location: 'Cầu Giấy, Hà Nội',
-      createdAt: '2026-12-17T08:00:00+07:00',
+      createdAt: shiftIsoMinutesFromNow(-5760),
     },
     // Order 6: SFD-2612-85210 (Delivery failed)
     {
@@ -1206,7 +1260,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Tài xế đã chụp ảnh hiện trường cửa hàng đóng và chuyển về Điều phối hẹn giao lại.',
       actorName: 'Phạm Văn Nam',
       location: '48 Bạch Đằng, Hải Châu, Đà Nẵng',
-      createdAt: '2026-12-21T09:40:00+07:00',
+      createdAt: shiftIsoMinutesFromNow(-30),
     },
     {
       id: 'hist-ord6-2',
@@ -1216,7 +1270,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Phân loại vào rổ giao chặng cuối Quận Hải Châu.',
       actorName: 'NV Kho Đà Nẵng',
       location: 'Kho tổng Đà Nẵng — Hải Châu',
-      createdAt: '2026-12-20T13:20:00+07:00',
+      createdAt: shiftIsoMinutesFromNow(-900),
     },
     {
       id: 'hist-ord6-1',
@@ -1226,7 +1280,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Tạo vận đơn Hà Nội → Đà Nẵng gói Nhanh (Fast).',
       actorName: 'Shop Thời Trang Minh Anh',
       location: 'Cầu Giấy, Hà Nội',
-      createdAt: '2026-12-19T10:00:00+07:00',
+      createdAt: shiftIsoMinutesFromNow(-2160),
     },
   ];
 
@@ -1527,20 +1581,36 @@ export function createInitialSeedState(): OmniLogiXState {
   }
 
   const seedCustomers = users.filter((u) => u.role === 'CUSTOMER');
-  let seq = 11;
+  let seq = 12;
   seedCustomers.forEach((cust, cIdx) => {
     const existingCount = orders.filter((o) => o.customerId === cust.id).length;
     for (let k = existingCount; k < 5; k++) {
+      const isShortSeed = k === 0 || k === 1;
       const origin = PROVINCES_63[(cIdx * 2) % PROVINCES_63.length];
-      const dest = PROVINCES_63[(cIdx * 2 + k + 5) % PROVINCES_63.length];
+      const dest = isShortSeed
+        ? origin
+        : PROVINCES_63[(cIdx * 2 + k + 5) % PROVINCES_63.length];
       const status: Order['status'] =
-        k === 4 ? 'DELIVERED' : allStatuses[(seq - 1) % allStatuses.length];
+        k === 4 ? 'IN_ORIGIN_HUB' : allStatuses[(seq - 1) % allStatuses.length];
       const vt = vehicleCycle[(seq - 1) % vehicleCycle.length];
       const codAmount =
-        status === 'DELIVERED' || seq % 2 === 0 ? 600_000 + seq * 50_000 : 0;
+        k === 4 || status === 'DELIVERED' || seq % 2 === 0 ? 600_000 + seq * 50_000 : 0;
       const fee = 58_000 + seq * 3_500;
       const ordId = `ord-seed-${String(seq).padStart(3, '0')}`;
       const waybillCode = `SFD-2612-${80000 + seq}`;
+      const zoneType = origin.id === dest.id ? 'INTRA_PROVINCE' : 'INTER_REGION';
+      const distKm = origin.id === dest.id ? 18 : 760 + (seq % 5) * 180;
+      const speed = k % 2 === 0 ? 'FAST' : 'STANDARD';
+      const minutesAgo =
+        k === 4 ? 5760 : k === 3 ? 4320 : k === 2 ? 960 : k === 1 ? 180 : 15;
+      const createdIso = shiftIsoMinutesFromNow(-minutesAgo);
+      const updatedIso = shiftIsoMinutesFromNow(-Math.min(minutesAgo, 10 + (seq % 50)));
+      const sla = computeOrderSlaSpec({
+        zoneType,
+        serviceSpeed: speed,
+        standardDistanceKm: distKm,
+        createdAt: createdIso,
+      });
 
       orders.push({
         id: ordId,
@@ -1562,13 +1632,13 @@ export function createInitialSeedState(): OmniLogiXState {
         actualWeightKg: 5 + k * 2.5,
         chargeableWeightKg: 7.5 + k * 2.5,
         cargoType: 'NORMAL',
-        serviceSpeed: k % 2 === 0 ? 'FAST' : 'STANDARD',
+        serviceSpeed: speed,
         deliveryModel: 'DOOR_TO_DOOR',
         feePayer: 'SENDER',
         vehicleType: vt,
         pricingModel: 'ZONE_WEIGHT',
-        zoneType: origin.id === dest.id ? 'INTRA_PROVINCE' : 'INTER_REGION',
-        standardDistanceKm: 760,
+        zoneType,
+        standardDistanceKm: distKm,
         declaredValue: 2_000_000,
         codAmount,
         baseFreightFee: fee,
@@ -1582,9 +1652,10 @@ export function createInitialSeedState(): OmniLogiXState {
         status,
         failedAttempts: status === 'DELIVERY_FAILED' ? 2 : 0,
         codSettlementId: null,
-        etaLabel: status === 'DELIVERED' ? 'Đã giao • Chờ COD' : '22/12/2026',
-        createdAt: '2026-12-20T09:00:00+07:00',
-        updatedAt: '2026-12-21T10:00:00+07:00',
+        etaLabel: sla.etaDisplayLabel,
+        estimatedDeliveryAt: sla.estimatedDeliveryAtIso,
+        createdAt: createdIso,
+        updatedAt: updatedIso,
       });
 
       shipmentLegs.push({
@@ -1612,13 +1683,13 @@ export function createInitialSeedState(): OmniLogiXState {
         description: `Vận đơn ${waybillCode} tuyến ${origin.name} → ${dest.name}.`,
         actorName: 'Hệ thống Super Fast Delivery',
         location: dest.name,
-        createdAt: '2026-12-21T10:00:00+07:00',
+        createdAt: updatedIso,
       });
       seq++;
     }
   });
 
-  return {
+  const initial: OmniLogiXState = {
     provinces: PROVINCES_63,
     hubs: INITIAL_HUBS,
     heroBanners: INITIAL_HERO_BANNERS,
@@ -1641,4 +1712,6 @@ export function createInitialSeedState(): OmniLogiXState {
     currentUserId: null,
     activeOpsHubId: 'hub-hn-01',
   };
+
+  return reconcileAllOrdersLifecycle(initial).nextState;
 }

@@ -208,6 +208,7 @@ export interface Order {
   codSettlementId: string | null;
   note?: string;
   etaLabel: string;
+  estimatedDeliveryAt?: string;
   createdAt: string;
   updatedAt: string;
 }

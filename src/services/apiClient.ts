@@ -111,6 +111,15 @@ export interface PublicTrackingResponseDto {
   codAmount?: number;
   totalShippingFee?: number;
   etaLabel: string;
+  createdAt?: string;
+  estimatedDeliveryAt?: string;
+  routeTier?: 'SHORT' | 'LONG';
+  routeTierLabel?: string;
+  totalSlaHours?: number;
+  elapsedHours?: number;
+  slaProgressPct?: number;
+  arrived?: boolean;
+  arrivedAtDestHub?: boolean;
   updatedAt?: string;
   serverTime?: string;
   legs: Array<{

@@ -72,7 +72,7 @@ export function CustomerDashboardPage() {
           </h1>
           <div className="flex items-center gap-3">
             <span className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#475569]">
-              01/12/2026 – 21/12/2026
+              01/12/2026 – {new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })}
             </span>
             <Link
               to="/portal/orders/create"

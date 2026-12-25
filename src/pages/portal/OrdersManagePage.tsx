@@ -8,7 +8,8 @@ import { FieldError } from '../../components/ui/FieldError';
 import { VN_PHONE_REGEX, VN_PHONE_MESSAGE, errorInputClass } from '../../validation/schemas';
 import { canEditOrCancelOrder } from '../../domain/stateMachine';
 import { formatVnd } from '../../utils/format';
-import { OrderStatusBadge } from '../../components/ui/StatusBadge';
+import { OrderStatusBadge, ToneBadge } from '../../components/ui/StatusBadge';
+import { computeOrderArrivalAssessment } from '../../domain/trackingTelemetry';
 import { WaybillLabelCard } from '../../components/portal/WaybillLabelCard';
 import { Modal } from '../../components/ui/Modal';
 
@@ -224,6 +225,7 @@ export function OrdersManagePage() {
                   filteredOrders.map((ord) => {
                   const oName = state.provinces.find((p) => p.id === ord.originProvinceId)?.name ?? '';
                   const dName = state.provinces.find((p) => p.id === ord.destProvinceId)?.name ?? '';
+                  const arrival = computeOrderArrivalAssessment(ord);
                   const active = ord.id === activeOrder?.id;
                   return (
                     <tr
@@ -234,10 +236,16 @@ export function OrdersManagePage() {
                       }`}
                     >
                       <td className="py-3 pl-4 pr-2 font-mono font-bold text-[#0F4C81]">
-                        {ord.waybillCode}
+                        <div>{ord.waybillCode}</div>
+                        <span className="font-sans text-[10px] font-semibold text-[#64748B]">
+                          {arrival.routeTierLabel} • {arrival.slaDurationLabel}
+                        </span>
                       </td>
                       <td className="px-2 py-3 font-medium text-[#0F172A]">
-                        {oName} → {dName}
+                        <div>{oName} → {dName}</div>
+                        <div className="text-[11px] font-normal text-[#64748B]">
+                          {arrival.arrived ? 'Hàng đã đến nơi' : `Dự kiến: ${arrival.estimatedDeliveryFormatted}`}
+                        </div>
                       </td>
                       <td className="px-2 py-3">
                         <div className="font-semibold">{ord.chargeableWeightKg} kg</div>
@@ -294,12 +302,22 @@ export function OrdersManagePage() {
               </div>
 
               <div className="rounded-xl bg-[#F8FAFC] p-3 text-xs text-[#334155]">
-                <div className="font-semibold text-[#0F172A]">
-                  Hành trình chặng đường bộ ({activeLegs.length} chặng)
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-semibold text-[#0F172A]">
+                    Hành trình chặng đường bộ ({activeLegs.length} chặng)
+                  </div>
+                  <ToneBadge tone={computeOrderArrivalAssessment(activeOrder).routeTier === 'SHORT' ? 'navy' : 'orange'}>
+                    {computeOrderArrivalAssessment(activeOrder).routeTierLabel} •{' '}
+                    {computeOrderArrivalAssessment(activeOrder).slaDurationLabel}
+                  </ToneBadge>
                 </div>
                 <div className="mt-1">
-                  {originProv?.name} → {destProv?.name} • Trạng thái:{' '}
-                  <strong>{activeOrder.status}</strong>
+                  {originProv?.name} → {destProv?.name} •{' '}
+                  <strong>{computeOrderArrivalAssessment(activeOrder).headline}</strong>
+                </div>
+                <div className="mt-1 text-[11px] text-[#64748B]">
+                  Ngày tạo: {computeOrderArrivalAssessment(activeOrder).createdAtFormatted} • Dự kiến đến:{' '}
+                  {computeOrderArrivalAssessment(activeOrder).estimatedDeliveryFormatted}
                 </div>
               </div>
 

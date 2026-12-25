@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
+  CalendarClock,
   CheckCircle2,
+  Clock,
   Copy,
-  Gauge,
   Lock,
-  Navigation,
   QrCode,
   RefreshCw,
   Search,
@@ -28,6 +28,7 @@ import {
 import { CARGO_LABELS, SPEED_LABELS } from '../../domain/pricing';
 import {
   computeLiveTrackingTelemetry,
+  computeOrderArrivalAssessment,
   formatLiveClockVi,
   formatRelativeSyncVi,
 } from '../../domain/trackingTelemetry';
@@ -98,7 +99,7 @@ export function WaybillTrackingPage() {
     [isTest, queriedCode],
   );
 
-  // Real-time 1s wall clock & live GPS progression ticker
+  // Real-time 1s wall clock & SLA status progression ticker
   useEffect(() => {
     if (isTest) return;
     const tickTimer = window.setInterval(() => {
@@ -145,6 +146,8 @@ export function WaybillTrackingPage() {
       codAmount: matchingRemote.codAmount ?? localOrder.codAmount,
       totalShippingFee: matchingRemote.totalShippingFee ?? localOrder.totalShippingFee,
       etaLabel: matchingRemote.etaLabel,
+      createdAt: matchingRemote.createdAt ?? localOrder.createdAt,
+      estimatedDeliveryAt: matchingRemote.estimatedDeliveryAt ?? localOrder.estimatedDeliveryAt,
       updatedAt: matchingRemote.updatedAt ?? localOrder.updatedAt,
     };
   }, [localOrder, matchingRemote]);
@@ -218,6 +221,11 @@ export function WaybillTrackingPage() {
   const liveTelemetry = useMemo(
     () => computeLiveTrackingTelemetry(activeOrder, activeCorridorPolyline, nowMs),
     [activeOrder, activeCorridorPolyline, nowMs],
+  );
+
+  const arrivalAssessment = useMemo(
+    () => computeOrderArrivalAssessment(activeOrder, nowMs),
+    [activeOrder, nowMs],
   );
 
   const histories = useMemo(() => {
@@ -315,25 +323,30 @@ export function WaybillTrackingPage() {
 
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-[#475569]">Mã mẫu:</span>
-            {['SFD-2612-88412', 'SFD-2612-90124', 'SFD-2612-88390', 'SFD-2612-85210'].map(
-              (code) => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => {
-                    setSearchInput(code);
-                    navigate(`/tra-cuu/${code}`);
-                  }}
-                  className={`rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold ${
-                    activeOrder.waybillCode === code
-                      ? 'bg-[#0F4C81] text-white'
-                      : 'bg-white text-[#0F4C81] hover:bg-slate-100'
-                  }`}
-                >
-                  {code}
-                </button>
-              ),
-            )}
+            {[
+              { code: 'SFD-2612-88412', hint: 'Đơn dài đang chạy' },
+              { code: 'SFD-2612-90124', hint: 'Đơn ngắn hôm nay' },
+              { code: 'SFD-2612-88390', hint: 'Đơn dài đã đến' },
+              { code: 'SFD-2612-89001', hint: 'Đơn ngắn đã đến' },
+              { code: 'SFD-2612-85210', hint: 'Giao thất bại' },
+            ].map(({ code, hint }) => (
+              <button
+                key={code}
+                type="button"
+                title={hint}
+                onClick={() => {
+                  setSearchInput(code);
+                  navigate(`/tra-cuu/${code}`);
+                }}
+                className={`rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold ${
+                  activeOrder.waybillCode === code
+                    ? 'bg-[#0F4C81] text-white'
+                    : 'bg-white text-[#0F4C81] hover:bg-slate-100'
+                }`}
+              >
+                {code}
+              </button>
+            ))}
           </div>
         </div>
       </div>
@@ -361,14 +374,77 @@ export function WaybillTrackingPage() {
               {copied && <span className="text-xs font-semibold text-emerald-700">Đã chép!</span>}
               <OrderStatusBadge status={activeOrder.status} />
               <ToneBadge tone="slate">{SPEED_LABELS[activeOrder.serviceSpeed]}</ToneBadge>
+              <ToneBadge tone={arrivalAssessment.routeTier === 'SHORT' ? 'navy' : 'orange'}>
+                {arrivalAssessment.routeTierLabel} • {arrivalAssessment.slaDurationLabel}
+              </ToneBadge>
             </div>
             <div className="text-right text-xs">
-              <div className="font-bold text-emerald-700">
-                Dự kiến giao (ETA): {activeOrder.etaLabel}
+              <div
+                data-testid="tracking-arrival-summary"
+                className={`font-bold ${
+                  arrivalAssessment.arrived
+                    ? 'text-emerald-700 dark:text-emerald-300'
+                    : arrivalAssessment.isException
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-[#0F4C81] dark:text-sky-300'
+                }`}
+              >
+                {arrivalAssessment.arrived
+                  ? `Đã đến • ${arrivalAssessment.remainingLabel.replace('Đã đến lúc ', '')}`
+                  : `Dự kiến giao (ETA): ${arrivalAssessment.estimatedDeliveryFormatted}`}
               </div>
               <div className="text-[#64748B]">
                 Cước đã chốt: <strong className="text-[#0F172A]">{formatVnd(activeOrder.totalShippingFee)}</strong>
               </div>
+            </div>
+          </div>
+
+          {/* Arrival Status Strip — directly answers "Hàng đã đến hay chưa?" */}
+          <div
+            className={`mt-4 rounded-xl border p-4 text-xs ${
+              arrivalAssessment.arrived
+                ? 'border-emerald-200 bg-emerald-50/75 dark:border-emerald-800/70 dark:bg-emerald-950/45'
+                : arrivalAssessment.arrivedAtDestHub
+                  ? 'border-[#BFDBFE] bg-[#EFF6FF] dark:border-sky-800/70 dark:bg-sky-950/45'
+                  : arrivalAssessment.isException
+                    ? 'border-red-200 bg-red-50/75 dark:border-red-800/70 dark:bg-red-950/40'
+                    : 'border-[#FDBA74] bg-[#FFF7ED] dark:border-orange-800/70 dark:bg-orange-950/35'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-extrabold text-[#0F172A] dark:text-slate-100">
+                {arrivalAssessment.arrived ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <CalendarClock className="h-4 w-4 text-[#0F4C81] dark:text-sky-400" />
+                )}
+                <span>{arrivalAssessment.headline}</span>
+              </div>
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#334155] tabular-nums dark:text-slate-300">
+                <Clock className="h-3.5 w-3.5" />
+                {arrivalAssessment.remainingLabel} • Tiến độ lịch trình: {arrivalAssessment.progressPct}%
+              </span>
+            </div>
+            <p className="mt-1.5 text-[#334155] dark:text-slate-300">{arrivalAssessment.subDetail}</p>
+            <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-white/80 dark:bg-slate-800">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${
+                  arrivalAssessment.arrived
+                    ? 'bg-emerald-600'
+                    : arrivalAssessment.isException
+                      ? 'bg-red-500'
+                      : 'bg-[#0F4C81] dark:bg-sky-500'
+                }`}
+                style={{ width: `${arrivalAssessment.progressPct}%` }}
+              />
+            </div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#475569] tabular-nums dark:text-slate-400">
+              <span>
+                Khởi tạo: <strong>{arrivalAssessment.createdAtFormatted}</strong> ({arrivalAssessment.elapsedLabel})
+              </span>
+              <span>
+                Ngày dự kiến đến: <strong>{arrivalAssessment.estimatedDeliveryFormatted}</strong>
+              </span>
             </div>
           </div>
 
@@ -434,7 +510,12 @@ export function WaybillTrackingPage() {
               <ToneBadge tone="orange">
                 <Truck className="h-3.5 w-3.5" />
                 Tuyến tài xế tự chọn:{' '}
-                {driverChosenLeg?.selectedRouteName ?? 'Đang chờ tài xế nhận tuyến'}
+                {driverChosenLeg?.selectedRouteName ??
+                  (arrivalAssessment.arrived
+                    ? 'Hoàn tất giao toàn trình'
+                    : activeOrder.status === 'DELIVERY_FAILED'
+                      ? 'Tuyến giao chặng cuối'
+                      : 'Đang chờ tài xế nhận tuyến')}
               </ToneBadge>
             </div>
 
@@ -445,50 +526,22 @@ export function WaybillTrackingPage() {
               destPoint={mapDestPoint}
               activePolyline={activeCorridorPolyline}
               truckMarker={
-                liveTelemetry
+                liveTelemetry && !arrivalAssessment.arrived
                   ? {
                       point: liveTelemetry.point,
                       label:
                         activeOrder.status === 'LINEHAUL_IN_TRANSIT'
-                          ? `CT01 • ${liveTelemetry.speedKmh} km/h`
+                          ? `CT01 • ${arrivalAssessment.progressPct}% lịch trình`
                           : activeOrder.status === 'OUT_FOR_DELIVERY'
-                            ? `Đang giao (${driverChosenLeg?.district || destProv.name}) • ${liveTelemetry.speedKmh} km/h`
+                            ? `Đang giao (${driverChosenLeg?.district || destProv.name}) • ${arrivalAssessment.progressPct}%`
                             : activeOrder.status === 'RETURNING'
-                              ? `Đang hoàn • ${liveTelemetry.speedKmh} km/h`
-                              : `Đang lấy hàng • ${liveTelemetry.speedKmh} km/h`,
+                              ? `Đang hoàn hàng`
+                              : `${arrivalAssessment.routeTierLabel} • ${arrivalAssessment.progressPct}%`,
                     }
                   : null
               }
               heightClass="h-[340px]"
             />
-
-            {liveTelemetry && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/75 px-3.5 py-2 text-xs text-[#0F172A] dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-slate-100">
-                <span className="inline-flex items-center gap-2 font-semibold">
-                  <span className="relative flex h-2.5 w-2.5">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                  </span>
-                  <Navigation className="h-3.5 w-3.5 text-[#0F4C81] dark:text-sky-400" />
-                  GPS:{' '}
-                  <span className="font-mono tabular-nums">
-                    {liveTelemetry.point[1].toFixed(4)}°N, {liveTelemetry.point[0].toFixed(4)}°E
-                  </span>
-                </span>
-                <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
-                  <span className="inline-flex items-center gap-1 text-[#0F4C81] dark:text-sky-300">
-                    <Gauge className="h-3.5 w-3.5" />
-                    {liveTelemetry.speedKmh} km/h
-                  </span>
-                  <span className="tabular-nums text-emerald-700 dark:text-emerald-300">
-                    Tiến độ chặng: {liveTelemetry.progressPct}%
-                  </span>
-                  <span className="tabular-nums text-[#C2410C] dark:text-orange-300">
-                    Còn ~{liveTelemetry.etaRemainingMin} phút
-                  </span>
-                </div>
-              </div>
-            )}
 
             {/* 3-Leg Horizontal Stepper */}
             <div className="mt-4 grid grid-cols-1 gap-2.5 md:grid-cols-3">
@@ -496,16 +549,22 @@ export function WaybillTrackingPage() {
                 ? legs
                 : [
                     {
-                      id: 'd1',
+                      id: `d-${activeOrder.id}`,
                       legSequence: 1,
-                      legType: 'FIRST_MILE' as const,
-                      status: 'PENDING' as const,
+                      legType: isLocalOrder ? ('LAST_MILE' as const) : ('INTER_PROVINCE' as const),
+                      status:
+                        activeOrder.status === 'DELIVERED'
+                          ? ('COMPLETED' as const)
+                          : activeOrder.status === 'DELIVERY_FAILED'
+                            ? ('FAILED' as const)
+                            : ('PENDING' as const),
                       fromLabel: originProv.name,
-                      toLabel: `Kho ${originProv.name}`,
+                      toLabel: destProv.name,
                     },
                   ]
               ).map((leg, i) => {
                 const done = leg.status === 'COMPLETED';
+                const failed = leg.status === 'FAILED';
                 const running = leg.status === 'IN_PROGRESS';
                 return (
                   <div
@@ -513,9 +572,11 @@ export function WaybillTrackingPage() {
                     className={`rounded-xl border p-3 text-xs ${
                       done
                         ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-800/70 dark:bg-emerald-950/45'
-                        : running
-                          ? 'border-[#FDBA74] bg-[#FFF7ED] dark:border-orange-700/60 dark:bg-orange-950/35'
-                          : 'border-[#E2E8F0] bg-[#F8FAFC] dark:border-slate-700 dark:bg-slate-800/70'
+                        : failed
+                          ? 'border-red-200 bg-red-50/75 dark:border-red-800/70 dark:bg-red-950/40'
+                          : running
+                            ? 'border-[#FDBA74] bg-[#FFF7ED] dark:border-orange-700/60 dark:bg-orange-950/35'
+                            : 'border-[#E2E8F0] bg-[#F8FAFC] dark:border-slate-700 dark:bg-slate-800/70'
                     }`}
                   >
                     <div className="font-bold text-[#0F172A]">
@@ -532,9 +593,11 @@ export function WaybillTrackingPage() {
                     <div className="mt-1 font-semibold text-[#0F4C81]">
                       {done
                         ? 'Hoàn tất ✓'
-                        : running
-                          ? leg.selectedRouteName || 'Đang chạy'
-                          : 'Chờ điều phối'}
+                        : failed
+                          ? 'Giao thất bại — Chờ hẹn lại'
+                          : running
+                            ? leg.selectedRouteName || 'Đang chạy'
+                            : 'Chờ điều phối'}
                     </div>
                   </div>
                 );

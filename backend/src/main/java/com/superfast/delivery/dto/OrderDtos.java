@@ -83,7 +83,10 @@ public final class OrderDtos {
 
             @DecimalMin(value = "0", message = "Tiền thu hộ COD không được âm")
             @DecimalMax(value = "100000000", message = "Tiền thu hộ COD tối đa 100.000.000 VNĐ")
-            BigDecimal codAmount
+            BigDecimal codAmount,
+
+            @Pattern(regexp = "^$|^SFD-\\d{4}-\\d{4,6}$", message = "Mã vận đơn không đúng định dạng SFD-XXXX-XXXXX")
+            String waybillCode
     ) {}
 
     public record BulkImportOrdersRequest(

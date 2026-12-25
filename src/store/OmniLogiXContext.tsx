@@ -54,7 +54,9 @@ import { hashPasswordDigest, verifyPasswordDigest } from '../utils/passwordHash'
 import { ApiRequestError, backendApi, getAuthToken, setAuthToken } from '../services/apiClient';
 import {
   HANOI_LONG_BIEN_TO_CAU_GIAY_ROUTE,
-  formatTodayEtaLabel,
+  computeOrderSlaSpec,
+  formatVnIsoFromMs,
+  reconcileAllOrdersLifecycle,
   shiftIsoMinutesFromNow,
 } from '../domain/trackingTelemetry';
 
@@ -297,27 +299,70 @@ function loadStateFromStorage(): OmniLogiXState {
         o.updatedAt.startsWith('2026-12-21'),
     );
 
-    const migratedOrders = hasLegacyStaticDates
+    const migratedOrdersBase = Array.isArray(parsed.orders)
       ? parsed.orders.map((o) => {
-          if (o.id === 'ord-1' && o.updatedAt.startsWith('2026-12-21')) {
+          if (o.id === 'ord-1' && o.updatedAt?.startsWith('2026-12-21')) {
+            const c = shiftIsoMinutesFromNow(-840);
+            const sla = computeOrderSlaSpec({
+              zoneType: o.zoneType,
+              serviceSpeed: o.serviceSpeed,
+              standardDistanceKm: o.standardDistanceKm,
+              createdAt: c,
+            });
             return {
               ...o,
-              etaLabel: formatTodayEtaLabel(1, '17:00 •'),
-              createdAt: shiftIsoMinutesFromNow(-1440),
+              etaLabel: sla.etaDisplayLabel,
+              estimatedDeliveryAt: sla.estimatedDeliveryAtIso,
+              createdAt: c,
               updatedAt: shiftIsoMinutesFromNow(-12),
             };
           }
-          if (o.id === 'ord-2' && o.updatedAt.startsWith('2026-12-21')) {
+          if (o.id === 'ord-2' && o.updatedAt?.startsWith('2026-12-21')) {
+            const c = shiftIsoMinutesFromNow(-255);
+            const sla = computeOrderSlaSpec({
+              zoneType: o.zoneType,
+              serviceSpeed: o.serviceSpeed,
+              standardDistanceKm: o.standardDistanceKm,
+              createdAt: c,
+            });
             return {
               ...o,
-              etaLabel: formatTodayEtaLabel(0, 'Trong ngày'),
-              createdAt: shiftIsoMinutesFromNow(-130),
-              updatedAt: shiftIsoMinutesFromNow(-5),
+              etaLabel: sla.etaDisplayLabel,
+              estimatedDeliveryAt: sla.estimatedDeliveryAtIso,
+              createdAt: c,
+              updatedAt: shiftIsoMinutesFromNow(-15),
+            };
+          }
+          if (o.id === 'ord-10' && o.createdAt?.startsWith('2026-12-20')) {
+            const c = shiftIsoMinutesFromNow(-750);
+            const sla = computeOrderSlaSpec({
+              zoneType: o.zoneType,
+              serviceSpeed: o.serviceSpeed,
+              standardDistanceKm: o.standardDistanceKm,
+              createdAt: c,
+            });
+            return {
+              ...o,
+              status: 'IN_DEST_HUB' as const,
+              etaLabel: sla.etaDisplayLabel,
+              estimatedDeliveryAt: sla.estimatedDeliveryAtIso,
+              createdAt: c,
+              updatedAt: shiftIsoMinutesFromNow(-30),
             };
           }
           return o;
         })
-      : parsed.orders;
+      : [];
+
+    const seedSnapshot = !migratedOrdersBase.some((o) => o.id === 'ord-11')
+      ? createInitialSeedState()
+      : null;
+    const migratedOrders = seedSnapshot
+      ? [
+          ...migratedOrdersBase,
+          ...seedSnapshot.orders.filter((so) => so.id === 'ord-11'),
+        ]
+      : migratedOrdersBase;
 
     const migratedLegs = Array.isArray(parsed.shipmentLegs)
       ? parsed.shipmentLegs.map((leg) =>
@@ -329,15 +374,15 @@ function loadStateFromStorage(): OmniLogiXState {
       : parsed.shipmentLegs;
 
     const historyOffsets: Record<string, number> = {
-      'hist-1': -1440,
-      'hist-2': -1260,
-      'hist-3': -1080,
-      'hist-4': -840,
+      'hist-1': -840,
+      'hist-2': -760,
+      'hist-3': -640,
+      'hist-4': -480,
       'hist-5': -12,
-      'hist-ord2-1': -130,
-      'hist-ord2-2': -95,
-      'hist-ord2-3': -50,
-      'hist-ord2-4': -5,
+      'hist-ord2-1': -255,
+      'hist-ord2-2': -180,
+      'hist-ord2-3': -110,
+      'hist-ord2-4': -15,
     };
 
     const migratedHistories =
@@ -355,7 +400,7 @@ function loadStateFromStorage(): OmniLogiXState {
           })
         : parsed.statusHistories;
 
-    return {
+    const baseState: OmniLogiXState = {
       ...parsed,
       orders: migratedOrders,
       shipmentLegs: migratedLegs,
@@ -387,6 +432,8 @@ function loadStateFromStorage(): OmniLogiXState {
           : parsed.newsArticles;
       })(),
     };
+
+    return reconcileAllOrdersLifecycle(baseState).nextState;
   } catch {
     return createInitialSeedState();
   }
@@ -485,6 +532,23 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
       channel?.close();
       syncChannelRef.current = null;
     };
+  }, []);
+
+  // Automatically reconcile active orders against real elapsed SLA time every 15s
+  useEffect(() => {
+    const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+    if (typeof window === 'undefined' || mode === 'test') return;
+    const timer = window.setInterval(() => {
+      const { nextState, anyChanged } = reconcileAllOrdersLifecycle(
+        stateRef.current,
+        Date.now(),
+      );
+      if (anyChanged) {
+        stateRef.current = nextState;
+        setState(nextState);
+      }
+    }, 15_000);
+    return () => window.clearInterval(timer);
   }, []);
 
   // Gently sync public active banners & news from L1 RAM cache on backend if running
@@ -1154,6 +1218,13 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
     const ordId = `ord-${Date.now()}-${seqOffset}-${Math.random().toString(36).slice(2, 5)}`;
     const randomDigits = String(10000 + Math.floor(Math.random() * 89999));
     const waybillCode = `SFD-2612-${randomDigits}`;
+    const createdAtIso = formatVnIsoFromMs(Date.now());
+    const sla = computeOrderSlaSpec({
+      zoneType: quote.zoneType,
+      serviceSpeed: input.serviceSpeed,
+      standardDistanceKm: quote.standardDistanceKm,
+      createdAt: createdAtIso,
+    });
     const order: Order = {
       id: ordId,
       waybillCode,
@@ -1195,9 +1266,10 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
       failedAttempts: 0,
       codSettlementId: null,
       note: input.note,
-      etaLabel: quote.etaLabel,
-      createdAt: nowIso(),
-      updatedAt: nowIso(),
+      etaLabel: sla.etaDisplayLabel,
+      estimatedDeliveryAt: sla.estimatedDeliveryAtIso,
+      createdAt: createdAtIso,
+      updatedAt: createdAtIso,
     };
     const originHub =
       prev.hubs.find(
@@ -1323,6 +1395,35 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
           ...prev.notifications,
         ],
       }));
+
+      const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+      if (getAuthToken() && mode !== 'test') {
+        void backendApi
+          .createOrder({
+            originProvinceId: input.originProvinceId,
+            destProvinceId: input.destProvinceId,
+            senderName: input.senderName,
+            senderPhone: input.senderPhone,
+            senderAddress: input.senderAddress,
+            receiverName: input.receiverName,
+            receiverPhone: input.receiverPhone,
+            receiverAddress: input.receiverAddress,
+            lengthCm: input.lengthCm,
+            widthCm: input.widthCm,
+            heightCm: input.heightCm,
+            actualWeightKg: input.actualWeightKg,
+            cargoType: input.cargoType,
+            serviceSpeed: input.serviceSpeed,
+            deliveryModel: input.deliveryModel,
+            feePayer: input.feePayer,
+            vehicleType: input.vehicleType,
+            pricingModel: input.pricingModel,
+            declaredValue: input.declaredValue,
+            codAmount: input.codAmount,
+            waybillCode: built.order.waybillCode,
+          })
+          .catch(() => undefined);
+      }
       return { ok: true, data: built.order };
     },
     [state],

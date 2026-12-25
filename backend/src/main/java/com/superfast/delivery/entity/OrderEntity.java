@@ -76,6 +76,8 @@ public class OrderEntity {
     private String codSettlementId;
     @Column(name = "eta_label", length = 80)
     private String etaLabel;
+    @Column(name = "estimated_delivery_at", length = 48)
+    private String estimatedDeliveryAt;
     @Column(name = "created_at", nullable = false, length = 48)
     private String createdAt;
     @Column(name = "updated_at", nullable = false, length = 48)
@@ -147,6 +149,8 @@ public class OrderEntity {
     public void setCodSettlementId(String codSettlementId) { this.codSettlementId = codSettlementId; }
     public String getEtaLabel() { return etaLabel; }
     public void setEtaLabel(String etaLabel) { this.etaLabel = etaLabel; }
+    public String getEstimatedDeliveryAt() { return estimatedDeliveryAt; }
+    public void setEstimatedDeliveryAt(String estimatedDeliveryAt) { this.estimatedDeliveryAt = estimatedDeliveryAt; }
     public String getCreatedAt() { return createdAt; }
     public void setCreatedAt(String createdAt) { this.createdAt = createdAt; }
     public String getUpdatedAt() { return updatedAt; }
