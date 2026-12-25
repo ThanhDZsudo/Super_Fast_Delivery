@@ -8,5 +8,6 @@ dist-ssr/
 !.env.example
 coverage/
 backend/target/
+backend/.h2data/
 .mvn/wrapper/maven-wrapper.jar
 docs/SEED_ACCOUNTS.md

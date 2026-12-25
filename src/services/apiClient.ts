@@ -234,9 +234,13 @@ async function apiFetch<T>(
 
   if (!res.ok) {
     const payload = (data ?? {}) as Partial<ApiErrorPayload>;
+    const fallbackMessage =
+      res.status >= 500
+        ? 'Không thể kết nối tới máy chủ Backend (có thể đang khởi động lại). Vui lòng thử lại sau vài giây.'
+        : `Yêu cầu thất bại (HTTP ${res.status})`;
     throw new ApiRequestError(
       res.status,
-      payload.message || `Yêu cầu thất bại (HTTP ${res.status})`,
+      payload.message || fallbackMessage,
       payload.fieldErrors ?? {},
     );
   }

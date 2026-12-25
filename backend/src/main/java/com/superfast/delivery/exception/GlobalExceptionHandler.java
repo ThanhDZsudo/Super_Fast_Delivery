@@ -78,4 +78,15 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(new ErrorResponse("Định dạng dữ liệu JSON không hợp lệ.", Map.of()));
     }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex) throws Exception {
+        if (ex instanceof org.springframework.web.ErrorResponse
+                || ex instanceof org.springframework.security.core.AuthenticationException
+                || ex instanceof AccessDeniedException) {
+            throw ex;
+        }
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(new ErrorResponse("Hệ thống đang bận hoặc gặp sự cố tạm thời. Vui lòng thử lại sau.", Map.of()));
+    }
 }

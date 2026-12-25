@@ -668,6 +668,38 @@ class SuperFastIntegrationTests {
                 .isEqualTo("DELIVERED");
     }
 
+    @Test
+    @Order(10)
+    void corsAllowsTailscaleFunnelAndPrivateOriginsWhileBlockingUnknownExternalOrigins() throws Exception {
+        String loginJson = objectMapper.writeValueAsString(Map.of(
+                "identifier", "khachhang01@superfast.vn",
+                "password", "SfdCustomer@2026!"
+        ));
+
+        // Tailscale Funnel HTTPS origin succeeds
+        mockMvc.perform(post("/api/auth/login")
+                        .header("Origin", "https://msi.tail49f141.ts.net")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty());
+
+        // Tailscale internal IPv4 + port succeeds
+        mockMvc.perform(post("/api/auth/login")
+                        .header("Origin", "http://100.94.86.4:5173")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty());
+
+        // Arbitrary unauthorized public domain stays rejected with 403 Invalid CORS request
+        mockMvc.perform(post("/api/auth/login")
+                        .header("Origin", "https://evil.example.com")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson))
+                .andExpect(status().isForbidden());
+    }
+
     private String extractPlainOrHtmlText(Part part) throws Exception {
         Object content = part.getContent();
         if (content instanceof String s) {
