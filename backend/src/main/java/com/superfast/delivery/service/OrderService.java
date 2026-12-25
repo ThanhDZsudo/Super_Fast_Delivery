@@ -91,6 +91,65 @@ public class OrderService {
         return orderRepository.findAll();
     }
 
+    @Transactional
+    public OrderEntity updateOrderReceiver(
+            UserPrincipal customer,
+            String orderId,
+            OrderDtos.UpdateReceiverRequest req) {
+        OrderEntity order = orderRepository.findById(orderId)
+                .or(() -> orderRepository.findByWaybillCodeIgnoreCase(orderId))
+                .orElseThrow(() -> new ApiExceptions.BadRequestException("Không tìm thấy vận đơn."));
+        if (!customer.getId().equals(order.getCustomerId())) {
+            throw new ApiExceptions.ForbiddenException("Bạn không có quyền chỉnh sửa vận đơn của khách hàng khác.");
+        }
+        if (!"CREATED".equals(order.getStatus()) && !"PICKUP_REQUESTED".equals(order.getStatus())) {
+            throw new ApiExceptions.BadRequestException("Không thể sửa địa chỉ khi đơn đã lấy hàng hoặc đã nhập kho (FR-09).");
+        }
+        order.setReceiverName(req.receiverName().trim());
+        order.setReceiverPhone(req.receiverPhone().trim());
+        order.setReceiverAddress(req.receiverAddress().trim());
+        order.setUpdatedAt(ZonedDateTime.now(OrderLifecycleService.VN_ZONE).format(OrderLifecycleService.ISO_FMT));
+        orderRepository.save(order);
+        dynamicRedisCacheService.evictCustomerOrders(customer.getId());
+        dynamicRedisCacheService.evictTracking(order.getWaybillCode());
+        return order;
+    }
+
+    @Transactional
+    public OrderEntity cancelOrder(UserPrincipal customer, String orderId) {
+        OrderEntity order = orderRepository.findById(orderId)
+                .or(() -> orderRepository.findByWaybillCodeIgnoreCase(orderId))
+                .orElseThrow(() -> new ApiExceptions.BadRequestException("Không tìm thấy vận đơn."));
+        if (!customer.getId().equals(order.getCustomerId())) {
+            throw new ApiExceptions.ForbiddenException("Bạn không có quyền hủy vận đơn của khách hàng khác.");
+        }
+        if (!"CREATED".equals(order.getStatus()) && !"PICKUP_REQUESTED".equals(order.getStatus())) {
+            throw new ApiExceptions.BadRequestException("Chỉ được hủy đơn ở trạng thái CREATED hoặc PICKUP_REQUESTED (FR-09).");
+        }
+        String now = ZonedDateTime.now(OrderLifecycleService.VN_ZONE).format(OrderLifecycleService.ISO_FMT);
+        order.setStatus("CANCELLED");
+        order.setEtaLabel("Đã hủy");
+        order.setUpdatedAt(now);
+        orderRepository.save(order);
+
+        OrderStatusHistoryEntity hist = new OrderStatusHistoryEntity();
+        hist.setId("hist-cancel-" + UUID.randomUUID().toString().substring(0, 8));
+        hist.setOrderId(order.getId());
+        hist.setStatus("CANCELLED");
+        hist.setTitle("Khách hàng đã hủy vận đơn (CANCELLED)");
+        hist.setDescription("Hủy đơn trực tiếp trên cổng khách hàng (FR-09).");
+        hist.setActorName(customer.getFullName());
+        hist.setLocation(order.getSenderAddress());
+        hist.setCreatedAt(now);
+        historyRepository.save(hist);
+
+        dynamicRedisCacheService.evictCustomerOrders(customer.getId());
+        dynamicRedisCacheService.evictTracking(order.getWaybillCode());
+        dynamicRedisCacheService.evictAdminCustomers();
+        dynamicRedisCacheService.evictOpsSummary();
+        return order;
+    }
+
     private OrderEntity persistOrder(UserPrincipal customer, OrderDtos.CreateOrderRequest req) {
         ProvinceEntity origin = referenceCatalogService.findProvinceInRam(req.originProvinceId())
                 .orElseThrow(() -> new ApiExceptions.BadRequestException(

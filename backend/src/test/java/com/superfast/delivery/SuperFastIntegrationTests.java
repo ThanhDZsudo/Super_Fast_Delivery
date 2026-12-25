@@ -52,6 +52,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("dev")
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @TestPropertySource(properties = {
+        "spring.datasource.url=jdbc:h2:mem:superfast_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
         "app.super-admin.email=thanhadmink6@gmail.com",
         "app.super-admin.password=Thanh29062@6"
 })
@@ -666,6 +667,54 @@ class SuperFastIntegrationTests {
         assertThat(advanced).isTrue();
         assertThat(orderRepository.findByWaybillCodeIgnoreCase(newWaybill).orElseThrow().getStatus())
                 .isEqualTo("DELIVERED");
+
+        // Customer can update receiver & cancel a CREATED order via backend endpoints (FR-09)
+        String custToken2 = loginAndGetToken("khachhang02@superfast.vn", "SfdCustomer@2026!");
+        MvcResult freshCreated = mockMvc.perform(post("/api/orders")
+                        .header("Authorization", "Bearer " + custToken2)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.ofEntries(
+                                Map.entry("originProvinceId", "prov-hn"),
+                                Map.entry("destProvinceId", "prov-dn"),
+                                Map.entry("senderName", "Shop FR09"),
+                                Map.entry("senderPhone", "0912345678"),
+                                Map.entry("senderAddress", "144 Xuân Thủy, Cầu Giấy, Hà Nội"),
+                                Map.entry("receiverName", "Người Nhận Ban Đầu"),
+                                Map.entry("receiverPhone", "0987654321"),
+                                Map.entry("receiverAddress", "123 Lê Duẩn, Hải Châu, Đà Nẵng"),
+                                Map.entry("lengthCm", 25),
+                                Map.entry("widthCm", 20),
+                                Map.entry("heightCm", 15),
+                                Map.entry("actualWeightKg", 2.0),
+                                Map.entry("cargoType", "NORMAL"),
+                                Map.entry("serviceSpeed", "STANDARD"),
+                                Map.entry("deliveryModel", "DOOR_TO_DOOR"),
+                                Map.entry("feePayer", "SENDER"),
+                                Map.entry("vehicleType", "VAN"),
+                                Map.entry("pricingModel", "ZONE_WEIGHT"),
+                                Map.entry("declaredValue", 500000),
+                                Map.entry("codAmount", 200000),
+                                Map.entry("waybillCode", "SFD-2612-99222")
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String fr09Id = (String) objectMapper.readValue(freshCreated.getResponse().getContentAsString(), Map.class).get("id");
+
+        mockMvc.perform(patch("/api/orders/" + fr09Id + "/receiver")
+                        .header("Authorization", "Bearer " + custToken2)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "receiverName", "Người Nhận Đã Sửa",
+                                "receiverPhone", "0905223344",
+                                "receiverAddress", "99 Trần Phú, Hải Châu, Đà Nẵng"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.receiverName").value("Người Nhận Đã Sửa"));
+
+        mockMvc.perform(post("/api/orders/" + fr09Id + "/cancel")
+                        .header("Authorization", "Bearer " + custToken2))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
     }
 
     @Test

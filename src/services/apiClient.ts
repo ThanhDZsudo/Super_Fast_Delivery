@@ -19,6 +19,7 @@ export interface BackendUserDto {
   mustChangePassword: boolean;
   assignedHubId?: string | null;
   managedRegion?: ManagedRegion | null;
+  customerTier?: 'INDIVIDUAL' | 'SHOP' | 'ENTERPRISE' | null;
 }
 
 export interface BackendCustomerSummaryDto {
@@ -92,6 +93,45 @@ export interface AiChatResponseDto {
   toolsInvoked: string[];
   extractedOrder?: Record<string, unknown> | null;
   suggestions?: string[];
+}
+
+export interface BackendOrderDto {
+  id: string;
+  waybillCode: string;
+  customerId: string;
+  originProvinceId: string;
+  destProvinceId: string;
+  senderName: string;
+  senderPhone: string;
+  senderAddress: string;
+  receiverName: string;
+  receiverPhone: string;
+  receiverAddress: string;
+  receiverLat: number;
+  receiverLng: number;
+  lengthCm: number;
+  widthCm: number;
+  heightCm: number;
+  actualWeightKg: number;
+  chargeableWeightKg: number;
+  cargoType: string;
+  serviceSpeed: string;
+  deliveryModel: string;
+  feePayer: string;
+  vehicleType: string;
+  pricingModel: string;
+  zoneType: string;
+  standardDistanceKm: number;
+  declaredValue: number;
+  codAmount: number;
+  totalShippingFee: number;
+  status: string;
+  failedAttempts: number;
+  codSettlementId: string | null;
+  etaLabel: string;
+  estimatedDeliveryAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface PublicTrackingResponseDto {
@@ -299,18 +339,44 @@ export const backendApi = {
     );
   },
 
+  listOrders() {
+    return apiFetch<BackendOrderDto[]>('/api/orders');
+  },
+
   createOrder(payload: Record<string, unknown>) {
-    return apiFetch<Record<string, unknown>>('/api/orders', {
+    return apiFetch<BackendOrderDto>('/api/orders', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
   },
 
   importOrders(orders: Record<string, unknown>[]) {
-    return apiFetch<Record<string, unknown>[]>('/api/orders/import', {
+    return apiFetch<BackendOrderDto[]>('/api/orders/import', {
       method: 'POST',
       body: JSON.stringify({ orders }),
     });
+  },
+
+  updateOrderReceiver(
+    orderId: string,
+    payload: { receiverName: string; receiverPhone: string; receiverAddress: string },
+  ) {
+    return apiFetch<BackendOrderDto>(
+      `/api/orders/${encodeURIComponent(orderId)}/receiver`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  cancelOrder(orderId: string) {
+    return apiFetch<BackendOrderDto>(
+      `/api/orders/${encodeURIComponent(orderId)}/cancel`,
+      {
+        method: 'POST',
+      },
+    );
   },
 
   listSubAdmins() {

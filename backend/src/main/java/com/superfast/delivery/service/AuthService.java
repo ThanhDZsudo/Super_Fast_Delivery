@@ -94,7 +94,7 @@ public class AuthService {
 
         UserPrincipal principal = new UserPrincipal(user);
         String token = jwtService.generateToken(principal);
-        return new AuthDtos.AuthResponse(token, "Đăng nhập thành công", toUserDto(user));
+        return new AuthDtos.AuthResponse(token, "Đăng nhập thành công", toUserDtoWithProfile(user));
     }
 
     @Transactional
@@ -170,7 +170,7 @@ public class AuthService {
             return new AuthDtos.AuthResponse(
                     token,
                     "Đăng ký tài khoản Khách hàng thành công.",
-                    toUserDto(user)
+                    toUserDtoWithProfile(user)
             );
         }
 
@@ -242,13 +242,38 @@ public class AuthService {
         user.setPasswordHash(passwordEncoder.encode(req.newPassword()));
         user.setMustChangePassword(false);
         userRepository.save(user);
-        return toUserDto(user);
+        return toUserDtoWithProfile(user);
     }
 
     public AuthDtos.UserDto getMe(UserPrincipal principal) {
         UserEntity user = userRepository.findById(principal.getId())
                 .orElseThrow(() -> new ApiExceptions.BadRequestException("Không tìm thấy người dùng."));
-        return toUserDto(user);
+        return toUserDtoWithProfile(user);
+    }
+
+    private AuthDtos.UserDto toUserDtoWithProfile(UserEntity u) {
+        String tier = "CUSTOMER".equals(u.getRole())
+                ? customerProfileRepository.findByUserId(u.getId())
+                        .map(CustomerProfileEntity::getTier)
+                        .orElse(null)
+                : null;
+        Set<String> perms = u.isSuperAdmin()
+                ? Set.copyOf(PermissionConstants.ALL_PERMISSIONS)
+                : PermissionCodec.parse(u.getPermissions());
+        return new AuthDtos.UserDto(
+                u.getId(),
+                u.getEmail(),
+                u.getPhone(),
+                u.getFullName(),
+                u.getRole(),
+                u.getAccountStatus(),
+                u.isSuperAdmin(),
+                perms,
+                u.isMustChangePassword(),
+                u.getAssignedHubId(),
+                u.getManagedRegion(),
+                tier
+        );
     }
 
     public static AuthDtos.UserDto toUserDto(UserEntity u) {

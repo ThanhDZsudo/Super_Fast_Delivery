@@ -86,7 +86,7 @@ export function CreateOrderPage() {
     Number(searchParams.get('weight')) || 1,
   );
   const [cargoType, setCargoType] = useState<CargoType>(
-    (searchParams.get('cargoType') as CargoType) || 'STANDARD',
+    (searchParams.get('cargoType') as CargoType) || 'NORMAL',
   );
   const [declaredValue, setDeclaredValue] = useState(0);
   const [codAmount, setCodAmount] = useState(

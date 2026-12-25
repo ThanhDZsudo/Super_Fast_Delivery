@@ -14,7 +14,20 @@ public class SuperFastApplication {
 
     public static void main(String[] args) {
         loadDotEnvIfPresent();
+        configureDefaultH2FilePath();
         SpringApplication.run(SuperFastApplication.class, args);
+    }
+
+    private static void configureDefaultH2FilePath() {
+        if (System.getProperty("SFD_H2_URL") == null && System.getenv("SFD_H2_URL") == null) {
+            String rel = Files.isDirectory(Path.of("backend"))
+                    ? "./backend/.h2data/superfast_dev"
+                    : "./.h2data/superfast_dev";
+            System.setProperty(
+                    "SFD_H2_URL",
+                    "jdbc:h2:file:" + rel + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=TRUE"
+            );
+        }
     }
 
     private static void loadDotEnvIfPresent() {

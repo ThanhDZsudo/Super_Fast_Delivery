@@ -94,4 +94,18 @@ public final class OrderDtos {
             @Size(max = 500, message = "Mỗi lượt import tối đa 500 vận đơn")
             List<@Valid CreateOrderRequest> orders
     ) {}
+
+    public record UpdateReceiverRequest(
+            @NotBlank(message = "Vui lòng nhập tên người nhận")
+            @Size(min = 2, max = 120, message = "Tên người nhận từ 2 đến 120 ký tự")
+            String receiverName,
+
+            @NotBlank(message = "Vui lòng nhập SĐT người nhận")
+            @Pattern(regexp = ValidationRules.VN_PHONE_REGEX, message = ValidationRules.VN_PHONE_MESSAGE)
+            String receiverPhone,
+
+            @NotBlank(message = "Vui lòng nhập địa chỉ giao hàng")
+            @Size(min = 5, max = 255, message = "Địa chỉ giao hàng tối thiểu 5 ký tự")
+            String receiverAddress
+    ) {}
 }

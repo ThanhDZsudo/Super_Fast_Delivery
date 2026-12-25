@@ -51,7 +51,13 @@ import {
 import { scoreAndCheckDriverForLegs } from '../domain/dispatch';
 import { isValidVnPhone } from '../utils/format';
 import { hashPasswordDigest, verifyPasswordDigest } from '../utils/passwordHash';
-import { ApiRequestError, backendApi, getAuthToken, setAuthToken } from '../services/apiClient';
+import {
+  ApiRequestError,
+  type BackendOrderDto,
+  backendApi,
+  getAuthToken,
+  setAuthToken,
+} from '../services/apiClient';
 import {
   HANOI_LONG_BIEN_TO_CAU_GIAY_ROUTE,
   computeOrderSlaSpec,
@@ -453,6 +459,56 @@ function makeDisplayTimestamp(): string {
   return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
 }
 
+function mapBackendOrderToUi(dto: BackendOrderDto, existing?: Order): Order {
+  const totalFee = Number(dto.totalShippingFee) || existing?.totalShippingFee || 0;
+  return {
+    id: existing?.id ?? dto.id,
+    waybillCode: dto.waybillCode,
+    customerId: dto.customerId,
+    originProvinceId: dto.originProvinceId,
+    destProvinceId: dto.destProvinceId,
+    senderName: dto.senderName,
+    senderPhone: dto.senderPhone,
+    senderAddress: dto.senderAddress,
+    receiverName: dto.receiverName,
+    receiverPhone: dto.receiverPhone,
+    receiverAddress: dto.receiverAddress,
+    receiverLat: Number(dto.receiverLat) || existing?.receiverLat || 21.0285,
+    receiverLng: Number(dto.receiverLng) || existing?.receiverLng || 105.8542,
+    lengthCm: Number(dto.lengthCm) || 30,
+    widthCm: Number(dto.widthCm) || 20,
+    heightCm: Number(dto.heightCm) || 15,
+    actualWeightKg: Number(dto.actualWeightKg) || 1,
+    chargeableWeightKg: Number(dto.chargeableWeightKg) || 1,
+    cargoType: (dto.cargoType as CargoType) || 'NORMAL',
+    serviceSpeed: (dto.serviceSpeed as ServiceSpeed) || 'STANDARD',
+    deliveryModel: (dto.deliveryModel as DeliveryModel) || 'DOOR_TO_DOOR',
+    feePayer: (dto.feePayer as FeePayer) || 'SENDER',
+    vehicleType: (dto.vehicleType as RoadVehicleType) || 'VAN',
+    pricingModel: (dto.pricingModel as PricingModel) || 'ZONE_WEIGHT',
+    zoneType: (dto.zoneType as Order['zoneType']) || 'INTER_REGION',
+    standardDistanceKm: Number(dto.standardDistanceKm) || 18,
+    declaredValue: Number(dto.declaredValue) || 0,
+    codAmount: Number(dto.codAmount) || 0,
+    baseFreightFee: existing?.baseFreightFee ?? totalFee,
+    speedSurcharge: existing?.speedSurcharge ?? 0,
+    cargoSurcharge: existing?.cargoSurcharge ?? 0,
+    fuelSurcharge: existing?.fuelSurcharge ?? 0,
+    discountAmount: existing?.discountAmount ?? 0,
+    insuranceFee: existing?.insuranceFee ?? 0,
+    codFee: existing?.codFee ?? 0,
+    totalShippingFee: totalFee,
+    status: dto.status as OrderStatus,
+    failedAttempts: Number(dto.failedAttempts) || 0,
+    codSettlementId: dto.codSettlementId ?? null,
+    note: existing?.note,
+    etaLabel: dto.etaLabel || existing?.etaLabel || 'Dự kiến theo SLA',
+    estimatedDeliveryAt: dto.estimatedDeliveryAt ?? existing?.estimatedDeliveryAt,
+    createdAt: dto.createdAt,
+    updatedAt: dto.updatedAt,
+  };
+}
+
 export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<OmniLogiXState>(loadStateFromStorage);
   const stateRef = useRef<OmniLogiXState>(state);
@@ -599,6 +655,45 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
     };
   }, [commitState]);
 
+  const syncOrdersFromBackend = useCallback(async () => {
+    const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+    if (typeof window === 'undefined' || mode === 'test' || !getAuthToken()) return;
+    try {
+      const remoteOrders = await backendApi.listOrders();
+      if (!Array.isArray(remoteOrders)) return;
+      commitState((prev) => {
+        const byCode = new Map(
+          prev.orders.map((o) => [o.waybillCode.toUpperCase(), o]),
+        );
+        const remoteByCode = new Map<string, Order>();
+        for (const dto of remoteOrders) {
+          const key = dto.waybillCode.toUpperCase();
+          remoteByCode.set(key, mapBackendOrderToUi(dto, byCode.get(key)));
+        }
+        const mergedExisting = prev.orders.map((o) => {
+          const updated = remoteByCode.get(o.waybillCode.toUpperCase());
+          return updated ?? o;
+        });
+        const newRemotes: Order[] = [];
+        for (const [code, ord] of remoteByCode.entries()) {
+          if (!byCode.has(code)) {
+            newRemotes.push(ord);
+          }
+        }
+        return reconcileAllOrdersLifecycle({
+          ...prev,
+          orders: [...newRemotes, ...mergedExisting],
+        }).nextState;
+      });
+    } catch {
+      // Keep local snapshot if offline
+    }
+  }, [commitState]);
+
+  useEffect(() => {
+    void syncOrdersFromBackend();
+  }, [syncOrdersFromBackend]);
+
   const currentUser = useMemo(
     () => state.users.find((u) => u.id === state.currentUserId) ?? null,
     [state.users, state.currentUserId],
@@ -716,6 +811,14 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
         };
         commitState((prev) => {
           const exists = prev.users.some((u) => u.id === syncedUser.id);
+          const resolvedTier: CustomerTier =
+            res.user.customerTier ??
+            (syncedUser.fullName.toLowerCase().includes('doanh nghiệp') ||
+            syncedUser.fullName.toLowerCase().includes('công ty')
+              ? 'ENTERPRISE'
+              : syncedUser.fullName.toLowerCase().includes('shop')
+                ? 'SHOP'
+                : 'INDIVIDUAL');
           const hasCustProf =
             syncedUser.role !== 'CUSTOMER' ||
             prev.customerProfiles.some((cp) => cp.userId === syncedUser.id);
@@ -725,21 +828,15 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
                 {
                   id: `cp-${syncedUser.id}`,
                   userId: syncedUser.id,
-                  tier: syncedUser.fullName.toLowerCase().includes('doanh nghiệp') ||
-                    syncedUser.fullName.toLowerCase().includes('công ty')
-                    ? 'ENTERPRISE'
-                    : syncedUser.fullName.toLowerCase().includes('shop')
-                      ? 'SHOP'
-                      : 'INDIVIDUAL',
+                  tier: resolvedTier,
                   companyName: syncedUser.fullName,
-                  discountRate: syncedUser.fullName.toLowerCase().includes('công ty')
-                    ? 15
-                    : syncedUser.fullName.toLowerCase().includes('shop')
-                      ? 8
-                      : 0,
-                  creditLimit: syncedUser.fullName.toLowerCase().includes('công ty')
-                    ? 50_000_000
-                    : 0,
+                  discountRate:
+                    resolvedTier === 'ENTERPRISE'
+                      ? 15
+                      : resolvedTier === 'SHOP'
+                        ? 8
+                        : 0,
+                  creditLimit: resolvedTier === 'ENTERPRISE' ? 50_000_000 : 0,
                   currentDebt: 0,
                   bankName: 'Chưa liên kết',
                   bankAccountNumber: '—',
@@ -754,19 +851,27 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
             currentUserId: syncedUser.id,
           };
         });
+        await syncOrdersFromBackend();
         return { ok: true, data: syncedUser };
       } catch (err) {
-        if (err instanceof ApiRequestError && err.status < 500) {
+        const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+        if (err instanceof ApiRequestError) {
           return {
             ok: false,
             error: err.message,
             fieldErrors: err.fieldErrors,
           };
         }
+        if (mode !== 'test') {
+          return {
+            ok: false,
+            error: 'Không kết nối được tới máy chủ Backend. Vui lòng thử lại sau ít giây.',
+          };
+        }
         return loginWithCredentials(identifier, password);
       }
     },
-    [commitState, loginWithCredentials],
+    [commitState, loginWithCredentials, syncOrdersFromBackend],
   );
 
   const logout = useCallback(() => {
@@ -1139,13 +1244,23 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
             currentUserId: res.token ? newUser.id : prev.currentUserId,
           };
         });
+        if (res.token) {
+          await syncOrdersFromBackend();
+        }
         return { ok: true, data: newUser };
       } catch (err) {
-        if (err instanceof ApiRequestError && err.status < 500) {
+        const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+        if (err instanceof ApiRequestError) {
           return {
             ok: false,
             error: err.message,
             fieldErrors: err.fieldErrors,
+          };
+        }
+        if (mode !== 'test') {
+          return {
+            ok: false,
+            error: 'Không kết nối được tới máy chủ Backend để lưu tài khoản. Vui lòng thử lại sau.',
           };
         }
         if (payload.role === 'CUSTOMER') {
@@ -1182,7 +1297,7 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [commitState, registerCustomer, registerDriver, registerOperationsStaff],
+    [commitState, registerCustomer, registerDriver, registerOperationsStaff, syncOrdersFromBackend],
   );
 
   const buildOrderFromInput = (
@@ -1464,6 +1579,36 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
         orders: [...createdOrders, ...prev.orders],
         shipmentLegs: [...prev.shipmentLegs, ...createdLegs],
       }));
+      const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+      if (getAuthToken() && mode !== 'test') {
+        void backendApi
+          .importOrders(
+            createdOrders.map((ord) => ({
+              originProvinceId: ord.originProvinceId,
+              destProvinceId: ord.destProvinceId,
+              senderName: ord.senderName,
+              senderPhone: ord.senderPhone,
+              senderAddress: ord.senderAddress,
+              receiverName: ord.receiverName,
+              receiverPhone: ord.receiverPhone,
+              receiverAddress: ord.receiverAddress,
+              lengthCm: ord.lengthCm,
+              widthCm: ord.widthCm,
+              heightCm: ord.heightCm,
+              actualWeightKg: ord.actualWeightKg,
+              cargoType: ord.cargoType,
+              serviceSpeed: ord.serviceSpeed,
+              deliveryModel: ord.deliveryModel,
+              feePayer: ord.feePayer,
+              vehicleType: ord.vehicleType,
+              pricingModel: ord.pricingModel,
+              declaredValue: ord.declaredValue,
+              codAmount: ord.codAmount,
+              waybillCode: ord.waybillCode,
+            })),
+          )
+          .catch(() => undefined);
+      }
       return { ok: true, data: createdOrders };
     },
     [state],
@@ -1493,6 +1638,12 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
             : o,
         ),
       }));
+      const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+      if (getAuthToken() && mode !== 'test') {
+        void backendApi
+          .updateOrderReceiver(ord.waybillCode, patch)
+          .catch(() => undefined);
+      }
       return { ok: true };
     },
     [state.orders],
@@ -1527,6 +1678,10 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
           ...prev.statusHistories,
         ],
       }));
+      const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+      if (getAuthToken() && mode !== 'test') {
+        void backendApi.cancelOrder(ord.waybillCode).catch(() => undefined);
+      }
       return { ok: true };
     },
     [state.orders, currentUser],

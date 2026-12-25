@@ -106,8 +106,26 @@ public final class AuthDtos {
             Set<String> permissions,
             boolean mustChangePassword,
             String assignedHubId,
-            String managedRegion
-    ) {}
+            String managedRegion,
+            String customerTier
+    ) {
+        public UserDto(
+                String id,
+                String email,
+                String phone,
+                String fullName,
+                String role,
+                String accountStatus,
+                boolean isSuperAdmin,
+                Set<String> permissions,
+                boolean mustChangePassword,
+                String assignedHubId,
+                String managedRegion
+        ) {
+            this(id, email, phone, fullName, role, accountStatus, isSuperAdmin, permissions,
+                    mustChangePassword, assignedHubId, managedRegion, null);
+        }
+    }
 
     public record AuthResponse(
             String token,

@@ -10,6 +10,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -47,5 +49,22 @@ public class OrderController {
             @AuthenticationPrincipal UserPrincipal customer,
             @Valid @RequestBody OrderDtos.BulkImportOrdersRequest req) {
         return ResponseEntity.status(HttpStatus.CREATED).body(orderService.importOrders(customer, req));
+    }
+
+    @PatchMapping("/{orderId}/receiver")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public ResponseEntity<OrderEntity> updateReceiver(
+            @AuthenticationPrincipal UserPrincipal customer,
+            @PathVariable String orderId,
+            @Valid @RequestBody OrderDtos.UpdateReceiverRequest req) {
+        return ResponseEntity.ok(orderService.updateOrderReceiver(customer, orderId, req));
+    }
+
+    @PostMapping("/{orderId}/cancel")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public ResponseEntity<OrderEntity> cancel(
+            @AuthenticationPrincipal UserPrincipal customer,
+            @PathVariable String orderId) {
+        return ResponseEntity.ok(orderService.cancelOrder(customer, orderId));
     }
 }
