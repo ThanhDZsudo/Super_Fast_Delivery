@@ -17,6 +17,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -99,26 +103,40 @@ public class PublicController {
         String cleanCode = waybillCode.trim().toUpperCase();
         Map<String, Object> payload = dynamicRedisCacheService.getOrLoad(
                 "tracking:" + cleanCode,
-                Duration.ofSeconds(120),
+                Duration.ofSeconds(10),
                 new TypeReference<>() {},
                 () -> {
                     OrderEntity ord = orderRepository.findByWaybillCodeIgnoreCase(cleanCode)
                             .orElseThrow(() -> new ApiExceptions.BadRequestException("Không tìm thấy mã vận đơn: " + waybillCode));
 
-                    return Map.of(
-                            "waybillCode", ord.getWaybillCode(),
-                            "status", ord.getStatus(),
-                            "senderName", ord.getSenderName(),
-                            "senderPhone", maskPhone(ord.getSenderPhone()),
-                            "receiverName", ord.getReceiverName(),
-                            "receiverPhone", maskPhone(ord.getReceiverPhone()),
-                            "etaLabel", ord.getEtaLabel(),
-                            "legs", legRepository.findAllByOrderIdOrderByLegSequenceAsc(ord.getId()),
-                            "histories", historyRepository.findAllByOrderIdOrderByCreatedAtDesc(ord.getId())
-                    );
+                    Map<String, Object> res = new LinkedHashMap<>();
+                    res.put("waybillCode", ord.getWaybillCode());
+                    res.put("status", ord.getStatus());
+                    res.put("originProvinceId", ord.getOriginProvinceId());
+                    res.put("destProvinceId", ord.getDestProvinceId());
+                    res.put("senderName", ord.getSenderName());
+                    res.put("senderPhone", maskPhone(ord.getSenderPhone()));
+                    res.put("receiverName", ord.getReceiverName());
+                    res.put("receiverPhone", maskPhone(ord.getReceiverPhone()));
+                    res.put("cargoType", ord.getCargoType());
+                    res.put("serviceSpeed", ord.getServiceSpeed());
+                    res.put("vehicleType", ord.getVehicleType());
+                    res.put("standardDistanceKm", ord.getStandardDistanceKm());
+                    res.put("chargeableWeightKg", ord.getChargeableWeightKg());
+                    res.put("codAmount", ord.getCodAmount());
+                    res.put("totalShippingFee", ord.getTotalShippingFee());
+                    res.put("etaLabel", ord.getEtaLabel());
+                    res.put("updatedAt", ord.getUpdatedAt());
+                    res.put("serverTime", ZonedDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"))
+                            .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
+                    res.put("legs", legRepository.findAllByOrderIdOrderByLegSequenceAsc(ord.getId()));
+                    res.put("histories", historyRepository.findAllByOrderIdOrderByCreatedAtDesc(ord.getId()));
+                    return res;
                 }
         );
-        return ResponseEntity.ok(payload);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(payload);
     }
 
     private static String maskPhone(String phone) {

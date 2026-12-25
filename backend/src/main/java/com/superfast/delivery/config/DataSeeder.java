@@ -148,6 +148,7 @@ public class DataSeeder implements ApplicationRunner {
         seedOperationsStaff(hubs);
         seedDrivers(provinces, hubs);
         seedOrders90(customers, provinces);
+        seedShowcaseTrackingOrders(customers);
         seedSampleCodAndAudit(customers);
         seedHeroBannersAndNews();
         log.info("Super Fast Delivery DataSeeder ready: {} provinces, {} hubs, {} users, {} orders",
@@ -604,9 +605,15 @@ public class DataSeeder implements ApplicationRunner {
                 ord.setStatus(status);
                 ord.setFailedAttempts("DELIVERY_FAILED".equals(status) ? 2 : 0);
                 ord.setCodSettlementId(null);
-                ord.setEtaLabel("DELIVERED".equals(status) ? "Đã giao" : "22/12/2026");
-                ord.setCreatedAt("2026-12-20T09:00:00+07:00");
-                ord.setUpdatedAt("2026-12-21T10:00:00+07:00");
+                java.time.ZonedDateTime nowVn = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+                String createdIso = nowVn.minusHours(24L - ((long) j * 3L)).format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+                String updatedIso = nowVn.minusMinutes(10L + (globalSeq % 50)).format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+                String dynamicEta = "DELIVERED".equals(status)
+                        ? "Đã giao"
+                        : "Trong ngày " + nowVn.plusDays(j >= 4 ? 1 : 0).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+                ord.setEtaLabel(dynamicEta);
+                ord.setCreatedAt(createdIso);
+                ord.setUpdatedAt(updatedIso);
                 orderRepository.save(ord);
 
                 ShipmentLegEntity leg = new ShipmentLegEntity();
@@ -630,9 +637,241 @@ public class DataSeeder implements ApplicationRunner {
                 hist.setDescription("Đơn hàng " + waybillCode + " tuyến " + origin.getName() + " → " + dest.getName());
                 hist.setActorName("Hệ thống Super Fast Delivery");
                 hist.setLocation(dest.getName());
-                hist.setCreatedAt("2026-12-21T10:00:00+07:00");
+                hist.setCreatedAt(updatedIso);
                 historyRepository.save(hist);
             }
+        }
+    }
+
+    private void seedShowcaseTrackingOrders(List<UserEntity> customers) {
+        if (customers.isEmpty()) return;
+        String customerId = customers.get(0).getId();
+        java.time.ZonedDateTime nowVn = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        java.time.format.DateTimeFormatter isoFmt = java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME;
+        java.time.format.DateTimeFormatter dayFmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+        // 1. SFD-2612-90124 (Nội thành Hà Nội -> Cầu Giấy OUT_FOR_DELIVERY)
+        if (!orderRepository.existsByWaybillCodeIgnoreCase("SFD-2612-90124")) {
+            OrderEntity o2 = new OrderEntity();
+            o2.setId("ord-2");
+            o2.setWaybillCode("SFD-2612-90124");
+            o2.setCustomerId(customerId);
+            o2.setOriginProvinceId("prov-hn");
+            o2.setDestProvinceId("prov-hn");
+            o2.setSenderName("Shop Thời Trang Minh Anh");
+            o2.setSenderPhone("0912345678");
+            o2.setSenderAddress("45 Hàng Bông, Hoàn Kiếm, Hà Nội");
+            o2.setReceiverName("Nguyễn Văn An");
+            o2.setReceiverPhone("0987654321");
+            o2.setReceiverAddress("144 Xuân Thủy, Dịch Vọng Hậu, Cầu Giấy, Hà Nội");
+            o2.setReceiverLat(21.0368);
+            o2.setReceiverLng(105.7824);
+            o2.setLengthCm(35);
+            o2.setWidthCm(25);
+            o2.setHeightCm(20);
+            o2.setActualWeightKg(4.5);
+            o2.setChargeableWeightKg(4.5);
+            o2.setCargoType("FRAGILE");
+            o2.setServiceSpeed("FAST");
+            o2.setDeliveryModel("DOOR_TO_DOOR");
+            o2.setFeePayer("SENDER");
+            o2.setVehicleType("VAN");
+            o2.setPricingModel("ZONE_WEIGHT");
+            o2.setZoneType("INTRA_PROVINCE");
+            o2.setStandardDistanceKm(18);
+            o2.setDeclaredValue(BigDecimal.valueOf(2_000_000));
+            o2.setCodAmount(BigDecimal.valueOf(1_250_000));
+            o2.setTotalShippingFee(BigDecimal.valueOf(86_790));
+            o2.setStatus("OUT_FOR_DELIVERY");
+            o2.setFailedAttempts(0);
+            o2.setEtaLabel("Trong ngày " + nowVn.format(dayFmt));
+            o2.setCreatedAt(nowVn.minusMinutes(130).format(isoFmt));
+            o2.setUpdatedAt(nowVn.minusMinutes(5).format(isoFmt));
+            orderRepository.save(o2);
+
+            ShipmentLegEntity l2 = new ShipmentLegEntity();
+            l2.setId("leg-90124-2");
+            l2.setOrderId("ord-2");
+            l2.setWaybillCode("SFD-2612-90124");
+            l2.setLegSequence(1);
+            l2.setLegType("LAST_MILE");
+            l2.setFromProvinceId("prov-hn");
+            l2.setToProvinceId("prov-hn");
+            l2.setFromLabel("Kho tổng Long Biên — Hà Nội");
+            l2.setToLabel("144 Xuân Thủy, Dịch Vọng Hậu, Cầu Giấy, Hà Nội");
+            l2.setDistrict("Quận Cầu Giấy");
+            l2.setHubId("hub-hn-01");
+            l2.setStatus("IN_PROGRESS");
+            l2.setSelectedRouteName("Đường Cầu Giấy – Xuân Thủy");
+            l2.setSelectedDistanceKm(11.0);
+            l2.setSelectedEtaMinutes(28);
+            legRepository.save(l2);
+
+            Object[][] histRows = {
+                    {"hist-90124-1", "CREATED", "Đơn hàng được khởi tạo (CREATED)", "Khách hàng tạo vận đơn nội thành Hà Nội gói Nhanh (Fast).", "Shop Thời Trang Minh Anh", "Hoàn Kiếm, Hà Nội", 130L},
+                    {"hist-90124-2", "PICKED_UP", "Đã lấy hàng tại Hoàn Kiếm (PICKED_UP)", "Nhân viên lấy hàng đã nhận kiện hàng dễ vỡ từ Shop Thời Trang Minh Anh.", "Trần Đức Thắng", "45 Hàng Bông, Hoàn Kiếm, Hà Nội", 95L},
+                    {"hist-90124-3", "IN_ORIGIN_HUB", "Đã phân loại tại Kho tổng Long Biên (IN_ORIGIN_HUB)", "Quét mã vạch nhập kho nội thành Hà Nội & gán xe van giao nhanh.", "Phạm Minh Tuấn", "Kho tổng Long Biên — Hà Nội", 50L},
+                    {"hist-90124-4", "OUT_FOR_DELIVERY", "Đang giao hàng chặng cuối (OUT_FOR_DELIVERY)", "Tài xế Trần Đức Thắng (Xe van 29D-412.09) đang đi theo tuyến Đường Cầu Giấy – Xuân Thủy.", "Trần Đức Thắng", "Quận Cầu Giấy, Hà Nội", 5L}
+            };
+            for (Object[] hr : histRows) {
+                OrderStatusHistoryEntity h = new OrderStatusHistoryEntity();
+                h.setId((String) hr[0]);
+                h.setOrderId("ord-2");
+                h.setStatus((String) hr[1]);
+                h.setTitle((String) hr[2]);
+                h.setDescription((String) hr[3]);
+                h.setActorName((String) hr[4]);
+                h.setLocation((String) hr[5]);
+                h.setCreatedAt(nowVn.minusMinutes((Long) hr[6]).format(isoFmt));
+                historyRepository.save(h);
+            }
+        }
+
+        // 2. SFD-2612-88412 (Hà Nội -> Đà Nẵng LINEHAUL_IN_TRANSIT)
+        if (!orderRepository.existsByWaybillCodeIgnoreCase("SFD-2612-88412")) {
+            OrderEntity o1 = new OrderEntity();
+            o1.setId("ord-1");
+            o1.setWaybillCode("SFD-2612-88412");
+            o1.setCustomerId(customerId);
+            o1.setOriginProvinceId("prov-hn");
+            o1.setDestProvinceId("prov-dn");
+            o1.setSenderName("Shop Thời Trang Minh Anh");
+            o1.setSenderPhone("0912345678");
+            o1.setSenderAddress("144 Xuân Thủy, Dịch Vọng Hậu, Cầu Giấy, Hà Nội");
+            o1.setReceiverName("Nguyễn Văn An");
+            o1.setReceiverPhone("0987654321");
+            o1.setReceiverAddress("123 Lê Duẩn, Hải Châu, Đà Nẵng");
+            o1.setReceiverLat(16.0714);
+            o1.setReceiverLng(108.2194);
+            o1.setLengthCm(40);
+            o1.setWidthCm(30);
+            o1.setHeightCm(20);
+            o1.setActualWeightKg(5.5);
+            o1.setChargeableWeightKg(6.0);
+            o1.setCargoType("FRAGILE");
+            o1.setServiceSpeed("FAST");
+            o1.setDeliveryModel("DOOR_TO_DOOR");
+            o1.setFeePayer("SENDER");
+            o1.setVehicleType("TRUCK_5T");
+            o1.setPricingModel("ZONE_WEIGHT");
+            o1.setZoneType("INTER_REGION");
+            o1.setStandardDistanceKm(768);
+            o1.setDeclaredValue(BigDecimal.valueOf(5_000_000));
+            o1.setCodAmount(BigDecimal.valueOf(1_250_000));
+            o1.setTotalShippingFee(BigDecimal.valueOf(235_990));
+            o1.setStatus("LINEHAUL_IN_TRANSIT");
+            o1.setFailedAttempts(0);
+            o1.setEtaLabel("17:00 • " + nowVn.plusDays(1).format(dayFmt));
+            o1.setCreatedAt(nowVn.minusMinutes(1440).format(isoFmt));
+            o1.setUpdatedAt(nowVn.minusMinutes(12).format(isoFmt));
+            orderRepository.save(o1);
+
+            ShipmentLegEntity l1 = new ShipmentLegEntity();
+            l1.setId("leg-88412-2");
+            l1.setOrderId("ord-1");
+            l1.setWaybillCode("SFD-2612-88412");
+            l1.setLegSequence(1);
+            l1.setLegType("INTER_PROVINCE");
+            l1.setFromProvinceId("prov-hn");
+            l1.setToProvinceId("prov-dn");
+            l1.setFromLabel("Kho tổng Long Biên — Hà Nội");
+            l1.setToLabel("Kho tổng Đà Nẵng — Hải Châu");
+            l1.setHubId("hub-hn-01");
+            l1.setStatus("IN_PROGRESS");
+            l1.setSelectedRouteName("Tuyến 1: Cao tốc Bắc – Nam (CT01)");
+            l1.setSelectedDistanceKm(768.0);
+            l1.setSelectedEtaMinutes(800);
+            legRepository.save(l1);
+
+            OrderStatusHistoryEntity h1 = new OrderStatusHistoryEntity();
+            h1.setId("hist-88412-1");
+            h1.setOrderId("ord-1");
+            h1.setStatus("LINEHAUL_IN_TRANSIT");
+            h1.setTitle("Đang di chuyển qua trạm Diễn Châu, Nghệ An");
+            h1.setDescription("Tài xế Nguyễn Văn Hùng đang chạy theo tuyến tự chọn: Cao tốc Bắc – Nam (CT01).");
+            h1.setActorName("Nguyễn Văn Hùng");
+            h1.setLocation("Diễn Châu, Nghệ An (Cao tốc Bắc – Nam)");
+            h1.setCreatedAt(nowVn.minusMinutes(12).format(isoFmt));
+            historyRepository.save(h1);
+        }
+
+        // 3. SFD-2612-88390 (DELIVERED) & 4. SFD-2612-85210 (DELIVERY_FAILED)
+        if (!orderRepository.existsByWaybillCodeIgnoreCase("SFD-2612-88390")) {
+            OrderEntity o3 = new OrderEntity();
+            o3.setId("ord-3");
+            o3.setWaybillCode("SFD-2612-88390");
+            o3.setCustomerId(customerId);
+            o3.setOriginProvinceId("prov-hn");
+            o3.setDestProvinceId("prov-hcm");
+            o3.setSenderName("Shop Thời Trang Minh Anh");
+            o3.setSenderPhone("0912345678");
+            o3.setSenderAddress("144 Xuân Thủy, Cầu Giấy, Hà Nội");
+            o3.setReceiverName("Trần Thị Mai");
+            o3.setReceiverPhone("0938112233");
+            o3.setReceiverAddress("120 Lê Lợi, Bến Thành, Quận 1, TP. Hồ Chí Minh");
+            o3.setReceiverLat(10.7729);
+            o3.setReceiverLng(106.6989);
+            o3.setLengthCm(50);
+            o3.setWidthCm(40);
+            o3.setHeightCm(30);
+            o3.setActualWeightKg(12);
+            o3.setChargeableWeightKg(15);
+            o3.setCargoType("NORMAL");
+            o3.setServiceSpeed("FAST");
+            o3.setDeliveryModel("DOOR_TO_DOOR");
+            o3.setFeePayer("SENDER");
+            o3.setVehicleType("TRUCK_5T");
+            o3.setPricingModel("ZONE_WEIGHT");
+            o3.setZoneType("INTER_REGION");
+            o3.setStandardDistanceKm(1652);
+            o3.setDeclaredValue(BigDecimal.valueOf(4_000_000));
+            o3.setCodAmount(BigDecimal.valueOf(3_400_000));
+            o3.setTotalShippingFee(BigDecimal.valueOf(265_140));
+            o3.setStatus("DELIVERED");
+            o3.setFailedAttempts(0);
+            o3.setEtaLabel("Đã giao");
+            o3.setCreatedAt(nowVn.minusHours(48).format(isoFmt));
+            o3.setUpdatedAt(nowVn.minusHours(3).format(isoFmt));
+            orderRepository.save(o3);
+        }
+
+        if (!orderRepository.existsByWaybillCodeIgnoreCase("SFD-2612-85210")) {
+            OrderEntity o6 = new OrderEntity();
+            o6.setId("ord-6");
+            o6.setWaybillCode("SFD-2612-85210");
+            o6.setCustomerId(customerId);
+            o6.setOriginProvinceId("prov-hn");
+            o6.setDestProvinceId("prov-dn");
+            o6.setSenderName("Shop Thời Trang Minh Anh");
+            o6.setSenderPhone("0912345678");
+            o6.setSenderAddress("144 Xuân Thủy, Cầu Giấy, Hà Nội");
+            o6.setReceiverName("Lê Quang Vinh");
+            o6.setReceiverPhone("0905123456");
+            o6.setReceiverAddress("48 Bạch Đằng, Hải Châu, Đà Nẵng");
+            o6.setReceiverLat(16.0678);
+            o6.setReceiverLng(108.2208);
+            o6.setLengthCm(35);
+            o6.setWidthCm(25);
+            o6.setHeightCm(20);
+            o6.setActualWeightKg(4.0);
+            o6.setChargeableWeightKg(4.4);
+            o6.setCargoType("NORMAL");
+            o6.setServiceSpeed("FAST");
+            o6.setDeliveryModel("DOOR_TO_DOOR");
+            o6.setFeePayer("SENDER");
+            o6.setVehicleType("VAN");
+            o6.setPricingModel("ZONE_WEIGHT");
+            o6.setZoneType("INTER_REGION");
+            o6.setStandardDistanceKm(768);
+            o6.setDeclaredValue(BigDecimal.valueOf(2_500_000));
+            o6.setCodAmount(BigDecimal.valueOf(1_850_000));
+            o6.setTotalShippingFee(BigDecimal.valueOf(86_810));
+            o6.setStatus("DELIVERY_FAILED");
+            o6.setFailedAttempts(2);
+            o6.setEtaLabel("Chờ hẹn giao lại");
+            o6.setCreatedAt(nowVn.minusMinutes(2160).format(isoFmt));
+            o6.setUpdatedAt(nowVn.minusMinutes(30).format(isoFmt));
+            orderRepository.save(o6);
         }
     }
 

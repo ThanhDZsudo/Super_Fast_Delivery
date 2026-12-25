@@ -124,8 +124,10 @@ html.dark .bg-\[\#FFF1EB\] {
   background-color: rgba(194, 65, 12, 0.28);
 }
 
-html.dark .bg-emerald-50 {
-  background-color: rgba(6, 78, 59, 0.32);
+html.dark .bg-emerald-50,
+html.dark .bg-emerald-50\/70,
+html.dark .bg-emerald-50\/75 {
+  background-color: rgba(6, 78, 59, 0.34);
 }
 
 html.dark .bg-amber-50 {

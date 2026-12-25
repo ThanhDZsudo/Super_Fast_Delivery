@@ -22,6 +22,11 @@ import { INITIAL_HUBS } from './hubs';
 import { PROVINCES_63 } from './provinces63';
 import { INITIAL_HERO_BANNERS, INITIAL_NEWS_ARTICLES } from './seedCms';
 import { buildVietnamCorridorPolyline } from './vietnamMapGeo';
+import {
+  HANOI_LONG_BIEN_TO_CAU_GIAY_ROUTE,
+  formatTodayEtaLabel,
+  shiftIsoMinutesFromNow,
+} from '../domain/trackingTelemetry';
 
 export interface OmniLogiXState {
   provinces: Province[];
@@ -487,9 +492,9 @@ export function createInitialSeedState(): OmniLogiXState {
       status: 'LINEHAUL_IN_TRANSIT',
       failedAttempts: 0,
       codSettlementId: null,
-      etaLabel: '17:00 • 22/12/2026',
-      createdAt: '2026-12-20T11:05:00+07:00',
-      updatedAt: '2026-12-21T08:30:00+07:00',
+      etaLabel: formatTodayEtaLabel(1, '17:00 •'),
+      createdAt: shiftIsoMinutesFromNow(-1440),
+      updatedAt: shiftIsoMinutesFromNow(-12),
     },
     {
       id: 'ord-2',
@@ -531,9 +536,9 @@ export function createInitialSeedState(): OmniLogiXState {
       status: 'OUT_FOR_DELIVERY',
       failedAttempts: 0,
       codSettlementId: null,
-      etaLabel: 'Trong ngày 21/12/2026',
-      createdAt: '2026-12-21T07:30:00+07:00',
-      updatedAt: '2026-12-21T09:15:00+07:00',
+      etaLabel: formatTodayEtaLabel(0, 'Trong ngày'),
+      createdAt: shiftIsoMinutesFromNow(-130),
+      updatedAt: shiftIsoMinutesFromNow(-5),
     },
     {
       id: 'ord-3',
@@ -620,8 +625,8 @@ export function createInitialSeedState(): OmniLogiXState {
       failedAttempts: 0,
       codSettlementId: null,
       etaLabel: '2–3 ngày',
-      createdAt: '2026-12-21T08:15:00+07:00',
-      updatedAt: '2026-12-21T08:15:00+07:00',
+      createdAt: shiftIsoMinutesFromNow(-75),
+      updatedAt: shiftIsoMinutesFromNow(-75),
     },
     {
       id: 'ord-5',
@@ -664,8 +669,8 @@ export function createInitialSeedState(): OmniLogiXState {
       failedAttempts: 0,
       codSettlementId: null,
       etaLabel: '24 giờ',
-      createdAt: '2026-12-21T07:45:00+07:00',
-      updatedAt: '2026-12-21T08:40:00+07:00',
+      createdAt: shiftIsoMinutesFromNow(-105),
+      updatedAt: shiftIsoMinutesFromNow(-45),
     },
     {
       id: 'ord-6',
@@ -711,8 +716,8 @@ export function createInitialSeedState(): OmniLogiXState {
       failedPhotoUrl: SAMPLE_FAILED_PHOTO_SVG,
       codSettlementId: null,
       etaLabel: 'Chờ hẹn giao lại',
-      createdAt: '2026-12-19T10:00:00+07:00',
-      updatedAt: '2026-12-21T09:40:00+07:00',
+      createdAt: shiftIsoMinutesFromNow(-2160),
+      updatedAt: shiftIsoMinutesFromNow(-30),
     },
     {
       id: 'ord-7',
@@ -972,11 +977,7 @@ export function createInitialSeedState(): OmniLogiXState {
       selectedRouteName: 'Đường Cầu Giấy – Xuân Thủy',
       selectedDistanceKm: 11,
       selectedEtaMinutes: 28,
-      selectedPolyline: [
-        [105.8872, 21.0504],
-        [105.8479, 21.0306],
-        [105.7824, 21.0368],
-      ],
+      selectedPolyline: HANOI_LONG_BIEN_TO_CAU_GIAY_ROUTE,
     },
     // Order 3: Delivered e-POD
     {
@@ -1072,7 +1073,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Khách hàng tạo vận đơn đường bộ trực tuyến.',
       actorName: 'Shop Thời Trang Minh Anh',
       location: 'Cầu Giấy, Hà Nội',
-      createdAt: '2026-12-20T11:05:00+07:00',
+      createdAt: shiftIsoMinutesFromNow(-1440),
     },
     {
       id: 'hist-2',
@@ -1082,7 +1083,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Tài xế Trần Đức Thắng đã nhận kiện tại Cầu Giấy, Hà Nội.',
       actorName: 'Trần Đức Thắng',
       location: 'Cầu Giấy, Hà Nội',
-      createdAt: '2026-12-20T14:10:00+07:00',
+      createdAt: shiftIsoMinutesFromNow(-1260),
     },
     {
       id: 'hist-3',
@@ -1092,7 +1093,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Quét phân loại thành công về tuyến Bắc – Trung.',
       actorName: 'Phạm Minh Tuấn',
       location: 'Kho tổng Long Biên — Hà Nội',
-      createdAt: '2026-12-20T16:40:00+07:00',
+      createdAt: shiftIsoMinutesFromNow(-1080),
     },
     {
       id: 'hist-4',
@@ -1102,7 +1103,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Đã xếp lên xe tải 5T biển số 29H-884.12 hướng Mốc Tỉnh Đà Nẵng.',
       actorName: 'Phạm Minh Tuấn',
       location: 'Kho tổng Long Biên — Hà Nội',
-      createdAt: '2026-12-20T20:15:00+07:00',
+      createdAt: shiftIsoMinutesFromNow(-840),
     },
     {
       id: 'hist-5',
@@ -1112,7 +1113,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Tài xế Nguyễn Văn Hùng đang chạy theo tuyến tự chọn: Cao tốc Bắc – Nam (CT01).',
       actorName: 'Nguyễn Văn Hùng',
       location: 'Diễn Châu, Nghệ An (Cao tốc Bắc – Nam)',
-      createdAt: '2026-12-21T08:30:00+07:00',
+      createdAt: shiftIsoMinutesFromNow(-12),
     },
     // Order 2: SFD-2612-90124 (Nội thành Hà Nội -> Cầu Giấy)
     {
@@ -1123,7 +1124,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Tài xế Trần Đức Thắng (Xe van 29D-412.09) đang đi theo tuyến Đường Cầu Giấy – Xuân Thủy.',
       actorName: 'Trần Đức Thắng',
       location: 'Quận Cầu Giấy, Hà Nội',
-      createdAt: '2026-12-21T09:15:00+07:00',
+      createdAt: shiftIsoMinutesFromNow(-5),
     },
     {
       id: 'hist-ord2-3',
@@ -1133,7 +1134,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Quét mã vạch nhập kho nội thành Hà Nội & gán xe van giao nhanh.',
       actorName: 'Phạm Minh Tuấn',
       location: 'Kho tổng Long Biên — Hà Nội',
-      createdAt: '2026-12-21T08:35:00+07:00',
+      createdAt: shiftIsoMinutesFromNow(-50),
     },
     {
       id: 'hist-ord2-2',
@@ -1143,7 +1144,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Nhân viên lấy hàng đã nhận kiện hàng dễ vỡ từ Shop Thời Trang Minh Anh.',
       actorName: 'Trần Đức Thắng',
       location: '45 Hàng Bông, Hoàn Kiếm, Hà Nội',
-      createdAt: '2026-12-21T08:00:00+07:00',
+      createdAt: shiftIsoMinutesFromNow(-95),
     },
     {
       id: 'hist-ord2-1',
@@ -1153,7 +1154,7 @@ export function createInitialSeedState(): OmniLogiXState {
       description: 'Khách hàng tạo vận đơn nội thành Hà Nội gói Nhanh (Fast).',
       actorName: 'Shop Thời Trang Minh Anh',
       location: 'Hoàn Kiếm, Hà Nội',
-      createdAt: '2026-12-21T07:30:00+07:00',
+      createdAt: shiftIsoMinutesFromNow(-130),
     },
     // Order 3: SFD-2612-88390 (Delivered HN -> HCM)
     {

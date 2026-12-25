@@ -1,4 +1,4 @@
-import { memo, useDeferredValue, useMemo, useState } from 'react';
+import { memo, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeftRight,
@@ -29,6 +29,8 @@ import {
 import { formatDateTimeVi, formatVnd, maskPhone } from '../../utils/format';
 import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
 import { VietnamHubMap } from '../../components/maps/VietnamHubMap';
+import { buildVietnamCorridorPolyline } from '../../data/vietnamMapGeo';
+import { computeLiveTrackingTelemetry } from '../../domain/trackingTelemetry';
 import {
   extractDistrictsForProvince,
   filterHubs,
@@ -47,11 +49,6 @@ const VEHICLES: RoadVehicleType[] = [
 ];
 
 const SPEEDS: ServiceSpeed[] = ['EXPRESS', 'FAST', 'STANDARD', 'ECONOMY'];
-
-const TRACKED_TRUCK_MARKER = {
-  point: [105.545, 18.97] as [number, number],
-  label: 'Diễn Châu, Nghệ An (CT01)',
-};
 
 const EMBED_HUB_PAGE_SIZE = 18;
 
@@ -128,6 +125,14 @@ export function HomePage() {
 
   // Quick Lookup section tabs (Image 2: Tìm bưu cục | Ước tính cước phí | Theo dõi hành trình)
   const [lookupTab, setLookupTab] = useState<'HUBS' | 'QUOTE' | 'TRACKING'>('HUBS');
+  const [liveNowMs, setLiveNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+    if (mode === 'test' || lookupTab !== 'TRACKING') return;
+    const timer = window.setInterval(() => setLiveNowMs(Date.now()), 1500);
+    return () => window.clearInterval(timer);
+  }, [lookupTab]);
 
   // Embedded GHN-style Hub Network state
   const [hubQuery, setHubQuery] = useState('');
@@ -313,6 +318,16 @@ export function HomePage() {
         .filter((h) => h.orderId === trackedOrder.id)
         .slice(0, 4),
     [state.statusHistories, trackedOrder.id],
+  );
+  const trackedPolyline = useMemo(
+    () =>
+      driverChosenLeg?.selectedPolyline ??
+      buildVietnamCorridorPolyline(trackedOriginPoint, trackedDestPoint, 'CT01'),
+    [driverChosenLeg?.selectedPolyline, trackedOriginPoint, trackedDestPoint],
+  );
+  const trackedTelemetry = useMemo(
+    () => computeLiveTrackingTelemetry(trackedOrder, trackedPolyline, liveNowMs),
+    [trackedOrder, trackedPolyline, liveNowMs],
   );
 
   // News articles for Section 3 (Image 3: 1 featured left + 3 right)
@@ -885,8 +900,15 @@ export function HomePage() {
                   destName={trackedDest.name}
                   originPoint={trackedOriginPoint}
                   destPoint={trackedDestPoint}
-                  activePolyline={driverChosenLeg?.selectedPolyline}
-                  truckMarker={TRACKED_TRUCK_MARKER}
+                  activePolyline={trackedPolyline}
+                  truckMarker={
+                    trackedTelemetry
+                      ? {
+                          point: trackedTelemetry.point,
+                          label: `${trackedTelemetry.speedKmh} km/h • ${trackedTelemetry.progressPct}%`,
+                        }
+                      : null
+                  }
                   heightClass="h-80"
                 />
                 {driverChosenLeg?.selectedRouteName && (

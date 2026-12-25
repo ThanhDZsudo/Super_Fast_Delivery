@@ -1,5 +1,6 @@
 import type { Province, RouteOption, RoutePoint } from '../types/domain';
 import { buildVietnamCorridorPolyline } from '../data/vietnamMapGeo';
+import { HANOI_LONG_BIEN_TO_CAU_GIAY_ROUTE } from './trackingTelemetry';
 import { computeStandardDistanceKm } from './pricing';
 
 function formatDurationLabel(minutes: number): string {
@@ -31,11 +32,17 @@ export function generateAlternativeRoutes(
         etaMinutes: 26,
         etaLabel: '26 phút',
         description: 'Ưu tiên đường thông thoáng, ít ngã tư giờ cao điểm.',
-        polyline: [
-          [centerLng + 0.04, centerLat + 0.015],
-          [centerLng + 0.01, centerLat + 0.01],
-          [centerLng - 0.05, centerLat + 0.008],
-        ],
+        polyline:
+          origin.code === 'HN'
+            ? HANOI_LONG_BIEN_TO_CAU_GIAY_ROUTE
+            : [
+                [centerLng + 0.04, centerLat + 0.015],
+                [centerLng + 0.028, centerLat + 0.014],
+                [centerLng + 0.014, centerLat + 0.011],
+                [centerLng - 0.005, centerLat + 0.01],
+                [centerLng - 0.026, centerLat + 0.009],
+                [centerLng - 0.05, centerLat + 0.008],
+              ],
       },
       {
         id: 'route-local-2',
@@ -48,7 +55,10 @@ export function generateAlternativeRoutes(
         description: 'Đi xuyên nội đô, chú ý đèn tín hiệu giờ tan tầm.',
         polyline: [
           [centerLng + 0.04, centerLat + 0.015],
-          [centerLng, centerLat - 0.004],
+          [centerLng + 0.024, centerLat + 0.006],
+          [centerLng + 0.008, centerLat - 0.002],
+          [centerLng - 0.008, centerLat - 0.004],
+          [centerLng - 0.029, centerLat + 0.002],
           [centerLng - 0.05, centerLat + 0.008],
         ],
       },
@@ -63,7 +73,10 @@ export function generateAlternativeRoutes(
         description: 'Tránh tuyến cấm xe tải theo khung giờ nội thành.',
         polyline: [
           [centerLng + 0.04, centerLat + 0.015],
-          [centerLng + 0.015, centerLat - 0.025],
+          [centerLng + 0.032, centerLat - 0.008],
+          [centerLng + 0.018, centerLat - 0.024],
+          [centerLng - 0.006, centerLat - 0.022],
+          [centerLng - 0.032, centerLat - 0.008],
           [centerLng - 0.05, centerLat + 0.008],
         ],
       },

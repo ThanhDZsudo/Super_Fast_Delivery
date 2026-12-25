@@ -50,6 +50,11 @@ describe('Public Portal & GHN-Style Vietnam Map Pages', () => {
     expect(
       screen.getByRole('heading', { name: /SFD-2612-88412/ }),
     ).toBeInTheDocument();
+    expect(screen.getByTestId('tracking-live-badge')).toHaveTextContent(/LIVE/i);
+    expect(screen.getByText(/Tiến độ chặng:/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Làm mới trạng thái vận đơn' }),
+    ).toBeInTheDocument();
     expect(screen.getByText(/098\*\*\*4321/)).toBeInTheDocument();
     expect(screen.getAllByText(/Cao tốc Bắc – Nam/i).length).toBeGreaterThanOrEqual(1);
 

@@ -52,8 +52,14 @@ import { scoreAndCheckDriverForLegs } from '../domain/dispatch';
 import { isValidVnPhone } from '../utils/format';
 import { hashPasswordDigest, verifyPasswordDigest } from '../utils/passwordHash';
 import { ApiRequestError, backendApi, getAuthToken, setAuthToken } from '../services/apiClient';
+import {
+  HANOI_LONG_BIEN_TO_CAU_GIAY_ROUTE,
+  formatTodayEtaLabel,
+  shiftIsoMinutesFromNow,
+} from '../domain/trackingTelemetry';
 
 const STORAGE_KEY = 'sfd_state_v4';
+const SYNC_CHANNEL_NAME = 'sfd_tracking_sync_v1';
 
 export interface ActionResult<T = void> {
   ok: boolean;
@@ -284,8 +290,76 @@ function loadStateFromStorage(): OmniLogiXState {
     if (!parsed || !Array.isArray(parsed.provinces) || parsed.provinces.length < 63) {
       return createInitialSeedState();
     }
+    const hasLegacyStaticDates = parsed.orders?.some(
+      (o) =>
+        (o.id === 'ord-1' || o.id === 'ord-2') &&
+        typeof o.updatedAt === 'string' &&
+        o.updatedAt.startsWith('2026-12-21'),
+    );
+
+    const migratedOrders = hasLegacyStaticDates
+      ? parsed.orders.map((o) => {
+          if (o.id === 'ord-1' && o.updatedAt.startsWith('2026-12-21')) {
+            return {
+              ...o,
+              etaLabel: formatTodayEtaLabel(1, '17:00 •'),
+              createdAt: shiftIsoMinutesFromNow(-1440),
+              updatedAt: shiftIsoMinutesFromNow(-12),
+            };
+          }
+          if (o.id === 'ord-2' && o.updatedAt.startsWith('2026-12-21')) {
+            return {
+              ...o,
+              etaLabel: formatTodayEtaLabel(0, 'Trong ngày'),
+              createdAt: shiftIsoMinutesFromNow(-130),
+              updatedAt: shiftIsoMinutesFromNow(-5),
+            };
+          }
+          return o;
+        })
+      : parsed.orders;
+
+    const migratedLegs = Array.isArray(parsed.shipmentLegs)
+      ? parsed.shipmentLegs.map((leg) =>
+          leg.id === 'leg-90124-2' &&
+          (!Array.isArray(leg.selectedPolyline) || leg.selectedPolyline.length <= 3)
+            ? { ...leg, selectedPolyline: HANOI_LONG_BIEN_TO_CAU_GIAY_ROUTE }
+            : leg,
+        )
+      : parsed.shipmentLegs;
+
+    const historyOffsets: Record<string, number> = {
+      'hist-1': -1440,
+      'hist-2': -1260,
+      'hist-3': -1080,
+      'hist-4': -840,
+      'hist-5': -12,
+      'hist-ord2-1': -130,
+      'hist-ord2-2': -95,
+      'hist-ord2-3': -50,
+      'hist-ord2-4': -5,
+    };
+
+    const migratedHistories =
+      hasLegacyStaticDates && Array.isArray(parsed.statusHistories)
+        ? parsed.statusHistories.map((h) => {
+            const offset = historyOffsets[h.id];
+            if (
+              offset !== undefined &&
+              typeof h.createdAt === 'string' &&
+              (h.createdAt.startsWith('2026-12-20') || h.createdAt.startsWith('2026-12-21'))
+            ) {
+              return { ...h, createdAt: shiftIsoMinutesFromNow(offset) };
+            }
+            return h;
+          })
+        : parsed.statusHistories;
+
     return {
       ...parsed,
+      orders: migratedOrders,
+      shipmentLegs: migratedLegs,
+      statusHistories: migratedHistories,
       hubs:
         Array.isArray(parsed.hubs) && parsed.hubs.length >= INITIAL_HUBS.length
           ? parsed.hubs
@@ -336,6 +410,11 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<OmniLogiXState>(loadStateFromStorage);
   const stateRef = useRef<OmniLogiXState>(state);
   stateRef.current = state;
+  const tabIdRef = useRef(
+    `tab-${Math.random().toString(36).slice(2, 9)}`,
+  );
+  const skipNextBroadcastRef = useRef(false);
+  const syncChannelRef = useRef<BroadcastChannel | null>(null);
 
   const commitState = useCallback(
     (updater: (prev: OmniLogiXState) => OmniLogiXState) => {
@@ -349,10 +428,64 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      if (!skipNextBroadcastRef.current) {
+        syncChannelRef.current?.postMessage({
+          type: 'STATE_SYNC',
+          sender: tabIdRef.current,
+        });
+      }
+      skipNextBroadcastRef.current = false;
     } catch {
       // Ignore quota errors in restricted environments
     }
   }, [state]);
+
+  // Real-time cross-tab synchronization via BroadcastChannel + window storage events
+  useEffect(() => {
+    const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+    if (typeof window === 'undefined' || mode === 'test') return;
+
+    const applyRemoteSnapshot = (rawJson?: string | null) => {
+      try {
+        const next = rawJson
+          ? (JSON.parse(rawJson) as OmniLogiXState)
+          : loadStateFromStorage();
+        if (!next || !Array.isArray(next.provinces)) return;
+        skipNextBroadcastRef.current = true;
+        stateRef.current = next;
+        setState(next);
+      } catch {
+        // Ignore malformed storage frames
+      }
+    };
+
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === STORAGE_KEY && ev.newValue) {
+        applyRemoteSnapshot(ev.newValue);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel(SYNC_CHANNEL_NAME);
+      syncChannelRef.current = channel;
+      channel.onmessage = (ev: MessageEvent<{ type?: string; sender?: string }>) => {
+        if (
+          ev.data?.type === 'STATE_SYNC' &&
+          ev.data.sender !== tabIdRef.current
+        ) {
+          applyRemoteSnapshot();
+        }
+      };
+    }
+
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      channel?.close();
+      syncChannelRef.current = null;
+    };
+  }, []);
 
   // Gently sync public active banners & news from L1 RAM cache on backend if running
   useEffect(() => {

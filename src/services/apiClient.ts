@@ -94,6 +94,53 @@ export interface AiChatResponseDto {
   suggestions?: string[];
 }
 
+export interface PublicTrackingResponseDto {
+  waybillCode: string;
+  status: string;
+  originProvinceId?: string;
+  destProvinceId?: string;
+  senderName: string;
+  senderPhone: string;
+  receiverName: string;
+  receiverPhone: string;
+  cargoType?: string;
+  serviceSpeed?: string;
+  vehicleType?: string;
+  standardDistanceKm?: number;
+  chargeableWeightKg?: number;
+  codAmount?: number;
+  totalShippingFee?: number;
+  etaLabel: string;
+  updatedAt?: string;
+  serverTime?: string;
+  legs: Array<{
+    id: string;
+    orderId: string;
+    waybillCode: string;
+    legSequence: number;
+    legType: 'FIRST_MILE' | 'INTER_PROVINCE' | 'LAST_MILE';
+    fromProvinceId: string;
+    toProvinceId: string;
+    fromLabel: string;
+    toLabel: string;
+    district?: string | null;
+    status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED';
+    selectedRouteName?: string | null;
+    selectedDistanceKm?: number | null;
+    selectedEtaMinutes?: number | null;
+  }>;
+  histories: Array<{
+    id: string;
+    orderId: string;
+    status: string;
+    title: string;
+    description: string;
+    actorName: string;
+    location: string;
+    createdAt: string;
+  }>;
+}
+
 export interface ApiErrorPayload {
   message: string;
   fieldErrors?: Record<string, string>;
@@ -397,6 +444,12 @@ export const backendApi = {
 
   getPublicNewsBySlug(slug: string) {
     return apiFetch<NewsArticle>(`/api/public/news/${encodeURIComponent(slug)}`);
+  },
+
+  trackWaybill(waybillCode: string) {
+    return apiFetch<PublicTrackingResponseDto>(
+      `/api/public/tracking/${encodeURIComponent(waybillCode.trim().toUpperCase())}`,
+    );
   },
 
   listAdminBanners() {

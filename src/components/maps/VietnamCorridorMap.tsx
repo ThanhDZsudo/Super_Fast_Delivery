@@ -123,6 +123,8 @@ function VietnamCorridorMapInner({
   const mapReadyRef = useRef(false);
   const lastCameraSigRef = useRef<string>('');
   const dynamicMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const truckMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const truckLabelRef = useRef<HTMLSpanElement | null>(null);
   const sovereigntyMarkersRef = useRef<maplibregl.Marker[]>([]);
   const onSelectRouteRef = useRef(onSelectRoute);
   onSelectRouteRef.current = onSelectRoute;
@@ -387,6 +389,9 @@ function VietnamCorridorMapInner({
         sovereigntyMarkersRef.current = [];
         dynamicMarkersRef.current.forEach((m) => m.remove());
         dynamicMarkersRef.current = [];
+        truckMarkerRef.current?.remove();
+        truckMarkerRef.current = null;
+        truckLabelRef.current = null;
         map.remove();
         mapRef.current = null;
       };
@@ -449,19 +454,7 @@ function VietnamCorridorMapInner({
       });
     }
 
-    // Truck marker
-    if (truckMarker) {
-      const trEl = document.createElement('div');
-      trEl.style.cssText =
-        'display:flex;align-items:center;gap:6px;pointer-events:none;';
-      trEl.innerHTML = `<div style="width:14px;height:14px;border-radius:999px;background:#F97316;border:2.5px solid #fff;box-shadow:0 0 0 6px rgba(249,115,22,.28);"></div><span style="background:#0F4C81;color:#fff;padding:3px 9px;border-radius:999px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(15,23,42,.2);">${escapeHtml(truckMarker.label)}</span>`;
-      const mk = new maplibregl.Marker({ element: trEl, anchor: 'left' })
-        .setLngLat(truckMarker.point)
-        .addTo(map);
-      dynamicMarkersRef.current.push(mk);
-    }
-
-    // Origin & Destination markers
+    // Origin & Destination markers (static endpoints separated from live truck GPS updates)
     const origEl = document.createElement('div');
     origEl.style.cssText =
       'display:flex;align-items:center;gap:5px;pointer-events:none;';
@@ -532,8 +525,48 @@ function VietnamCorridorMapInner({
     destPoint,
     originName,
     destName,
-    truckMarker,
   ]);
+
+  // Smooth real-time GPS truck marker update without rebuilding routes or resetting camera
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !webglReady || !mapReady) return;
+
+    if (!truckMarker) {
+      truckMarkerRef.current?.remove();
+      truckMarkerRef.current = null;
+      truckLabelRef.current = null;
+      return;
+    }
+
+    if (truckMarkerRef.current && truckLabelRef.current) {
+      truckMarkerRef.current.setLngLat(truckMarker.point);
+      truckLabelRef.current.textContent = truckMarker.label;
+      return;
+    }
+
+    const trEl = document.createElement('div');
+    trEl.style.cssText =
+      'display:flex;align-items:center;gap:6px;pointer-events:none;';
+
+    const dotEl = document.createElement('div');
+    dotEl.style.cssText =
+      'width:14px;height:14px;border-radius:999px;background:#F97316;border:2.5px solid #fff;box-shadow:0 0 0 6px rgba(249,115,22,.28);';
+
+    const labelEl = document.createElement('span');
+    labelEl.style.cssText =
+      'background:#0F4C81;color:#fff;padding:3px 9px;border-radius:999px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(15,23,42,.2);';
+    labelEl.textContent = truckMarker.label;
+
+    trEl.appendChild(dotEl);
+    trEl.appendChild(labelEl);
+
+    const mk = new maplibregl.Marker({ element: trEl, anchor: 'left' })
+      .setLngLat(truckMarker.point)
+      .addTo(map);
+    truckMarkerRef.current = mk;
+    truckLabelRef.current = labelEl;
+  }, [truckMarker, webglReady, mapReady]);
 
   // SVG vector fallback geometry (for jsdom Vitest / GPU-less headless mode)
   const width = 640;

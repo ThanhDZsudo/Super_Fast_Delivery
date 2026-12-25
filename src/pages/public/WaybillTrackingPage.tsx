@@ -1,13 +1,22 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   CheckCircle2,
   Copy,
+  Gauge,
   Lock,
+  Navigation,
   QrCode,
+  RefreshCw,
   Search,
   Truck,
 } from 'lucide-react';
+import type {
+  CargoType,
+  OrderStatus,
+  RoadVehicleType,
+  ServiceSpeed,
+} from '../../types/domain';
 import { PublicLayout } from '../../layouts/PublicLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import {
@@ -17,29 +26,128 @@ import {
   maskPhone,
 } from '../../utils/format';
 import { CARGO_LABELS, SPEED_LABELS } from '../../domain/pricing';
+import {
+  computeLiveTrackingTelemetry,
+  formatLiveClockVi,
+  formatRelativeSyncVi,
+} from '../../domain/trackingTelemetry';
+import { buildVietnamCorridorPolyline } from '../../data/vietnamMapGeo';
 import { OrderStatusBadge, ToneBadge } from '../../components/ui/StatusBadge';
 import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
+import {
+  backendApi,
+  type PublicTrackingResponseDto,
+} from '../../services/apiClient';
 
 export function WaybillTrackingPage() {
   const { waybillCode } = useParams();
   const navigate = useNavigate();
   const { state, currentUser } = useOmniLogiXStore();
 
+  const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+  const isTest = mode === 'test';
+
   const [searchInput, setSearchInput] = useState(waybillCode ?? '');
   const [searchError, setSearchError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [lastSyncedMs, setLastSyncedMs] = useState(() => Date.now());
+  const [syncSource, setSyncSource] = useState<'BACKEND' | 'LOCAL'>('LOCAL');
+  const [isSyncingRemote, setIsSyncingRemote] = useState(false);
+  const [remotePayload, setRemotePayload] = useState<PublicTrackingResponseDto | null>(null);
+  const backendMissingCodeRef = useRef<string | null>(null);
 
   useEffect(() => {
     setSearchInput(waybillCode ?? '');
   }, [waybillCode]);
 
-  const activeOrder = useMemo(() => {
+  const localOrder = useMemo(() => {
     const target = (waybillCode || 'SFD-2612-88412').trim().toUpperCase();
     return (
       state.orders.find((o) => o.waybillCode.toUpperCase() === target) ??
       state.orders[0]
     );
   }, [waybillCode, state.orders]);
+
+  const queriedCode = (waybillCode || localOrder.waybillCode).trim().toUpperCase();
+
+  const syncFromBackend = useCallback(
+    async (manual = false) => {
+      if (isTest) return;
+      if (!manual && backendMissingCodeRef.current === queriedCode) return;
+      if (manual) setIsSyncingRemote(true);
+      try {
+        const res = await backendApi.trackWaybill(queriedCode);
+        backendMissingCodeRef.current = null;
+        setRemotePayload(res);
+        setSyncSource('BACKEND');
+        setLastSyncedMs(Date.now());
+      } catch {
+        backendMissingCodeRef.current = queriedCode;
+        setRemotePayload((prev) =>
+          prev?.waybillCode.toUpperCase() === queriedCode ? prev : null,
+        );
+        setSyncSource('LOCAL');
+        if (manual) {
+          setLastSyncedMs(Date.now());
+        }
+      } finally {
+        if (manual) setIsSyncingRemote(false);
+      }
+    },
+    [isTest, queriedCode],
+  );
+
+  // Real-time 1s wall clock & live GPS progression ticker
+  useEffect(() => {
+    if (isTest) return;
+    const tickTimer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(tickTimer);
+  }, [isTest]);
+
+  // Poll live backend tracking endpoint every 8s when running outside Vitest
+  useEffect(() => {
+    if (isTest) return;
+    void syncFromBackend(false);
+    const pollTimer = window.setInterval(() => {
+      void syncFromBackend(false);
+    }, 8000);
+    return () => window.clearInterval(pollTimer);
+  }, [isTest, syncFromBackend]);
+
+  // Update sync timestamp instantaneously whenever cross-tab local state mutates
+  useEffect(() => {
+    setLastSyncedMs(Date.now());
+  }, [localOrder.updatedAt, localOrder.status, state.statusHistories.length]);
+
+  const matchingRemote =
+    remotePayload && remotePayload.waybillCode.toUpperCase() === queriedCode
+      ? remotePayload
+      : null;
+
+  const activeOrder = useMemo(() => {
+    if (!matchingRemote) return localOrder;
+    return {
+      ...localOrder,
+      waybillCode: matchingRemote.waybillCode,
+      status: matchingRemote.status as OrderStatus,
+      originProvinceId: matchingRemote.originProvinceId ?? localOrder.originProvinceId,
+      destProvinceId: matchingRemote.destProvinceId ?? localOrder.destProvinceId,
+      senderName: matchingRemote.senderName,
+      receiverName: matchingRemote.receiverName,
+      cargoType: (matchingRemote.cargoType as CargoType) ?? localOrder.cargoType,
+      serviceSpeed: (matchingRemote.serviceSpeed as ServiceSpeed) ?? localOrder.serviceSpeed,
+      vehicleType: (matchingRemote.vehicleType as RoadVehicleType) ?? localOrder.vehicleType,
+      standardDistanceKm: matchingRemote.standardDistanceKm ?? localOrder.standardDistanceKm,
+      chargeableWeightKg: matchingRemote.chargeableWeightKg ?? localOrder.chargeableWeightKg,
+      codAmount: matchingRemote.codAmount ?? localOrder.codAmount,
+      totalShippingFee: matchingRemote.totalShippingFee ?? localOrder.totalShippingFee,
+      etaLabel: matchingRemote.etaLabel,
+      updatedAt: matchingRemote.updatedAt ?? localOrder.updatedAt,
+    };
+  }, [localOrder, matchingRemote]);
 
   const originProv =
     state.provinces.find((p) => p.id === activeOrder.originProvinceId) ??
@@ -48,7 +156,32 @@ export function WaybillTrackingPage() {
     state.provinces.find((p) => p.id === activeOrder.destProvinceId) ??
     state.provinces[1];
 
-  const legs = state.shipmentLegs.filter((l) => l.orderId === activeOrder.id);
+  const legs = useMemo(() => {
+    if (matchingRemote?.legs?.length) {
+      return matchingRemote.legs.map((l) => ({
+        id: l.id,
+        orderId: l.orderId,
+        waybillCode: l.waybillCode,
+        legSequence: l.legSequence,
+        legType: l.legType,
+        fromProvinceId: l.fromProvinceId,
+        toProvinceId: l.toProvinceId,
+        fromLabel: l.fromLabel,
+        toLabel: l.toLabel,
+        district: l.district ?? undefined,
+        status: l.status,
+        selectedRouteName: l.selectedRouteName ?? undefined,
+        selectedDistanceKm: l.selectedDistanceKm ?? undefined,
+        selectedEtaMinutes: l.selectedEtaMinutes ?? undefined,
+        selectedPolyline: state.shipmentLegs.find((x) => x.id === l.id)?.selectedPolyline,
+        podImageUrl: state.shipmentLegs.find((x) => x.id === l.id)?.podImageUrl,
+        podLat: state.shipmentLegs.find((x) => x.id === l.id)?.podLat,
+        podLng: state.shipmentLegs.find((x) => x.id === l.id)?.podLng,
+      }));
+    }
+    return state.shipmentLegs.filter((l) => l.orderId === activeOrder.id);
+  }, [matchingRemote, state.shipmentLegs, activeOrder.id]);
+
   const driverChosenLeg =
     legs.find((l) => l.selectedPolyline?.length) ??
     legs.find((l) => l.selectedRouteName);
@@ -74,18 +207,29 @@ export function WaybillTrackingPage() {
     ? (driverChosenLeg?.district || activeOrder.receiverAddress.split(',').slice(-2, -1)[0]?.trim() || destProv.name)
     : destProv.name;
 
-  const localMidPoint =
-    poly && poly.length >= 2
-      ? poly[Math.floor(poly.length / 2)]
-      : null;
+  const activeCorridorPolyline = useMemo(() => {
+    if (poly && poly.length >= 2) return poly;
+    if (isLocalOrder) {
+      return [mapOriginPoint, mapDestPoint];
+    }
+    return buildVietnamCorridorPolyline(mapOriginPoint, mapDestPoint, 'CT01');
+  }, [poly, isLocalOrder, mapOriginPoint, mapDestPoint]);
+
+  const liveTelemetry = useMemo(
+    () => computeLiveTrackingTelemetry(activeOrder, activeCorridorPolyline, nowMs),
+    [activeOrder, activeCorridorPolyline, nowMs],
+  );
 
   const histories = useMemo(() => {
-    const list = state.statusHistories
-      .filter((h) => h.orderId === activeOrder.id)
-      .sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      );
+    const baseList =
+      matchingRemote?.histories?.length
+        ? matchingRemote.histories
+        : state.statusHistories.filter((h) => h.orderId === activeOrder.id);
+
+    const list = [...baseList].sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
     if (list.length > 0) return list;
     return [
       {
@@ -99,7 +243,7 @@ export function WaybillTrackingPage() {
         createdAt: activeOrder.updatedAt || activeOrder.createdAt,
       },
     ];
-  }, [state.statusHistories, activeOrder, originProv.name, destProv.name]);
+  }, [matchingRemote, state.statusHistories, activeOrder, originProv.name, destProv.name]);
 
   const canViewPrivate = Boolean(currentUser);
 
@@ -299,16 +443,52 @@ export function WaybillTrackingPage() {
               destName={mapDestName}
               originPoint={mapOriginPoint}
               destPoint={mapDestPoint}
-              activePolyline={driverChosenLeg?.selectedPolyline}
+              activePolyline={activeCorridorPolyline}
               truckMarker={
-                activeOrder.status === 'LINEHAUL_IN_TRANSIT'
-                  ? { point: [105.545, 18.97], label: 'Diễn Châu, Nghệ An (CT01)' }
-                  : activeOrder.status === 'OUT_FOR_DELIVERY' && localMidPoint
-                    ? { point: localMidPoint, label: `Đang giao (${driverChosenLeg?.district || destProv.name})` }
-                    : null
+                liveTelemetry
+                  ? {
+                      point: liveTelemetry.point,
+                      label:
+                        activeOrder.status === 'LINEHAUL_IN_TRANSIT'
+                          ? `CT01 • ${liveTelemetry.speedKmh} km/h`
+                          : activeOrder.status === 'OUT_FOR_DELIVERY'
+                            ? `Đang giao (${driverChosenLeg?.district || destProv.name}) • ${liveTelemetry.speedKmh} km/h`
+                            : activeOrder.status === 'RETURNING'
+                              ? `Đang hoàn • ${liveTelemetry.speedKmh} km/h`
+                              : `Đang lấy hàng • ${liveTelemetry.speedKmh} km/h`,
+                    }
+                  : null
               }
               heightClass="h-[340px]"
             />
+
+            {liveTelemetry && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/75 px-3.5 py-2 text-xs text-[#0F172A] dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-slate-100">
+                <span className="inline-flex items-center gap-2 font-semibold">
+                  <span className="relative flex h-2.5 w-2.5">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                  </span>
+                  <Navigation className="h-3.5 w-3.5 text-[#0F4C81] dark:text-sky-400" />
+                  GPS:{' '}
+                  <span className="font-mono tabular-nums">
+                    {liveTelemetry.point[1].toFixed(4)}°N, {liveTelemetry.point[0].toFixed(4)}°E
+                  </span>
+                </span>
+                <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
+                  <span className="inline-flex items-center gap-1 text-[#0F4C81] dark:text-sky-300">
+                    <Gauge className="h-3.5 w-3.5" />
+                    {liveTelemetry.speedKmh} km/h
+                  </span>
+                  <span className="tabular-nums text-emerald-700 dark:text-emerald-300">
+                    Tiến độ chặng: {liveTelemetry.progressPct}%
+                  </span>
+                  <span className="tabular-nums text-[#C2410C] dark:text-orange-300">
+                    Còn ~{liveTelemetry.etaRemainingMin} phút
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* 3-Leg Horizontal Stepper */}
             <div className="mt-4 grid grid-cols-1 gap-2.5 md:grid-cols-3">
@@ -332,10 +512,10 @@ export function WaybillTrackingPage() {
                     key={leg.id}
                     className={`rounded-xl border p-3 text-xs ${
                       done
-                        ? 'border-emerald-200 bg-emerald-50/70'
+                        ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-800/70 dark:bg-emerald-950/45'
                         : running
-                          ? 'border-[#FDBA74] bg-[#FFF7ED]'
-                          : 'border-[#E2E8F0] bg-[#F8FAFC]'
+                          ? 'border-[#FDBA74] bg-[#FFF7ED] dark:border-orange-700/60 dark:bg-orange-950/35'
+                          : 'border-[#E2E8F0] bg-[#F8FAFC] dark:border-slate-700 dark:bg-slate-800/70'
                     }`}
                   >
                     <div className="font-bold text-[#0F172A]">
@@ -365,11 +545,33 @@ export function WaybillTrackingPage() {
           {/* Right 42% Timeline */}
           <div className="flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs lg:col-span-5">
             <div>
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-bold text-[#0F172A]">
                   Chi tiết lịch sử hành trình
                 </h2>
-                <span className="text-xs text-[#64748B]">Cập nhật thời gian thực</span>
+                <div className="flex items-center gap-2">
+                  <span
+                    data-testid="tracking-live-badge"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  >
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                    LIVE • {syncSource === 'BACKEND' ? 'Máy chủ Redis' : 'Thời gian thực'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void syncFromBackend(true)}
+                    disabled={isSyncingRemote}
+                    aria-label="Làm mới trạng thái vận đơn"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-[11px] font-semibold text-[#334155] hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${isSyncingRemote ? 'animate-spin' : ''}`} />
+                    Làm mới
+                  </button>
+                </div>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748B] tabular-nums dark:text-slate-400">
+                <span>Giờ hệ thống: {formatLiveClockVi(nowMs)}</span>
+                <span>{formatRelativeSyncVi(lastSyncedMs, nowMs)}</span>
               </div>
 
               <div className="mt-4 space-y-3">
