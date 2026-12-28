@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -98,10 +98,34 @@ export function CreateOrderPage() {
     (searchParams.get('speed') as ServiceSpeed) || 'STANDARD',
   );
   const [feePayer, setFeePayer] = useState<FeePayer>('SENDER');
-  const [vehicleType] = useState<RoadVehicleType>(
+  const [vehicleType, setVehicleType] = useState<RoadVehicleType>(
     (searchParams.get('vehicle') as RoadVehicleType) || 'TRUCK_2T',
   );
   const [pricingModel] = useState<PricingModel>('ZONE_WEIGHT');
+
+  // Re-sync form values if AI Chatbot button navigates to /portal/orders/create while already mounted
+  useEffect(() => {
+    const o = searchParams.get('origin');
+    const d = searchParams.get('dest');
+    const w = searchParams.get('weight');
+    const sp = searchParams.get('speed') as ServiceSpeed | null;
+    const vh = searchParams.get('vehicle') as RoadVehicleType | null;
+    const rn = searchParams.get('receiverName');
+    const rp = searchParams.get('receiverPhone');
+    const ra = searchParams.get('receiverAddress');
+    const ct = searchParams.get('cargoType') as CargoType | null;
+    const cod = searchParams.get('codAmount');
+    if (o) setOriginProvinceId(o);
+    if (d) setDestProvinceId(d);
+    if (w && Number(w) > 0) setActualWeightKg(Number(w));
+    if (sp) setServiceSpeed(sp);
+    if (vh) setVehicleType(vh);
+    if (rn) setReceiverName(rn);
+    if (rp) setReceiverPhone(rp);
+    if (ra) setReceiverAddress(ra);
+    if (ct) setCargoType(ct);
+    if (cod !== null && Number(cod) >= 0) setCodAmount(Number(cod));
+  }, [searchParams]);
 
   const [aiRawText, setAiRawText] = useState('');
   const [aiBusy, setAiBusy] = useState(false);

@@ -12,11 +12,13 @@ import com.superfast.delivery.repository.UserRepository;
 import com.superfast.delivery.security.UserPrincipal;
 import org.springframework.stereotype.Service;
 
-import java.text.Normalizer;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -28,11 +30,27 @@ import java.util.regex.Pattern;
 public class LogisticsAiToolService {
 
     private static final Pattern WAYBILL_PATTERN = Pattern.compile("SFD-\\d{4}-\\d{4,6}", Pattern.CASE_INSENSITIVE);
-    private static final Pattern PHONE_PATTERN = Pattern.compile("0\\d{9}");
-    private static final Pattern WEIGHT_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*(?:kg|kí|ki|cân)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern COD_TR_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*(?:tr|triệu|trieu)(?:\\s*(\\d+))?", Pattern.CASE_INSENSITIVE);
-    private static final Pattern COD_K_PATTERN = Pattern.compile("(?:cod|thu\\s*h[ộo]|ti[ềe]n\\s*h[àa]ng)\\D{0,10}(\\d+(?:[.,]\\d+)?)\\s*(k|nghìn|ngàn|vnđ|vnd|đ|d)?", Pattern.CASE_INSENSITIVE);
-    private static final Pattern FULL_MONEY_PATTERN = Pattern.compile("(\\d{1,3}(?:[.,]\\d{3})+)(?:\\s*(?:đ|vnd|vnđ))?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PHONE_PATTERN = Pattern.compile("(?<![\\d])(?:\\+?84|0)[235789](?:[\\s.]?\\d){8}(?![\\d])");
+    private static final Pattern WEIGHT_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*(?:kg|k[ií]|c[aâ]n|k[yý])\\b", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern DEPOSIT_PATTERN = Pattern.compile(
+            "(?:[đd][ặa]t\\s*)?c[ọo]c(?:\\s*tr[ưu][ớo]c)?\\s*[:\\-]?\\s*(\\d+(?:[.,]\\d+)?\\s*(?:tr|tri[ệe]u|trieu|k|ngh[iì]n|ng[aà]n|vn[đd]|[đd])?(?:\\s*\\d{1,3})?)",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern EXPLICIT_COD_PATTERN = Pattern.compile(
+            "(?:cod|thu\\s*h[ộo]|thu\\s*ti[ềe]n|ph[ảa]i\\s*thu)\\s*[:\\-]?\\s*(\\d+(?:[.,]\\d+)?\\s*(?:tr|tri[ệe]u|trieu|k|ngh[iì]n|ng[aà]n|vn[đd]|[đd])?(?:\\s*\\d{1,3})?)",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern COD_TR_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*(?:tr|tri[ệe]u|trieu)(?:\\s*(\\d+))?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern COD_K_PATTERN = Pattern.compile("(?:cod|thu\\s*h[ộo]|ti[ềe]n\\s*h[àa]ng)\\D{0,10}(\\d+(?:[.,]\\d+)?)\\s*(k|ngh[iì]n|ng[aà]n|vn[đd]|vnd|[đd]|d)?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern FULL_MONEY_PATTERN = Pattern.compile("(\\d{1,3}(?:[.,]\\d{3})+)(?:\\s*(?:[đd]|vnd|vn[đd]))?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ROUTE_CLAUSE_PATTERN = Pattern.compile(
+            "(?:^|\\b)(?:t[ừu]|tu|tuy[ếe]n|g[ửu]i\\s*t[ừu]|gui\\s*t[ừu]|[đd]i\\s*t[ừu]|di\\s*t[ừu])\\s+(.+?)\\s+(?:[đd][ếe]n|den|v[àa]o|vao|t[ớo]i|toi|[đd]i|di|sang|ra|l[êe]n|xu[ốo]ng|->|→)\\s+([^\\n]+)",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern LABELED_ADDRESS_PATTERN = Pattern.compile(
+            "(?im)(?:[đd][ịi]a\\s*ch[ỉi](?:\\s*nh[ậa]n(?:\\s*h[àa]ng)?|\\s*giao(?:\\s*h[àa]ng)?)?|giao\\s*(?:t[ạa]i|[đd][ếe]n|t[ớo]i)|nh[ậa]n\\s*(?:h[àa]ng\\s*)?t[ạa]i)\\s*(?:l[àa]|:|-)?\\s*([^\\n;]+)");
+
+    private static final Set<String> HUB_SEARCH_STOPWORDS = Set.of(
+            "tim", "tra", "buu cuc", "diem gui", "tram", "kho", "gan", "o", "tai", "cua", "trung tam", "danh sach", "khu vuc", "nao", "co"
+    );
 
     private final ReferenceCatalogService referenceCatalogService;
     private final DynamicRedisCacheService dynamicRedisCacheService;
@@ -214,8 +232,8 @@ public class LogisticsAiToolService {
             String cargoType,
             String serviceSpeed) {
         List<ProvinceEntity> provinces = referenceCatalogService.getAllProvinces();
-        ProvinceEntity origin = findBestProvince(originInput, provinces).orElse(provinces.get(0));
-        ProvinceEntity dest = findBestProvince(destInput, provinces).orElse(provinces.stream()
+        ProvinceEntity origin = ProvinceAliasMatcher.findBestProvince(originInput, provinces).orElse(provinces.get(0));
+        ProvinceEntity dest = ProvinceAliasMatcher.findBestProvince(destInput, provinces).orElse(provinces.stream()
                 .filter(p -> "prov-dn".equals(p.getId())).findFirst().orElse(provinces.get(1)));
 
         double safeWeight = Math.max(0.5, weightKg);
@@ -243,9 +261,7 @@ public class LogisticsAiToolService {
         };
         long subtotal = Math.round((base + Math.max(0, safeWeight - 2.0) * 8_500.0) * speedMul) + cargoExtra;
         long totalFee = Math.round(subtotal * 1.05); // +5% fuel surcharge
-        String suggestedVehicle = ("BULKY".equalsIgnoreCase(cargoType) || safeWeight > 50)
-                ? (safeWeight > 800 ? "TRUCK_2T" : "VAN")
-                : (safeWeight <= 10 ? "MOTORBIKE" : "VAN");
+        String suggestedVehicle = selectVehicleForOrder(safeWeight, cargoType);
 
         Map<String, Object> quote = new LinkedHashMap<>();
         quote.put("originProvince", origin.getName());
@@ -281,11 +297,9 @@ public class LogisticsAiToolService {
                 ? Math.round(((lengthCm * widthCm * heightCm) / 4000.0) * 100.0) / 100.0
                 : 0.0;
         double chargeableW = Math.max(safeW, volumetricW);
-        boolean motorbikeBlocked = "BULKY".equals(cargo) || chargeableW > 50 || lengthCm > 80;
+        boolean motorbikeBlocked = "BULKY".equals(cargo) || "COLD_CHAIN".equals(cargo) || chargeableW > 50 || lengthCm > 80;
 
-        String recommendedVehicle = motorbikeBlocked
-                ? (chargeableW > 5000 ? "TRUCK_CONTAINER" : chargeableW > 2000 ? "TRUCK_5T" : chargeableW > 800 ? "TRUCK_2T" : "VAN")
-                : (chargeableW <= 30 ? "MOTORBIKE" : "VAN");
+        String recommendedVehicle = selectVehicleForOrder(chargeableW, cargo);
 
         String packagingGuide = switch (cargo) {
             case "FRAGILE" -> "Hàng dễ vỡ (FRAGILE): Quấn xốp nổ tối thiểu 2–3 lớp quanh từng món, lót mút góc, dùng thùng carton 5 lớp và dán tem 'HÀNG DỄ VỠ - XIN NHẸ TAY'. Hạn chế ghép xe máy đường dài, ưu tiên Van/Tải 2T.";
@@ -316,7 +330,7 @@ public class LogisticsAiToolService {
 
     public Map<String, Object> getPlatformPoliciesAndGuides(String topic) {
         String t = normalize(topic);
-        List<String> guides = new java.util.ArrayList<>();
+        List<String> guides = new ArrayList<>();
         if (t.isBlank() || t.contains("hang") || t.contains("chiet khau") || t.contains("uu dai") || t.contains("shop") || t.contains("b2b")) {
             guides.add("Hạng Khách hàng: INDIVIDUAL Cá nhân (0%), SHOP TMĐT (chiết khấu 8% tự động), ENTERPRISE B2B (chiết khấu 15% + hạn mức công nợ MONTHLY_DEBT thanh toán theo kỳ qua VNPay/MoMo HMAC-SHA512).");
         }
@@ -378,14 +392,28 @@ public class LogisticsAiToolService {
     }
 
     public Map<String, Object> searchHubs(String query) {
-        String normQ = normalize(query);
+        List<ProvinceEntity> allProvinces = referenceCatalogService.getAllProvinces();
         List<HubEntity> allHubs = referenceCatalogService.getAllHubs();
+
+        // Resolve province / city / typo aliases first so "Phan Thiết", "Phan Thiến", "Nha Trang", "Đà Lạt" find provincial hubs immediately
+        List<ProvinceEntity> matchedProvinces = ProvinceAliasMatcher.findMentionedProvincesOrdered(query, allProvinces);
+        Set<String> matchedProvinceIds = new LinkedHashSet<>();
+        for (ProvinceEntity p : matchedProvinces) {
+            matchedProvinceIds.add(p.getId());
+        }
+
+        String cleanedNorm = cleanHubSearchKeyword(query);
         List<Map<String, Object>> matches = allHubs.stream()
-                .filter(h -> normQ.isBlank()
-                        || normalize(h.getName()).contains(normQ)
-                        || normalize(h.getProvinceName()).contains(normQ)
-                        || normalize(h.getAddress()).contains(normQ)
-                        || normalize(h.getHubCode()).contains(normQ))
+                .filter(h -> {
+                    if (!matchedProvinceIds.isEmpty()) {
+                        return matchedProvinceIds.contains(h.getProvinceId());
+                    }
+                    return cleanedNorm.isBlank()
+                            || normalize(h.getName()).contains(cleanedNorm)
+                            || normalize(h.getProvinceName()).contains(cleanedNorm)
+                            || normalize(h.getAddress()).contains(cleanedNorm)
+                            || normalize(h.getHubCode()).contains(cleanedNorm);
+                })
                 .limit(8)
                 .map(h -> Map.<String, Object>of(
                         "hubCode", h.getHubCode(),
@@ -411,108 +439,94 @@ public class LogisticsAiToolService {
         String phone = "";
         Matcher phoneM = PHONE_PATTERN.matcher(text);
         if (phoneM.find()) {
-            phone = phoneM.group();
+            String digits = phoneM.group().replaceAll("\\D", "");
+            if (digits.startsWith("84") && digits.length() == 11) {
+                digits = "0" + digits.substring(2);
+            }
+            phone = digits;
         }
 
         double weightKg = 2.0;
         Matcher weightM = WEIGHT_PATTERN.matcher(text);
+        boolean hasWeight = false;
         if (weightM.find()) {
             try {
                 weightKg = Double.parseDouble(weightM.group(1).replace(',', '.'));
+                hasWeight = weightKg > 0;
             } catch (NumberFormatException ignored) {}
         }
 
-        long codAmount = 0L;
-        Matcher trM = COD_TR_PATTERN.matcher(text);
-        if (trM.find()) {
-            double main = Double.parseDouble(trM.group(1).replace(',', '.'));
-            codAmount = Math.round(main * 1_000_000);
-            if (trM.group(2) != null) {
-                String tail = trM.group(2);
-                double frac = Double.parseDouble(tail) * Math.pow(10, 6 - tail.length());
-                codAmount += Math.round(frac);
-            }
-        } else {
-            Matcher kM = COD_K_PATTERN.matcher(text);
-            if (kM.find()) {
-                double val = Double.parseDouble(kM.group(1).replace(',', '.'));
-                String unit = kM.group(2) == null ? "" : kM.group(2).toLowerCase();
-                if (unit.startsWith("k") || unit.startsWith("ng")) {
-                    codAmount = Math.round(val * 1_000);
-                } else if (val < 10_000) {
-                    codAmount = Math.round(val * 1_000);
-                } else {
-                    codAmount = Math.round(val);
-                }
-            } else {
-                Matcher fullM = FULL_MONEY_PATTERN.matcher(text);
-                if (fullM.find()) {
-                    String digits = fullM.group(1).replace(".", "").replace(",", "");
-                    codAmount = Long.parseLong(digits);
-                }
-            }
+        long depositAmount = 0L;
+        Matcher depositM = DEPOSIT_PATTERN.matcher(text);
+        String textWithoutDeposit = text;
+        if (depositM.find()) {
+            depositAmount = parseMoneyExpression(depositM.group(1));
+            textWithoutDeposit = text.substring(0, depositM.start()) + " " + text.substring(depositM.end());
         }
 
-        String cargoType = "NORMAL";
-        if (norm.contains("de vo") || norm.contains("thuy tinh") || norm.contains("gom")) cargoType = "FRAGILE";
-        else if (norm.contains("lanh") || norm.contains("thuc pham")) cargoType = "COLD_CHAIN";
-        else if (norm.contains("cong kenh") || norm.contains("qua kho")) cargoType = "BULKY";
-        else if (norm.contains("gia tri cao") || norm.contains("dien thoai") || norm.contains("laptop")) cargoType = "HIGH_VALUE";
+        long codAmount = extractCodAmount(textWithoutDeposit);
+        boolean hasCodOrDeposit = codAmount > 0 || depositAmount > 0;
 
-        String speed = "STANDARD";
-        if (norm.contains("hoa toc") || norm.contains("gap")) speed = "EXPRESS";
-        else if (norm.contains("nhanh")) speed = "FAST";
-        else if (norm.contains("tiet kiem") || norm.contains("cham")) speed = "ECONOMY";
+        String cargoType = detectCargoType(norm);
+        String speed = detectSpeedType(norm);
 
-        List<ProvinceEntity> mentioned = findMentionedProvincesOrdered(norm, provinces);
-
-        boolean hasProvinceMention = !mentioned.isEmpty();
-        boolean hasPhone = !phone.isBlank();
-        boolean hasWeight = weightM.reset(text).find();
-
-        ProvinceEntity origin = mentioned.isEmpty()
-                ? provinces.stream().filter(p -> "prov-hn".equals(p.getId())).findFirst().orElse(provinces.get(0))
-                : mentioned.get(0);
-        ProvinceEntity dest = mentioned.size() >= 2
-                ? mentioned.get(mentioned.size() - 1)
-                : (!mentioned.isEmpty() && "prov-dn".equals(mentioned.get(0).getId()))
-                    ? provinces.stream().filter(p -> "prov-hcm".equals(p.getId())).findFirst().orElse(provinces.get(1))
-                    : provinces.stream().filter(p -> "prov-dn".equals(p.getId())).findFirst().orElse(provinces.get(1));
+        RouteResolution route = resolveOrderRoute(text, norm, provinces);
+        List<ProvinceEntity> mentioned = route.mentionedProvinces();
+        ProvinceEntity origin = route.origin();
+        ProvinceEntity dest = route.dest();
 
         String receiverName = "Khách nhận hàng";
-        Matcher nameM = Pattern.compile("(?:cho|nguoi nhan|gửi cho|gui cho)\\s+([\\p{L}]+(?:\\s+[\\p{L}]+){1,3})", Pattern.CASE_INSENSITIVE).matcher(text);
         boolean hasReceiverName = false;
+        Matcher nameM = Pattern.compile(
+                "(?i)(?:t[êe]n\\s*ng[ưu][ờo]i\\s*nh[ậa]n|ng[ưu][ờo]i\\s*nh[ậa]n|g[ửu]i\\s*cho|cho)\\s*(?:l[àa]|:)?\\s*((?:anh|ch[ịi]|b[ạa]n|c[ôo]|ch[úu]|em)?\\s*[\\p{L}]+(?:\\s+[\\p{L}]+){0,3})")
+                .matcher(text);
         if (nameM.find()) {
-            receiverName = nameM.group(1).trim();
-            hasReceiverName = true;
+            String candidate = nameM.group(1).replaceAll("(?i)\\b(?:s[đd]t|c[óo]|l[àa])\\b", "").trim();
+            String normCand = normalize(candidate);
+            if (candidate.length() >= 2
+                    && !normCand.startsWith("co so")
+                    && !normCand.startsWith("so dien")
+                    && !normCand.startsWith("dia chi")
+                    && !normCand.startsWith("hang hoa")) {
+                receiverName = candidate;
+                hasReceiverName = true;
+            }
         }
-
-        // Strip phone, weight, and COD tail before extracting street number so "3.5kg" never shadows street addresses
-        String addrSource = text
-                .replaceAll("0\\d{9}", " ")
-                .replaceAll("(?i)\\d+(?:[.,]\\d+)?\\s*(?:kg|k[ií]|c[aâ]n)\\b", " ")
-                .replaceAll("(?i)(?:cod|thu\\s*h[ộo])[\\s\\S]*$", " ")
-                .replaceAll("(?i)\\d+(?:[.,]\\d+)?\\s*(?:tr|tri[ệe]u)\\b(?:\\s*\\d+)?", " ");
 
         String receiverAddress = "Trung tâm " + dest.getName();
         boolean hasStreetAddress = false;
-        Matcher addrM = Pattern.compile(
-                "(?:\\b(?:vào|vao|đến|den|tại|tai)\\s+|địa\\s*chỉ[:\\s]+)?(\\d{1,5}(?:/\\d{1,4})?\\s+[^\\d,\\n;]{3,65}?)(?=\\s+(?:cho|người\\s*nhận|nguoi\\s*nhan|sđt|sdt)\\b|$)",
-                Pattern.CASE_INSENSITIVE
-        ).matcher(addrSource);
-        if (addrM.find()) {
-            String candidate = addrM.group(1).replaceAll("[,\\s]+$", "").trim();
-            if (candidate.length() >= 6) {
-                receiverAddress = candidate;
+        String addrSource = text
+                .replaceAll(PHONE_PATTERN.pattern(), " ")
+                .replaceAll("(?i)\\d+(?:[.,]\\d+)?\\s*(?:kg|k[ií]|c[aâ]n|k[yý])\\b", " ");
+
+        Matcher labeledAddrM = LABELED_ADDRESS_PATTERN.matcher(addrSource);
+        if (labeledAddrM.find()) {
+            String cand = cleanExtractedAddress(labeledAddrM.group(1));
+            if (cand.length() >= 4) {
+                receiverAddress = capitalizeFirst(cand);
                 hasStreetAddress = true;
+            }
+        } else {
+            String stripTail = addrSource
+                    .replaceAll("(?i)(?:cod|thu\\s*h[ộo]|c[ọo]c)[\\s\\S]*$", " ")
+                    .replaceAll("(?i)\\d+(?:[.,]\\d+)?\\s*(?:tr|tri[ệe]u|trieu)\\b(?:\\s*\\d+)?", " ");
+            Matcher streetM = Pattern.compile(
+                    "(?:\\b(?:v[àa]o|vao|[đd][ếe]n|den|t[ạa]i|tai)\\s+)?(\\d{1,5}(?:/\\d{1,4})?\\s+[^\\d,\\n;]{3,65}?)(?=\\s+(?:cho|ng[ưu][ờo]i\\s*nh[ậa]n|nguoi\\s*nhan|s[đd]t|sdt)\\b|$)",
+                    Pattern.CASE_INSENSITIVE
+            ).matcher(stripTail);
+            if (streetM.find()) {
+                String candidate = streetM.group(1).replaceAll("[,\\s]+$", "").trim();
+                if (candidate.length() >= 6) {
+                    receiverAddress = candidate;
+                    hasStreetAddress = true;
+                }
             }
         }
 
-        boolean hasEnoughInfo = hasProvinceMention || hasPhone || hasWeight || hasStreetAddress || hasReceiverName;
-
-        String vehicleType = ("BULKY".equals(cargoType) || weightKg > 50)
-                ? (weightKg > 800 ? "TRUCK_2T" : "VAN")
-                : "TRUCK_2T";
+        boolean hasProvinceMention = !mentioned.isEmpty();
+        boolean hasPhone = !phone.isBlank();
+        boolean hasEnoughInfo = hasPhone || hasWeight || hasStreetAddress || hasReceiverName || hasCodOrDeposit || mentioned.size() >= 2;
+        String vehicleType = selectVehicleForOrder(weightKg, cargoType);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("originProvinceId", origin.getId());
@@ -527,17 +541,52 @@ public class LogisticsAiToolService {
         result.put("serviceSpeed", speed);
         result.put("vehicleType", vehicleType);
         result.put("codAmount", codAmount);
+        result.put("depositAmount", depositAmount);
         result.put("hasProvinceMention", hasProvinceMention);
         result.put("provinceMentionCount", mentioned.size());
         result.put("hasPhone", hasPhone);
         result.put("hasWeight", hasWeight);
         result.put("hasStreetAddress", hasStreetAddress);
+        result.put("hasReceiverName", hasReceiverName);
         result.put("hasEnoughInfo", hasEnoughInfo);
         return result;
     }
 
     public List<ProvinceEntity> detectMentionedProvinces(String text) {
-        return findMentionedProvincesOrdered(normalize(text), referenceCatalogService.getAllProvinces());
+        return ProvinceAliasMatcher.findMentionedProvincesOrdered(text, referenceCatalogService.getAllProvinces());
+    }
+
+    public String detectCargoType(String norm) {
+        // Guard: "số điện thoại" is a contact-number label, NOT shipping smartphones (HIGH_VALUE)
+        String safe = norm
+                .replaceAll("\\b(?:so|sdt)\\s*dien\\s*thoai\\b", " ")
+                .replaceAll("\\bdien\\s*thoai\\s*(?:lien\\s*he|nguoi\\s*nhan|khach)\\b", " ");
+        if (safe.contains("de vo") || safe.contains("thuy tinh") || safe.contains("gom su") || safe.contains("my pham")) return "FRAGILE";
+        if (safe.contains("dong lanh") || safe.contains("thuc pham") || safe.contains("hai san") || safe.contains("trai cay")
+                || (safe.contains("hang lanh") || safe.contains("chuoi lanh"))) return "COLD_CHAIN";
+        if (safe.contains("cong kenh") || safe.contains("qua kho") || safe.contains("noi that") || safe.contains("pallet")) return "BULKY";
+        if (safe.contains("gia tri cao") || safe.contains("laptop") || safe.contains("macbook")
+                || safe.contains("iphone") || safe.contains("dien thoai")) return "HIGH_VALUE";
+        return "NORMAL";
+    }
+
+    public String detectSpeedType(String norm) {
+        if (norm.contains("hoa toc") || norm.contains("giao gap") || norm.contains("sieu toc")) return "EXPRESS";
+        if (norm.contains("tieu chuan") || norm.contains("goi chuan") || norm.contains("giao chuan")
+                || norm.contains("gia hang chuan") || norm.contains("hang chuan")) return "STANDARD";
+        if (norm.contains("tiet kiem") || norm.contains("gia re") || norm.contains("goi cham")) return "ECONOMY";
+        if (norm.contains("nhanh")) return "FAST";
+        return "STANDARD";
+    }
+
+    public static String selectVehicleForOrder(double weightKg, String cargoType) {
+        if (weightKg > 10_000) return "TRUCK_CONTAINER";
+        if (weightKg > 2_000) return "TRUCK_5T";
+        if (weightKg > 800) return "TRUCK_2T";
+        if ("BULKY".equalsIgnoreCase(cargoType) || "COLD_CHAIN".equalsIgnoreCase(cargoType) || weightKg > 30) {
+            return "VAN";
+        }
+        return "MOTORBIKE";
     }
 
     public Map<String, Object> getOperationsSummary(UserPrincipal caller) {
@@ -572,86 +621,130 @@ public class LogisticsAiToolService {
         );
     }
 
-    private List<ProvinceEntity> findMentionedProvincesOrdered(String norm, List<ProvinceEntity> provinces) {
-        if (norm == null || norm.isBlank()) return List.of();
-        return provinces.stream()
-                .map(p -> Map.entry(p, indexInText(norm, p)))
-                .filter(e -> e.getValue() < Integer.MAX_VALUE)
-                .sorted(Map.Entry.comparingByValue())
-                .map(Map.Entry::getKey)
-                .toList();
-    }
+    private record RouteResolution(ProvinceEntity origin, ProvinceEntity dest, List<ProvinceEntity> mentionedProvinces) {}
 
-    private java.util.Optional<ProvinceEntity> findBestProvince(String input, List<ProvinceEntity> provinces) {
-        String norm = normalize(input);
-        if (norm.isBlank()) return java.util.Optional.empty();
-        if (norm.equals("hn") || norm.contains("ha noi")) {
-            return provinces.stream().filter(p -> "HN".equals(p.getCode())).findFirst();
-        }
-        if (norm.equals("hcm") || norm.equals("tphcm") || norm.contains("sai gon") || norm.contains("ho chi minh")) {
-            return provinces.stream().filter(p -> "HCM".equals(p.getCode())).findFirst();
-        }
-        if (norm.equals("dn") || norm.contains("da nang")) {
-            return provinces.stream().filter(p -> "DN".equals(p.getCode())).findFirst();
-        }
-        return provinces.stream()
-                .filter(p -> {
-                    String pn = normalize(p.getName());
-                    return pn.equals(norm) || pn.contains(norm) || norm.contains(pn);
-                })
-                .findFirst();
-    }
+    private RouteResolution resolveOrderRoute(String text, String norm, List<ProvinceEntity> provinces) {
+        ProvinceEntity defaultOrigin = provinces.stream().filter(p -> "prov-hn".equals(p.getId())).findFirst().orElse(provinces.get(0));
+        ProvinceEntity defaultDest = provinces.stream().filter(p -> "prov-dn".equals(p.getId())).findFirst().orElse(provinces.get(1));
+        ProvinceEntity hcm = provinces.stream().filter(p -> "prov-hcm".equals(p.getId())).findFirst().orElse(defaultDest);
 
-    private int indexInText(String normText, ProvinceEntity p) {
-        if (normText == null || normText.isBlank()) return Integer.MAX_VALUE;
-        int best = Integer.MAX_VALUE;
-        String pn = normalize(p.getName());
-        int idx = normText.indexOf(pn);
-        if (idx >= 0) best = Math.min(best, idx);
-
-        if ("HCM".equals(p.getCode())) {
-            for (String alias : List.of("tp ho chi minh", "tp. ho chi minh", "ho chi minh", "sai gon", "tphcm")) {
-                int i = normText.indexOf(alias);
-                if (i >= 0) best = Math.min(best, i);
+        // 1. Prefer explicit directional clause ("từ A đến B", "tuyến A vào B") on the route line
+        Matcher clauseM = ROUTE_CLAUSE_PATTERN.matcher(text);
+        if (clauseM.find()) {
+            List<ProvinceEntity> fromPart = ProvinceAliasMatcher.findMentionedProvincesOrdered(clauseM.group(1), provinces);
+            List<ProvinceEntity> toPart = ProvinceAliasMatcher.findMentionedProvincesOrdered(clauseM.group(2), provinces);
+            if (!fromPart.isEmpty() && !toPart.isEmpty()) {
+                List<ProvinceEntity> combined = new ArrayList<>();
+                combined.add(fromPart.get(0));
+                if (!toPart.get(0).getId().equals(fromPart.get(0).getId())) {
+                    combined.add(toPart.get(0));
+                }
+                return new RouteResolution(fromPart.get(0), toPart.get(0), combined);
             }
-            int hcm = matchWordIndex(normText, "hcm");
-            if (hcm >= 0) best = Math.min(best, hcm);
-        } else if ("HN".equals(p.getCode())) {
-            int hn = matchWordIndex(normText, "ha noi");
-            if (hn >= 0) best = Math.min(best, hn);
-            int abbr = matchWordIndex(normText, "hn");
-            if (abbr >= 0) best = Math.min(best, abbr);
-        } else if ("DN".equals(p.getCode())) {
-            int dn = matchWordIndex(normText, "da nang");
-            if (dn >= 0) best = Math.min(best, dn);
-        } else if ("HP".equals(p.getCode())) {
-            int hp = matchWordIndex(normText, "hai phong");
-            if (hp >= 0) best = Math.min(best, hp);
-        } else if ("CT".equals(p.getCode())) {
-            int ct = matchWordIndex(normText, "can tho");
-            if (ct >= 0) best = Math.min(best, ct);
-        } else if ("TTH".equals(p.getCode())) {
-            int hue = matchWordIndex(normText, "hue");
-            if (hue >= 0) best = Math.min(best, hue);
-        } else if ("BRVT".equals(p.getCode())) {
-            int vt = matchWordIndex(normText, "vung tau");
-            if (vt >= 0) best = Math.min(best, vt);
         }
-        return best;
+
+        // 2. Fallback to ordered mentions across full text
+        List<ProvinceEntity> mentioned = ProvinceAliasMatcher.findMentionedProvincesOrdered(text, provinces);
+        if (mentioned.size() >= 2) {
+            return new RouteResolution(mentioned.get(0), mentioned.get(mentioned.size() - 1), mentioned);
+        }
+        if (mentioned.size() == 1) {
+            ProvinceEntity single = mentioned.get(0);
+            boolean looksDestOnly = Pattern.compile("\\b(?:vao|den|toi|giao di|gui di|nhan o|nhan tai)\\b").matcher(norm).find()
+                    && !Pattern.compile("\\b(?:tu|di tu|gui tu)\\b").matcher(norm).find();
+            if (looksDestOnly) {
+                ProvinceEntity origin = "prov-hn".equals(single.getId()) ? hcm : defaultOrigin;
+                return new RouteResolution(origin, single, mentioned);
+            }
+            ProvinceEntity dest = "prov-dn".equals(single.getId()) ? hcm : defaultDest;
+            return new RouteResolution(single, dest, mentioned);
+        }
+        return new RouteResolution(defaultOrigin, defaultDest, mentioned);
     }
 
-    private int matchWordIndex(String text, String phrase) {
-        Matcher m = Pattern.compile("(?<![a-z0-9])" + Pattern.quote(phrase) + "(?![a-z0-9])").matcher(text);
-        return m.find() ? m.start() : -1;
+    private long extractCodAmount(String text) {
+        if (text == null || text.isBlank()) return 0L;
+        Matcher explicitM = EXPLICIT_COD_PATTERN.matcher(text);
+        if (explicitM.find()) {
+            return parseMoneyExpression(explicitM.group(1));
+        }
+        Matcher trM = COD_TR_PATTERN.matcher(text);
+        if (trM.find()) {
+            return parseMoneyExpression(trM.group(0));
+        }
+        Matcher kM = COD_K_PATTERN.matcher(text);
+        if (kM.find()) {
+            double val = Double.parseDouble(kM.group(1).replace(',', '.'));
+            String unit = kM.group(2) == null ? "" : kM.group(2).toLowerCase();
+            if (unit.startsWith("k") || unit.startsWith("ng") || val < 10_000) {
+                return Math.round(val * 1_000);
+            }
+            return Math.round(val);
+        }
+        Matcher fullM = FULL_MONEY_PATTERN.matcher(text);
+        if (fullM.find()) {
+            String digits = fullM.group(1).replace(".", "").replace(",", "");
+            try {
+                return Long.parseLong(digits);
+            } catch (NumberFormatException ignored) {}
+        }
+        return 0L;
+    }
+
+    private long parseMoneyExpression(String expr) {
+        if (expr == null || expr.isBlank()) return 0L;
+        String clean = expr.trim();
+        Matcher trM = COD_TR_PATTERN.matcher(clean);
+        if (trM.find()) {
+            double main = Double.parseDouble(trM.group(1).replace(',', '.'));
+            long vnd = Math.round(main * 1_000_000);
+            if (trM.group(2) != null) {
+                String tail = trM.group(2);
+                double frac = Double.parseDouble(tail) * Math.pow(10, 6 - tail.length());
+                vnd += Math.round(frac);
+            }
+            return vnd;
+        }
+        Matcher kM = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*(k|ngh[iì]n|ng[aà]n)\\b", Pattern.CASE_INSENSITIVE).matcher(clean);
+        if (kM.find()) {
+            return Math.round(Double.parseDouble(kM.group(1).replace(',', '.')) * 1_000);
+        }
+        Matcher fullM = FULL_MONEY_PATTERN.matcher(clean);
+        if (fullM.find()) {
+            return Long.parseLong(fullM.group(1).replace(".", "").replace(",", ""));
+        }
+        String digits = clean.replaceAll("[^0-9.,]", "").replace(",", ".");
+        if (digits.isBlank()) return 0L;
+        try {
+            double v = Double.parseDouble(digits);
+            return v < 1_000 ? Math.round(v * 1_000) : Math.round(v);
+        } catch (NumberFormatException ex) {
+            return 0L;
+        }
+    }
+
+    private String cleanHubSearchKeyword(String query) {
+        String s = normalize(query);
+        for (String stop : HUB_SEARCH_STOPWORDS) {
+            s = s.replaceAll("(?<![a-z0-9])" + Pattern.quote(stop) + "(?![a-z0-9])", " ");
+        }
+        return s.replaceAll("\\s+", " ").trim();
+    }
+
+    private String cleanExtractedAddress(String raw) {
+        if (raw == null) return "";
+        return raw
+                .replaceAll("(?i)\\s+(?:cho|ng[ưu][ờo]i\\s*nh[ậa]n|s[đd]t|sdt)\\b[\\s\\S]*$", "")
+                .replaceAll("^[\\s:,-]+|[\\s.,;:-]+$", "")
+                .trim();
+    }
+
+    private String capitalizeFirst(String s) {
+        if (s == null || s.isBlank()) return "";
+        return Character.toUpperCase(s.charAt(0)) + s.substring(1);
     }
 
     private static String normalize(String input) {
-        if (input == null) return "";
-        return Normalizer.normalize(input, Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+", "")
-                .replace('đ', 'd')
-                .replace('Đ', 'd')
-                .toLowerCase()
-                .trim();
+        return ProvinceAliasMatcher.normalize(input);
     }
 }

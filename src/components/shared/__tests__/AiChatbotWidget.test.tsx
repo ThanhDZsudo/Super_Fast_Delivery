@@ -57,6 +57,27 @@ describe('AiChatbotWidget (Admin-Only API Key, Image-Only Launcher & History)', 
       expect(screen.getByText(/Hà Nội → TP\. Hồ Chí Minh/i)).toBeInTheDocument();
     });
 
+    // Bare "t muốn tạo đon ư" immediately after a route still asks for details cleanly without fake 2kg order
+    fireEvent.change(inputBox, { target: { value: 't muốn tạo đon ư' } });
+    fireEvent.submit(inputBox.closest('form')!);
+    await waitFor(() => {
+      expect(screen.getAllByText(/Bạn vui lòng nhắn rõ Tỉnh đi → Tỉnh đến/i).length).toBeGreaterThanOrEqual(2);
+    });
+    expect(screen.queryByRole('button', { name: /Điền vào form Tạo đơn ngay/i })).toBeNull();
+
+    // Multi-line Phan Thiến/Phan Thiết 200kg order extracts Binh Thuan (not HCM) and renders prefill button
+    fireEvent.change(inputBox, {
+      target: {
+        value:
+          'đơn từ Hà Nội đến Phan Thiến\nkhách nhạn có số điện thoại 0827523505\nđịa chỉ nhận là trung tâm bưu cục của Phan Thiết\nHàng hóa 200kg\ngia hàng chuẩn\ncọc trước 2 triệu',
+      },
+    });
+    fireEvent.submit(inputBox.closest('form')!);
+    await waitFor(() => {
+      expect(screen.getByText(/Hà Nội → Bình Thuận/i)).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: /Điền vào form Tạo đơn ngay/i })).toBeInTheDocument();
+
     // Clear conversation history cleanly
     fireEvent.click(screen.getByRole('button', { name: /Xóa lịch sử trò chuyện/i }));
     expect(screen.queryByText(/Hà Nội → TP\. Hồ Chí Minh/i)).not.toBeInTheDocument();

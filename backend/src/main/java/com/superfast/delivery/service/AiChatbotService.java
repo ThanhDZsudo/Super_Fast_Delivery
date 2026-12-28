@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.superfast.delivery.dto.AiDtos;
 import com.superfast.delivery.entity.AiChatMessageEntity;
+import com.superfast.delivery.entity.ProvinceEntity;
 import com.superfast.delivery.exception.ApiExceptions;
 import com.superfast.delivery.repository.AiChatMessageRepository;
 import com.superfast.delivery.security.UserPrincipal;
@@ -15,7 +16,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -28,13 +28,16 @@ import java.util.regex.Pattern;
 
 /**
  * AI Logistics Copilot combining live Gemini API (when Super Admin configures key)
- * with zero-hallucination L1 RAM / L2 Redis tool grounding and offline Vietnamese NLP fallback.
+ * with zero-hallucination L1 RAM / L2 Redis tool grounding, 63-province city/typo NLU,
+ * and multi-turn conversational context resolution.
  */
 @Service
 public class AiChatbotService {
 
     private static final Pattern WAYBILL_PATTERN = Pattern.compile("SFD-\\d{4}-\\d{4,6}", Pattern.CASE_INSENSITIVE);
-    private static final Pattern WEIGHT_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*(?:kg|kí|cân)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PHONE_PATTERN = Pattern.compile("(?<![\\d])(?:\\+?84|0)[235789](?:[\\s.]?\\d){8}(?![\\d])");
+    private static final Pattern WEIGHT_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*(?:kg|k[ií]|c[aâ]n|k[yý])\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MONEY_HINT_PATTERN = Pattern.compile("(?:cod|thu\\s*h[ộo]|c[ọo]c|\\d+\\s*(?:tr|tri[ệe]u|k\\b))", Pattern.CASE_INSENSITIVE);
 
     private final AiVaultService aiVaultService;
     private final LogisticsAiToolService toolService;
@@ -82,9 +85,18 @@ public class AiChatbotService {
         }
 
         String sessionKey = resolveSessionKey(caller, req.sessionId());
-        String message = req.message().trim();
+        String rawMessage = req.message().trim();
         List<AiDtos.AiChatTurn> historyTurns = resolveHistoryTurns(req.history(), sessionKey);
-        String norm = normalize(message);
+
+        String normRaw = normalize(rawMessage);
+        boolean isBareVagueOrderIntent = isBareCreateOrderIntent(rawMessage, normRaw);
+
+        // Merge conversational corrections & short follow-ups ("Phan thiết cơ mà", "100kg")
+        // against the most recent concrete USER turn, while never injecting stale routes into bare "t muốn tạo đon ư".
+        ContextMergeResult merged = resolveEffectiveMessage(rawMessage, normRaw, isBareVagueOrderIntent, historyTurns);
+        String effectiveMessage = merged.effectiveMessage();
+        String norm = normalize(effectiveMessage);
+
         List<String> toolsInvoked = new ArrayList<>();
         StringBuilder contextBlock = new StringBuilder();
         Map<String, Object> extractedOrder = null;
@@ -97,10 +109,9 @@ public class AiChatbotService {
         Map<String, Object> newsRes = null;
         boolean needOrderDetails = false;
 
-        var currentProvinces = toolService.detectMentionedProvinces(message);
-        var inheritedProvinces = resolveInheritedProvinces(currentProvinces, historyTurns);
+        var currentProvinces = toolService.detectMentionedProvinces(effectiveMessage);
 
-        Matcher wtInitial = WEIGHT_PATTERN.matcher(message);
+        Matcher wtInitial = WEIGHT_PATTERN.matcher(effectiveMessage);
         boolean hasExplicitWeight = wtInitial.find();
         double explicitWeight = 2.0;
         if (hasExplicitWeight) {
@@ -109,11 +120,7 @@ public class AiChatbotService {
             } catch (NumberFormatException ignored) {}
         }
 
-        boolean looksLikeCreateOrder = norm.contains("tao don") || norm.contains("gui hang")
-                || norm.contains("giao gap") || norm.contains("tach don")
-                || norm.matches(".*0\\d{9}.*")
-                || norm.contains("boc tach");
-
+        boolean looksLikeCreateOrder = isCreateOrderTurn(effectiveMessage, norm);
         boolean looksLikePolicyQuestion = norm.contains("chinh sach") || norm.contains("chiet khau")
                 || norm.contains("uu dai") || norm.contains("cong no") || norm.contains("bao hiem")
                 || norm.contains("sua don") || norm.contains("huy don") || norm.contains("hoan hang")
@@ -122,17 +129,19 @@ public class AiChatbotService {
                 || norm.contains("doi soat") || norm.contains("phi cod") || norm.contains("han muc cod");
 
         // 1. Waybill Tracking tool (Redis L2)
-        Matcher wm = WAYBILL_PATTERN.matcher(message);
+        Matcher wm = WAYBILL_PATTERN.matcher(effectiveMessage);
         if (wm.find()) {
             toolsInvoked.add("Tra vận đơn");
             trackRes = toolService.trackWaybill(wm.group());
             contextBlock.append("KẾT QUẢ TRA CỨU VẬN ĐƠN: ").append(toJsonSafe(trackRes)).append("\n");
         }
 
-        // 2. Smart Order Extraction tool (RAM 63 Provinces) — never hallucinate fake data on vague "tạo đơn nhanh"
-        if (looksLikeCreateOrder) {
-            String orderInput = enrichMessageWithInheritedRoute(message, currentProvinces, inheritedProvinces);
-            Map<String, Object> parsedCandidate = toolService.parseOrderFromText(orderInput);
+        // 2. Smart Order Extraction tool (RAM 63 Provinces) — never fabricate fake orders on vague prompts
+        if (isBareVagueOrderIntent) {
+            toolsInvoked.add("Hướng dẫn tạo đơn");
+            needOrderDetails = true;
+        } else if (looksLikeCreateOrder) {
+            Map<String, Object> parsedCandidate = toolService.parseOrderFromText(effectiveMessage);
             if (Boolean.TRUE.equals(parsedCandidate.get("hasEnoughInfo"))) {
                 toolsInvoked.add("Bóc tách tạo đơn");
                 extractedOrder = parsedCandidate;
@@ -143,28 +152,32 @@ public class AiChatbotService {
             }
         }
 
-        // 3. Route & Pricing Quote Intelligence (supports "tuyến X đến Y", multi-turn weight follow-ups, & fee queries)
-        boolean asksRouteOrQuote = norm.contains("cuoc") || norm.contains("bao nhieu") || norm.contains("uoc tinh")
-                || norm.contains("tuyen")
-                || currentProvinces.size() >= 2
-                || (hasExplicitWeight && !inheritedProvinces.isEmpty())
-                || (norm.contains("gia ") && (norm.contains("di ") || norm.contains("kg") || norm.contains("van chuyen")));
+        // 3. Route & Pricing Quote Intelligence (skip bare vague order requests)
+        boolean asksRouteOrQuote = !needOrderDetails && (
+                norm.contains("cuoc") || norm.contains("bao nhieu") || norm.contains("uoc tinh")
+                        || norm.contains("tuyen")
+                        || currentProvinces.size() >= 2
+                        || (currentProvinces.size() == 1 && (hasExplicitWeight || merged.appliedCorrection() || normRaw.contains("co ma")))
+                        || (norm.contains("gia ") && (norm.contains("di ") || norm.contains("kg") || norm.contains("van chuyen"))));
 
         if (asksRouteOrQuote || extractedOrder != null) {
-            List<com.superfast.delivery.entity.ProvinceEntity> routeProvinces =
-                    currentProvinces.size() >= 2 ? currentProvinces : inheritedProvinces;
             String origName;
             String destName;
             if (extractedOrder != null) {
                 origName = String.valueOf(extractedOrder.getOrDefault("originProvinceName", "Hà Nội"));
                 destName = String.valueOf(extractedOrder.getOrDefault("destProvinceName", "Đà Nẵng"));
-            } else if (routeProvinces.size() >= 2) {
-                origName = routeProvinces.get(0).getName();
-                destName = routeProvinces.get(routeProvinces.size() - 1).getName();
-            } else if (routeProvinces.size() == 1) {
-                String pName = routeProvinces.get(0).getName();
-                origName = pName;
-                destName = "TP. Hồ Chí Minh".equals(pName) ? "Hà Nội" : "TP. Hồ Chí Minh";
+            } else if (currentProvinces.size() >= 2) {
+                origName = currentProvinces.get(0).getName();
+                destName = currentProvinces.get(currentProvinces.size() - 1).getName();
+            } else if (currentProvinces.size() == 1) {
+                String pName = currentProvinces.get(0).getName();
+                if ("Hà Nội".equals(pName)) {
+                    origName = "Hà Nội";
+                    destName = "TP. Hồ Chí Minh";
+                } else {
+                    origName = "Hà Nội";
+                    destName = pName;
+                }
             } else {
                 origName = "Hà Nội";
                 destName = "Đà Nẵng";
@@ -175,10 +188,10 @@ public class AiChatbotService {
             }
             String cargo = extractedOrder != null
                     ? String.valueOf(extractedOrder.getOrDefault("cargoType", "NORMAL"))
-                    : detectCargoFromText(norm);
+                    : toolService.detectCargoType(norm);
             String speed = extractedOrder != null
                     ? String.valueOf(extractedOrder.getOrDefault("serviceSpeed", "STANDARD"))
-                    : detectSpeedFromText(norm);
+                    : toolService.detectSpeedType(norm);
             double quoteW = extractedOrder != null && extractedOrder.get("actualWeightKg") instanceof Number n
                     ? n.doubleValue()
                     : explicitWeight;
@@ -186,61 +199,68 @@ public class AiChatbotService {
             quoteRes = toolService.estimateShippingFee(origName, destName, quoteW, cargo, speed);
             contextBlock.append("TUYẾN & BÁO GIÁ ĐƯỜNG BỘ: ").append(toJsonSafe(quoteRes)).append("\n");
 
-            if (norm.contains("tuyen") || (currentProvinces.size() >= 2 && extractedOrder == null)) {
+            if (norm.contains("tuyen") && extractedOrder == null) {
                 hubsRes = toolService.searchHubs(destName);
                 contextBlock.append("BƯU CỤC ĐẦU ĐẾN: ").append(toJsonSafe(hubsRes)).append("\n");
             }
         }
 
-        // 4. Hub Search tool (RAM Cache)
-        if (norm.contains("buu cuc") || norm.contains("diem gui") || norm.contains("tram ")
-                || (norm.contains("kho ") && !norm.contains("kho ngoai quan"))) {
+        // 4. Hub Search tool (RAM Cache) — only trigger on actual hub search intent, NOT when "bưu cục" is just inside a delivery address
+        boolean explicitHubQuery = normRaw.contains("tim buu cuc") || normRaw.contains("tra buu cuc")
+                || normRaw.contains("buu cuc o") || normRaw.contains("buu cuc gan") || normRaw.contains("buu cuc nao")
+                || normRaw.contains("danh sach buu cuc") || normRaw.contains("diem gui")
+                || ((normRaw.contains("buu cuc") || normRaw.contains("tram ") || (normRaw.contains("kho ") && !normRaw.contains("kho ngoai quan")))
+                    && extractedOrder == null);
+
+        if (explicitHubQuery) {
             toolsInvoked.add("Tìm bưu cục");
-            String keyword = norm.replace("tim", "").replace("buu cuc", "").replace("diem gui", "").replace("kho", "").replace("o ", "").trim();
-            hubsRes = toolService.searchHubs(keyword.isBlank() ? "Hà Nội" : keyword);
+            String hubSearchArg = !currentProvinces.isEmpty()
+                    ? currentProvinces.get(currentProvinces.size() - 1).getName()
+                    : rawMessage;
+            hubsRes = toolService.searchHubs(hubSearchArg);
             contextBlock.append("BƯU CỤC TÌM THẤY: ").append(toJsonSafe(hubsRes)).append("\n");
         }
 
         // 5. Vehicle Selection & Packaging Guide skill
-        if (norm.contains("chon xe") || norm.contains("loai xe") || norm.contains("xe may") || norm.contains("xe van")
-                || norm.contains("xe tai") || norm.contains("container") || norm.contains("dong goi")
-                || norm.contains("de vo") || norm.contains("cong kenh") || norm.contains("lanh")
-                || norm.contains("quy doi") || norm.contains("the tich") || norm.contains("kich thuoc")
-                || norm.contains("so sanh xe")) {
+        if (normRaw.contains("chon xe") || normRaw.contains("loai xe") || normRaw.contains("xe may") || normRaw.contains("xe van")
+                || normRaw.contains("xe tai") || normRaw.contains("container") || normRaw.contains("dong goi")
+                || normRaw.contains("de vo") || normRaw.contains("cong kenh")
+                || normRaw.contains("quy doi") || normRaw.contains("the tich") || normRaw.contains("kich thuoc")
+                || normRaw.contains("so sanh xe")) {
             toolsInvoked.add("Tư vấn xe & đóng gói");
             double w = hasExplicitWeight ? explicitWeight : 5.0;
-            String cargo = detectCargoFromText(norm);
+            String cargo = toolService.detectCargoType(norm);
             vehiclePkgRes = toolService.compareVehiclesAndPackaging(w, cargo, 0, 0, 0);
             contextBlock.append("TƯ VẤN PHƯƠNG TIỆN & ĐÓNG GÓI: ").append(toJsonSafe(vehiclePkgRes)).append("\n");
         }
 
         // 6. Platform Policies, Discounts, COD, Excel & Support skill
-        if (looksLikePolicyQuestion || (norm.contains("cod") && !looksLikeCreateOrder && !hasExplicitWeight)) {
+        if (looksLikePolicyQuestion || (normRaw.contains("cod") && extractedOrder == null && !hasExplicitWeight)) {
             toolsInvoked.add("Chính sách & hướng dẫn");
-            policyRes = toolService.getPlatformPoliciesAndGuides(message);
+            policyRes = toolService.getPlatformPoliciesAndGuides(rawMessage);
             contextBlock.append("CHÍNH SÁCH & HƯỚNG DẪN SUPER FAST: ").append(toJsonSafe(policyRes)).append("\n");
         }
 
         // 7. Logistics News Search skill (RAM curated articles)
-        if (norm.contains("tin tuc") || norm.contains("bai bao") || norm.contains("ban tin")
-                || norm.contains("kho ngoai quan") || norm.contains("acfta") || norm.contains("phat thai")
-                || norm.contains("lich tet") || norm.contains("cao toc") || norm.contains("thi truong logistics")) {
+        if (normRaw.contains("tin tuc") || normRaw.contains("bai bao") || normRaw.contains("ban tin")
+                || normRaw.contains("kho ngoai quan") || normRaw.contains("acfta") || normRaw.contains("phat thai")
+                || normRaw.contains("lich tet") || normRaw.contains("cao toc") || normRaw.contains("thi truong logistics")) {
             toolsInvoked.add("Tin tức Logistics");
-            String newsQuery = norm.replace("tin tuc", "").replace("moi nhat", "").replace("hom nay", "").replace("ve ", "").trim();
+            String newsQuery = normRaw.replace("tin tuc", "").replace("moi nhat", "").replace("hom nay", "").replace("ve ", "").trim();
             newsRes = toolService.searchLogisticsNews(newsQuery);
             contextBlock.append("TIN TỨC LOGISTICS LIÊN QUAN: ").append(toJsonSafe(newsRes)).append("\n");
         }
 
         // 8. Internal Operations Summary tool (Redis L2, Staff/Admin only)
         if (caller != null && ("ADMIN".equals(caller.getRole()) || "OPERATIONS_STAFF".equals(caller.getRole()))
-                && (norm.contains("bao cao") || norm.contains("thong ke") || norm.contains("cod")
-                || norm.contains("duyet") || norm.contains("cache") || norm.contains("tong quan"))) {
+                && (normRaw.contains("bao cao") || normRaw.contains("thong ke") || normRaw.contains("cod")
+                || normRaw.contains("duyet") || normRaw.contains("cache") || normRaw.contains("tong quan"))) {
             toolsInvoked.add("Thống kê vận hành");
             opsRes = toolService.getOperationsSummary(caller);
             contextBlock.append("TỔNG QUAN VẬN HÀNH: ").append(toJsonSafe(opsRes)).append("\n");
         }
 
-        // Only Super Admin may override or manage chatbot Gemini API keys; never accept client-supplied keys from guests/customers
+        // Only Super Admin may override or manage chatbot Gemini API keys
         boolean isAdminKeyManager = caller != null && "ADMIN".equals(caller.getRole()) && caller.isSuperAdmin();
         if (dynamicApiKey != null && !dynamicApiKey.trim().isBlank() && !isAdminKeyManager) {
             throw new ApiExceptions.ForbiddenException("Chỉ Admin mới có quyền thêm hoặc sửa API Key của Chatbot.");
@@ -253,24 +273,24 @@ public class AiChatbotService {
         String replyText;
         String engineUsed;
         if (!apiKey.isBlank()) {
-            String geminiReply = callGemini(apiKey, cfg.modelName(), historyTurns, message, contextBlock.toString(), caller);
+            String geminiReply = callGemini(apiKey, cfg.modelName(), historyTurns, rawMessage, contextBlock.toString(), caller);
             if (geminiReply != null && !geminiReply.isBlank()) {
                 replyText = geminiReply;
                 engineUsed = "AI_ASSIST";
             } else {
                 replyText = buildLocalGroundedReply(
-                        message, norm, needOrderDetails, extractedOrder, trackRes, quoteRes, hubsRes, opsRes,
+                        rawMessage, normRaw, merged, needOrderDetails, extractedOrder, trackRes, quoteRes, hubsRes, opsRes,
                         vehiclePkgRes, policyRes, newsRes, toolsInvoked, caller);
                 engineUsed = "AI_GROUNDED";
             }
         } else {
             replyText = buildLocalGroundedReply(
-                    message, norm, needOrderDetails, extractedOrder, trackRes, quoteRes, hubsRes, opsRes,
+                    rawMessage, normRaw, merged, needOrderDetails, extractedOrder, trackRes, quoteRes, hubsRes, opsRes,
                     vehiclePkgRes, policyRes, newsRes, toolsInvoked, caller);
             engineUsed = "AI_GROUNDED";
         }
 
-        persistChatTurnPair(sessionKey, message, replyText, engineUsed, toolsInvoked, extractedOrder);
+        persistChatTurnPair(sessionKey, rawMessage, replyText, engineUsed, toolsInvoked, extractedOrder);
         return new AiDtos.AiChatResponse(
                 replyText,
                 engineUsed,
@@ -278,6 +298,140 @@ public class AiChatbotService {
                 extractedOrder,
                 defaultSuggestions(caller)
         );
+    }
+
+    private record ContextMergeResult(String effectiveMessage, boolean appliedCorrection, String correctionNote) {}
+
+    private ContextMergeResult resolveEffectiveMessage(
+            String rawMessage,
+            String normRaw,
+            boolean isBareVagueOrderIntent,
+            List<AiDtos.AiChatTurn> historyTurns) {
+        if (isBareVagueOrderIntent || historyTurns == null || historyTurns.isEmpty()) {
+            return new ContextMergeResult(rawMessage, false, null);
+        }
+
+        var currentProvinces = toolService.detectMentionedProvinces(rawMessage);
+        boolean hasPhone = PHONE_PATTERN.matcher(rawMessage).find();
+        boolean hasWeight = WEIGHT_PATTERN.matcher(rawMessage).find();
+        boolean hasMoney = MONEY_HINT_PATTERN.matcher(rawMessage).find();
+        boolean hasLabeledAddr = normRaw.contains("dia chi") || normRaw.contains("giao tai") || normRaw.contains("nhan tai");
+
+        boolean hasCorrectionCue = normRaw.contains("co ma") || normRaw.contains("chu khong phai")
+                || normRaw.contains("nham roi") || normRaw.contains("sai roi") || normRaw.contains("y minh")
+                || normRaw.contains("y tao") || normRaw.contains("y la")
+                || normRaw.contains("doi thanh") || normRaw.contains("doi lai")
+                || normRaw.contains("sua thanh") || normRaw.contains("sua lai")
+                || normRaw.contains("chuyen sang") || normRaw.contains("chuyen thanh");
+
+        int wordCount = normRaw.isBlank() ? 0 : normRaw.split("\\s+").length;
+        boolean isPartialSlotFragment = wordCount <= 10
+                && !isCreateOrderTurn(rawMessage, normRaw)
+                && (currentProvinces.size() == 1 || hasWeight || hasPhone || hasMoney
+                    || normRaw.contains("hoa toc") || normRaw.contains("goi nhanh") || normRaw.contains("tiet kiem"));
+
+        if (!hasCorrectionCue && !isPartialSlotFragment) {
+            return new ContextMergeResult(rawMessage, false, null);
+        }
+
+        // Find most recent concrete USER turn (ignore assistant text so past bot errors never re-enter context)
+        String priorUserText = null;
+        for (int i = historyTurns.size() - 1; i >= 0; i--) {
+            AiDtos.AiChatTurn turn = historyTurns.get(i);
+            if (!"user".equalsIgnoreCase(turn.role()) || turn.content() == null) continue;
+            String candidate = turn.content().trim();
+            if (candidate.equalsIgnoreCase(rawMessage)) continue;
+            String normCand = normalize(candidate);
+            if (isBareCreateOrderIntent(candidate, normCand)) continue;
+            boolean candConcrete = !toolService.detectMentionedProvinces(candidate).isEmpty()
+                    || PHONE_PATTERN.matcher(candidate).find()
+                    || WEIGHT_PATTERN.matcher(candidate).find();
+            if (candConcrete) {
+                priorUserText = candidate;
+                break;
+            }
+        }
+        if (priorUserText == null) {
+            return new ContextMergeResult(rawMessage, false, null);
+        }
+
+        // If user is correcting destination/origin province ("Phan thiết cơ mà", "đến Nha Trang nhé", "từ Đà Nẵng")
+        if (currentProvinces.size() == 1) {
+            ProvinceEntity replacement = currentProvinces.get(0);
+            List<ProvinceEntity> priorProvinces = toolService.detectMentionedProvinces(priorUserText);
+            boolean explicitOriginOnly = Pattern.compile("\\b(?:tu|di tu|gui tu)\\b").matcher(normRaw).find()
+                    && !Pattern.compile("\\b(?:den|vao|toi|co ma)\\b").matcher(normRaw).find();
+
+            String origName;
+            String destName;
+            if (explicitOriginOnly) {
+                origName = replacement.getName();
+                destName = priorProvinces.size() >= 2
+                        ? priorProvinces.get(priorProvinces.size() - 1).getName()
+                        : (!priorProvinces.isEmpty() && !priorProvinces.get(0).getId().equals(replacement.getId())
+                            ? priorProvinces.get(0).getName()
+                            : "TP. Hồ Chí Minh");
+            } else {
+                origName = !priorProvinces.isEmpty()
+                        ? priorProvinces.get(0).getName()
+                        : ("Hà Nội".equals(replacement.getName()) ? "TP. Hồ Chí Minh" : "Hà Nội");
+                destName = replacement.getName();
+            }
+
+            // Strip only the old directional route phrase ("từ A đến B"), keeping single-line package/receiver details intact
+            String strippedPrior = priorUserText.replaceAll(
+                    "(?i)(?:t[ừu]|tu|tuy[ếe]n|g[ửu]i\\s*t[ừu]|[đd]i\\s*t[ừu])\\s+[\\p{L}0-9.\\-\\s]{2,32}?\\s+(?:[đd][ếe]n|den|v[àa]o|vao|t[ớo]i|toi|->|→)\\s+(?:tp\\.?\\s*)?[\\p{L}.\\-\\s]{2,32}?(?=\\s*(?:\\d|kh[áa]ch|ng[ưu][ờo]i|cho\\b|[đd][ịi]a\\s*ch[ỉi]|h[àa]ng\\b|cod\\b|c[ọo]c\\b|,|;|$|\\n))",
+                    ""
+            ).trim();
+            String prefix = (isCreateOrderTurn(priorUserText, normalize(priorUserText)) ? "tạo đơn từ " : "tuyến từ ")
+                    + origName + " đến " + destName;
+            String combined = (prefix + "\n" + strippedPrior + "\n" + rawMessage).trim();
+            String note = explicitOriginOnly
+                    ? "Đã cập nhật điểm đi thành " + origName + " theo yêu cầu của bạn:"
+                    : "Đã cập nhật điểm đến thành " + destName + " (" + rawMessage + "):";
+            return new ContextMergeResult(combined, true, note);
+        }
+
+        if (currentProvinces.isEmpty() && (hasWeight || hasPhone || hasMoney || hasLabeledAddr
+                || normRaw.contains("hoa toc") || normRaw.contains("nhanh") || normRaw.contains("tiet kiem"))) {
+            return new ContextMergeResult(priorUserText + "\n" + rawMessage, hasCorrectionCue, hasCorrectionCue ? "Đã cập nhật thông tin đơn theo yêu cầu của bạn:" : null);
+        }
+
+        return new ContextMergeResult(rawMessage, false, null);
+    }
+
+    private boolean isBareCreateOrderIntent(String raw, String norm) {
+        boolean mentionsOrder = norm.contains("tao don") || norm.contains("muon gui hang")
+                || norm.contains("dat don") || norm.contains("len don");
+        if (!mentionsOrder) return false;
+        boolean hasAnySlot = !toolService.detectMentionedProvinces(raw).isEmpty()
+                || PHONE_PATTERN.matcher(raw).find()
+                || WEIGHT_PATTERN.matcher(raw).find()
+                || MONEY_HINT_PATTERN.matcher(raw).find()
+                || norm.contains("dia chi")
+                || norm.contains("cho anh")
+                || norm.contains("cho chi")
+                || WAYBILL_PATTERN.matcher(raw).find();
+        return !hasAnySlot;
+    }
+
+    private boolean isCreateOrderTurn(String raw, String norm) {
+        if (norm.contains("tra don") || norm.contains("huy don") || norm.contains("sua don") || WAYBILL_PATTERN.matcher(raw).find()) {
+            if (!PHONE_PATTERN.matcher(raw).find()) {
+                return false;
+            }
+        }
+        return norm.contains("tao don")
+                || norm.contains("gui hang")
+                || norm.contains("giao gap")
+                || norm.contains("tach don")
+                || norm.contains("boc tach")
+                || norm.contains("len don")
+                || norm.contains("dat don")
+                || norm.contains("don tu ")
+                || norm.contains("don di ")
+                || PHONE_PATTERN.matcher(raw).find()
+                || (WEIGHT_PATTERN.matcher(raw).find() && (norm.contains("dia chi") || norm.contains("nguoi nhan")));
     }
 
     private String callGemini(
@@ -444,6 +598,7 @@ public class AiChatbotService {
     private String buildLocalGroundedReply(
             String rawMessage,
             String norm,
+            ContextMergeResult merged,
             boolean needOrderDetails,
             Map<String, Object> extractedOrder,
             Map<String, Object> trackRes,
@@ -458,10 +613,10 @@ public class AiChatbotService {
         if (needOrderDetails) {
             return "Mình sẵn sàng hỗ trợ bạn tạo đơn nhanh! Hiện bạn chưa cung cấp thông tin kiện hàng.\n\n"
                     + "Bạn chỉ cần nhắn theo mẫu tự nhiên gồm:\n"
-                    + "• Tuyến Tỉnh/TP đi → đến (VD: Hà Nội đi TP. Hồ Chí Minh)\n"
+                    + "• Tuyến Tỉnh/TP đi → đến (VD: Hà Nội đi Phan Thiết / Bình Thuận)\n"
                     + "• Khối lượng (kg), loại hàng & gói tốc độ (nếu có)\n"
                     + "• Địa chỉ, tên và SĐT người nhận + COD (nếu thu hộ)\n\n"
-                    + "Ví dụ: \"Gửi 5kg hàng dễ vỡ từ Hà Nội vào 120 Lê Lợi TP. Hồ Chí Minh cho anh Nam 0987654321 COD 1tr2\"";
+                    + "Ví dụ: \"Đơn từ Hà Nội đến Phan Thiết, SĐT 0827523505, địa chỉ trung tâm Phan Thiết, 5kg, chuẩn, COD 1tr2\"";
         }
         if (toolsInvoked.isEmpty()) {
             boolean isGreeting = norm.matches("^(?:xin chao|chao|hello|hi|hey|alo|ban la ai|ban lam duoc gi).*");
@@ -469,21 +624,27 @@ public class AiChatbotService {
                 return "Chào bạn! Mình là Trợ lý AI Super Fast Delivery.\n\n"
                         + "Mình hỗ trợ bạn được ngay:\n"
                         + "• Tra cứu hành trình vận đơn (VD: \"Tra đơn SFD-2612-80005\")\n"
-                        + "• Tra tuyến đường & ước tính 4 gói cước giữa 63 Tỉnh/TP (VD: \"Tuyến Hà Nội đến Hồ Chí Minh 10kg\")\n"
-                        + "• Tạo đơn nhanh bằng tin nhắn tự nhiên\n"
+                        + "• Tra tuyến đường & ước tính 4 gói cước giữa 63 Tỉnh/TP (hỗ trợ cả TP/thị xã như Phan Thiết, Nha Trang, Đà Lạt...)\n"
+                        + "• Tạo đơn nhanh bằng tin nhắn tự nhiên nhiều dòng\n"
                         + "• Tìm bưu cục gần nhất, tư vấn 5 loại xe & đóng gói hàng hóa\n"
                         + "• Giải đáp chính sách Shop/B2B, COD, hoàn hàng và tin tức Logistics";
             }
             return "Mình đã tiếp nhận nội dung \"" + rawMessage + "\". Để hỗ trợ chính xác nhất, bạn có thể nhắn rõ nhu cầu như:\n"
-                    + "• \"Tuyến Hà Nội đến Hồ Chí Minh 10kg\"\n"
+                    + "• \"Tuyến Hà Nội đến Hồ Chí Minh 10kg\" hoặc \"Tuyến Hà Nội đến Phan Thiết\"\n"
                     + "• \"Tạo đơn 3kg từ Hà Nội vào 123 Lê Duẩn Đà Nẵng cho anh Nam 0987654321 COD 1tr2\"\n"
-                    + "• \"Tra đơn SFD-2612-80005\" hoặc \"Tìm bưu cục Đà Nẵng\"\n"
+                    + "• \"Tra đơn SFD-2612-80005\" hoặc \"Tìm bưu cục Phan Thiết\"\n"
                     + "• \"Tư vấn chọn xe & đóng gói hàng dễ vỡ\" hoặc \"Chính sách chiết khấu Shop\"";
         }
         StringBuilder sb = new StringBuilder();
+        if (merged.appliedCorrection() && merged.correctionNote() != null) {
+            sb.append("🔄 ").append(merged.correctionNote()).append("\n\n");
+        }
         if (extractedOrder != null) {
             boolean hasPhone = Boolean.TRUE.equals(extractedOrder.get("hasPhone"));
             boolean hasStreet = Boolean.TRUE.equals(extractedOrder.get("hasStreetAddress"));
+            long depositAmt = extractedOrder.get("depositAmount") instanceof Number dn ? dn.longValue() : 0L;
+            long codAmt = extractedOrder.get("codAmount") instanceof Number cn ? cn.longValue() : 0L;
+
             sb.append("📝 Đã bóc tách thông tin vận đơn đường bộ:\n")
                     .append("• Tuyến: ").append(extractedOrder.get("originProvinceName")).append(" → ").append(extractedOrder.get("destProvinceName")).append("\n")
                     .append("• Người nhận: ").append(extractedOrder.get("receiverName"))
@@ -492,7 +653,16 @@ public class AiChatbotService {
                     .append(hasStreet ? "" : " (Bạn có thể bổ sung số nhà/đường)").append("\n")
                     .append("• Hàng hóa: ").append(extractedOrder.get("actualWeightKg")).append(" kg • ").append(extractedOrder.get("cargoType"))
                     .append(" • Tốc độ: ").append(extractedOrder.get("serviceSpeed"))
-                    .append(" • COD: ").append(formatVndNumber(extractedOrder.get("codAmount"))).append("\n\n");
+                    .append(" • Xe gợi ý: ").append(extractedOrder.get("vehicleType")).append("\n");
+            if (depositAmt > 0 && codAmt == 0) {
+                sb.append("• Cọc trước: ").append(formatVndNumber(depositAmt))
+                        .append(" • COD thu hộ: 0 ₫ (Nếu phần còn lại cần thu hộ, bạn nhắn thêm \"COD ...\")\n\n");
+            } else if (depositAmt > 0) {
+                sb.append("• Cọc trước: ").append(formatVndNumber(depositAmt))
+                        .append(" • COD thu hộ: ").append(formatVndNumber(codAmt)).append("\n\n");
+            } else {
+                sb.append("• COD thu hộ: ").append(formatVndNumber(codAmt)).append("\n\n");
+            }
         }
         if (trackRes != null) {
             boolean found = Boolean.TRUE.equals(trackRes.get("found"));
@@ -613,55 +783,7 @@ public class AiChatbotService {
         }
     }
 
-    private List<com.superfast.delivery.entity.ProvinceEntity> resolveInheritedProvinces(
-            List<com.superfast.delivery.entity.ProvinceEntity> current,
-            List<AiDtos.AiChatTurn> historyTurns) {
-        if (current.size() >= 2) return current;
-        if (historyTurns == null || historyTurns.isEmpty()) return current;
-        for (int i = historyTurns.size() - 1; i >= Math.max(0, historyTurns.size() - 6); i--) {
-            AiDtos.AiChatTurn turn = historyTurns.get(i);
-            if (turn.content() == null) continue;
-            var found = toolService.detectMentionedProvinces(turn.content());
-            if (found.size() >= 2) {
-                return found;
-            }
-        }
-        return current;
-    }
-
-    private String enrichMessageWithInheritedRoute(
-            String message,
-            List<com.superfast.delivery.entity.ProvinceEntity> currentProvinces,
-            List<com.superfast.delivery.entity.ProvinceEntity> inheritedProvinces) {
-        if (currentProvinces.size() >= 2 || inheritedProvinces.size() < 2) {
-            return message;
-        }
-        return message + " từ " + inheritedProvinces.get(0).getName()
-                + " đến " + inheritedProvinces.get(inheritedProvinces.size() - 1).getName();
-    }
-
-    private String detectCargoFromText(String norm) {
-        if (norm.contains("de vo") || norm.contains("my pham") || norm.contains("thuy tinh")) return "FRAGILE";
-        if (norm.contains("lanh") || norm.contains("thuc pham")) return "COLD_CHAIN";
-        if (norm.contains("cong kenh") || norm.contains("qua kho")) return "BULKY";
-        if (norm.contains("gia tri cao") || norm.contains("laptop") || norm.contains("dien thoai")) return "HIGH_VALUE";
-        return "NORMAL";
-    }
-
-    private String detectSpeedFromText(String norm) {
-        if (norm.contains("hoa toc") || norm.contains("gap")) return "EXPRESS";
-        if (norm.contains("nhanh")) return "FAST";
-        if (norm.contains("tiet kiem") || norm.contains("cham")) return "ECONOMY";
-        return "STANDARD";
-    }
-
     private static String normalize(String input) {
-        if (input == null) return "";
-        return Normalizer.normalize(input, Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+", "")
-                .replace('đ', 'd')
-                .replace('Đ', 'd')
-                .toLowerCase()
-                .trim();
+        return ProvinceAliasMatcher.normalize(input);
     }
 }

@@ -65,5 +65,82 @@ describe('AI Vietnamese Logistics NLP Parser & Offline Grounding', () => {
     });
     expect(vagueOrderRes.extractedOrder).toBeNull();
     expect(vagueOrderRes.reply).toContain('Tỉnh đi → Tỉnh đến');
+
+    const bareQuestionRes = runOfflineAiChatFallback('t muốn tạo đon ư', {
+      provinces: seed.provinces,
+      hubs: seed.hubs,
+      orders: seed.orders,
+      history: [{ role: 'user', content: 'tuyến hà nội đến hồ chí minh' }],
+    });
+    expect(bareQuestionRes.extractedOrder).toBeNull();
+    expect(bareQuestionRes.reply).not.toContain('Hà Nội → TP. Hồ Chí Minh');
+  });
+
+  it('extracts multi-line Vietnamese order with city/typo aliases (Phan Thiến/Phan Thiết), hub address, 200kg, and deposit vs COD cleanly', () => {
+    const seed = createInitialSeedState();
+    const prompt = [
+      'đơn từ Hà Nội đến Phan Thiến',
+      'khách nhạn có số điện thoại 0827523505',
+      'địa chỉ nhận là trung tâm bưu cục của Phan Thiết',
+      'Hàng hóa 200kg',
+      'gia hàng chuẩn',
+      'cọc trước 2 triệu',
+    ].join('\n');
+
+    const parsed = parseOrderFromTextLocal(prompt, PROVINCES_63);
+    expect(parsed.originProvinceId).toBe('prov-hn');
+    expect(parsed.destProvinceId).toBe('prov-bth');
+    expect(parsed.destProvinceName).toBe('Bình Thuận');
+    expect(parsed.receiverPhone).toBe('0827523505');
+    expect(parsed.receiverAddress).toContain('Trung tâm bưu cục của Phan Thiết');
+    expect(parsed.actualWeightKg).toBe(200);
+    expect(parsed.cargoType).toBe('NORMAL');
+    expect(parsed.serviceSpeed).toBe('STANDARD');
+    expect(parsed.vehicleType).toBe('VAN');
+    expect(parsed.depositAmount).toBe(2_000_000);
+    expect(parsed.codAmount).toBe(0);
+
+    const chatRes = runOfflineAiChatFallback(prompt, {
+      provinces: seed.provinces,
+      hubs: seed.hubs,
+      orders: seed.orders,
+    });
+    expect(chatRes.toolsInvoked).toContain('Bóc tách tạo đơn');
+    expect(chatRes.extractedOrder).not.toBeNull();
+    expect(chatRes.reply).toContain('Bình Thuận');
+    expect(chatRes.reply).not.toContain('HIGH_VALUE');
+    expect(chatRes.reply).not.toContain('0 điểm phù hợp');
+  });
+
+  it('handles multi-turn correction ("Phan thiết cơ mà") and 63-province cities without false Vinh Long -> Nghe An collision', () => {
+    const seed = createInitialSeedState();
+    const corrected = runOfflineAiChatFallback('Phan thiết cơ mà', {
+      provinces: seed.provinces,
+      hubs: seed.hubs,
+      orders: seed.orders,
+      history: [
+        {
+          role: 'user',
+          content: 'đơn từ Hà Nội đến TP. Hồ Chí Minh 200kg sđt 0827523505',
+        },
+        {
+          role: 'assistant',
+          content: 'Tuyến Hà Nội → TP. Hồ Chí Minh',
+        },
+      ],
+    });
+    expect(corrected.toolsInvoked).toContain('Bóc tách tạo đơn');
+    expect(corrected.extractedOrder?.originProvinceId).toBe('prov-hn');
+    expect(corrected.extractedOrder?.destProvinceId).toBe('prov-bth');
+    expect(corrected.extractedOrder?.actualWeightKg).toBe(200);
+
+    expect(parseOrderFromTextLocal('từ Đà Lạt đi Nha Trang 5kg', PROVINCES_63)).toMatchObject({
+      originProvinceId: 'prov-ld',
+      destProvinceId: 'prov-kh',
+    });
+    expect(parseOrderFromTextLocal('gửi hàng từ Vĩnh Long ra Phú Quốc 10kg', PROVINCES_63)).toMatchObject({
+      originProvinceId: 'prov-vl',
+      destProvinceId: 'prov-kg',
+    });
   });
 });

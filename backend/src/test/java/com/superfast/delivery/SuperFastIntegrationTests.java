@@ -379,6 +379,87 @@ class SuperFastIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
 
+        // Bare "t muốn tạo đon ư" after a previous route turn MUST ask for details without hallucinating an extracted order
+        mockMvc.perform(post("/api/ai/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "sessionId", "test-session-nlu",
+                                "message", "tuyến Hà Nội đến TP. Hồ Chí Minh"
+                        ))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/ai/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "sessionId", "test-session-nlu",
+                                "message", "t muốn tạo đon ư"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.extractedOrder").doesNotExist())
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("chưa cung cấp")));
+
+        // Multi-line Phan Thiến -> Bình Thuận 200kg order with phone label & deposit resolves accurately
+        String multilineOrder = String.join("\n",
+                "đơn từ Hà Nội đến Phan Thiến",
+                "khách nhạn có số điện thoại 0827523505",
+                "địa chỉ nhận là trung tâm bưu cục của Phan Thiết",
+                "Hàng hóa 200kg",
+                "gia hàng chuẩn",
+                "cọc trước 2 triệu"
+        );
+        mockMvc.perform(post("/api/ai/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "sessionId", "test-session-nlu",
+                                "message", multilineOrder
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.extractedOrder.originProvinceName").value("Hà Nội"))
+                .andExpect(jsonPath("$.extractedOrder.destProvinceName").value("Bình Thuận"))
+                .andExpect(jsonPath("$.extractedOrder.receiverPhone").value("0827523505"))
+                .andExpect(jsonPath("$.extractedOrder.actualWeightKg").value(200.0))
+                .andExpect(jsonPath("$.extractedOrder.cargoType").value("NORMAL"))
+                .andExpect(jsonPath("$.extractedOrder.serviceSpeed").value("STANDARD"))
+                .andExpect(jsonPath("$.extractedOrder.vehicleType").value("VAN"))
+                .andExpect(jsonPath("$.extractedOrder.depositAmount").value(2000000))
+                .andExpect(jsonPath("$.toolsInvoked", org.hamcrest.Matchers.hasItem("Bóc tách tạo đơn")))
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Bình Thuận")))
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("0 điểm phù hợp"))));
+
+        // Follow-up correction "Phan thiết cơ mà" updates prior HCM order to Binh Thuan seamlessly
+        mockMvc.perform(post("/api/ai/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "sessionId", "test-session-correction",
+                                "message", "đơn từ Hà Nội đến TP. Hồ Chí Minh 200kg sđt 0827523505"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.extractedOrder.destProvinceName").value("TP. Hồ Chí Minh"));
+
+        mockMvc.perform(post("/api/ai/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "sessionId", "test-session-correction",
+                                "message", "Phan thiết cơ mà"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.extractedOrder.originProvinceName").value("Hà Nội"))
+                .andExpect(jsonPath("$.extractedOrder.destProvinceName").value("Bình Thuận"))
+                .andExpect(jsonPath("$.extractedOrder.actualWeightKg").value(200.0))
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Bình Thuận")));
+
+        // Hub lookup by city name "Tìm bưu cục Phan Thiết" returns Bình Thuận L1 RAM hubs
+        mockMvc.perform(post("/api/ai/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "sessionId", "test-session-hub-pt",
+                                "message", "Tìm bưu cục Phan Thiết"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.toolsInvoked", org.hamcrest.Matchers.hasItem("Tìm bưu cục")))
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Bình Thuận")))
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("0 điểm phù hợp"))));
+
         // MCP JSON-RPC 2.0 protocol endpoints (now exposes 8 logistics tools/skills)
         mockMvc.perform(post("/api/mcp")
                         .contentType(MediaType.APPLICATION_JSON)

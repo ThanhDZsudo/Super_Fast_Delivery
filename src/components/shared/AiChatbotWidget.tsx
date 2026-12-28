@@ -342,6 +342,10 @@ export function AiChatbotWidget() {
         hubs: state.hubs,
         orders: state.orders,
         newsArticles: state.newsArticles,
+        history: priorTurns.map((t) => ({
+          role: t.role === 'user' ? 'user' : 'assistant',
+          content: t.content,
+        })),
       });
       setMessages((prev) => [
         ...prev,
@@ -365,8 +369,20 @@ export function AiChatbotWidget() {
     if (parsed.actualWeightKg) params.set('weight', String(parsed.actualWeightKg));
     if (parsed.serviceSpeed) params.set('speed', String(parsed.serviceSpeed));
     if (parsed.vehicleType) params.set('vehicle', String(parsed.vehicleType));
-    if (parsed.receiverName) params.set('receiverName', String(parsed.receiverName));
-    if (parsed.receiverPhone) params.set('receiverPhone', String(parsed.receiverPhone));
+    if (
+      parsed.receiverName &&
+      parsed.hasReceiverName !== false &&
+      String(parsed.receiverName) !== 'Khách nhận hàng'
+    ) {
+      params.set('receiverName', String(parsed.receiverName));
+    }
+    if (
+      parsed.receiverPhone &&
+      parsed.hasPhone !== false &&
+      String(parsed.receiverPhone) !== '0987654321'
+    ) {
+      params.set('receiverPhone', String(parsed.receiverPhone));
+    }
     if (parsed.receiverAddress) params.set('receiverAddress', String(parsed.receiverAddress));
     if (parsed.cargoType) params.set('cargoType', String(parsed.cargoType));
     if (parsed.codAmount) params.set('codAmount', String(parsed.codAmount));

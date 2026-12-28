@@ -20,6 +20,7 @@ public class RateLimitService {
     private final int bulkImportPerMin;
     private final int registerPerMin;
     private final int forgotPasswordPerMin;
+    private final int aiChatPerMin;
 
     private final Map<String, Deque<Long>> memoryBuckets = new ConcurrentHashMap<>();
 
@@ -28,12 +29,14 @@ public class RateLimitService {
             @Value("${app.rate-limit.single-order-per-min:5}") int singleOrderPerMin,
             @Value("${app.rate-limit.bulk-import-per-min:2}") int bulkImportPerMin,
             @Value("${app.rate-limit.register-per-min:10}") int registerPerMin,
-            @Value("${app.rate-limit.forgot-password-per-min:5}") int forgotPasswordPerMin) {
+            @Value("${app.rate-limit.forgot-password-per-min:5}") int forgotPasswordPerMin,
+            @Value("${app.rate-limit.ai-chat-per-min:60}") int aiChatPerMin) {
         this.redisTemplate = redisTemplate;
         this.singleOrderPerMin = singleOrderPerMin;
         this.bulkImportPerMin = bulkImportPerMin;
         this.registerPerMin = registerPerMin;
         this.forgotPasswordPerMin = forgotPasswordPerMin;
+        this.aiChatPerMin = aiChatPerMin;
     }
 
     public void checkSingleOrderLimit(String customerId) {
@@ -65,6 +68,14 @@ public class RateLimitService {
                 "rl:auth:forgot:" + (key == null ? "unknown" : key),
                 forgotPasswordPerMin,
                 "Bạn đã yêu cầu gửi/kiểm tra mã OTP quá nhiều lần. Vui lòng thử lại sau 1 phút."
+        );
+    }
+
+    public void checkAiChatLimit(String key) {
+        consumeOrThrow(
+                "rl:ai:chat:" + (key == null || key.isBlank() ? "unknown" : key),
+                aiChatPerMin,
+                "Bạn đang nhắn tin với Trợ lý AI quá nhanh. Vui lòng thử lại sau giây lát."
         );
     }
 

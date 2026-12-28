@@ -58,7 +58,14 @@ public class AiController {
             @RequestHeader(value = "X-Gemini-Api-Key", required = false) String dynamicApiKey,
             @Valid @RequestBody AiDtos.AiChatRequest req,
             HttpServletRequest httpReq) {
-        rateLimitService.checkRegisterIpLimit(httpReq.getRemoteAddr());
+        String forwardedFor = httpReq.getHeader("X-Forwarded-For");
+        String clientIp = (forwardedFor != null && !forwardedFor.isBlank())
+                ? forwardedFor.split(",")[0].trim()
+                : httpReq.getRemoteAddr();
+        String chatLimitKey = principal != null
+                ? "user:" + principal.getId()
+                : "guest:" + clientIp + ":" + (req.sessionId() != null ? req.sessionId() : "default");
+        rateLimitService.checkAiChatLimit(chatLimitKey);
         return ResponseEntity.ok(aiChatbotService.chat(req, principal, dynamicApiKey));
     }
 
