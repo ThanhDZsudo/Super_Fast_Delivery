@@ -35,6 +35,7 @@ import {
 import { buildVietnamCorridorPolyline } from '../../data/vietnamMapGeo';
 import { OrderStatusBadge, ToneBadge } from '../../components/ui/StatusBadge';
 import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
+import { useRealRoadPolyline } from '../../hooks/useRealRoadRoutes';
 import {
   backendApi,
   type PublicTrackingResponseDto,
@@ -192,16 +193,31 @@ export function WaybillTrackingPage() {
 
   const isLocalOrder = originProv.id === destProv.id;
   const poly = driverChosenLeg?.selectedPolyline;
-  const mapOriginPoint: [number, number] =
+  const rawOriginLng =
+    poly && poly.length >= 2 ? poly[0][0] : originProv.centerLng;
+  const rawOriginLat =
+    poly && poly.length >= 2 ? poly[0][1] : originProv.centerLat;
+  const rawDestLng =
     poly && poly.length >= 2
-      ? poly[0]
-      : [originProv.centerLng, originProv.centerLat];
-  const mapDestPoint: [number, number] =
-    poly && poly.length >= 2
-      ? poly[poly.length - 1]
+      ? poly[poly.length - 1][0]
       : isLocalOrder
-        ? [activeOrder.receiverLng, activeOrder.receiverLat]
-        : [destProv.centerLng, destProv.centerLat];
+        ? activeOrder.receiverLng
+        : destProv.centerLng;
+  const rawDestLat =
+    poly && poly.length >= 2
+      ? poly[poly.length - 1][1]
+      : isLocalOrder
+        ? activeOrder.receiverLat
+        : destProv.centerLat;
+
+  const mapOriginPoint = useMemo<[number, number]>(
+    () => [rawOriginLng, rawOriginLat],
+    [rawOriginLng, rawOriginLat],
+  );
+  const mapDestPoint = useMemo<[number, number]>(
+    () => [rawDestLng, rawDestLat],
+    [rawDestLng, rawDestLat],
+  );
 
   const mapOriginName = isLocalOrder
     ? (driverChosenLeg?.fromLabel.split('—')[0].trim() || `Điểm gửi (${originProv.name})`)
@@ -210,13 +226,20 @@ export function WaybillTrackingPage() {
     ? (driverChosenLeg?.district || activeOrder.receiverAddress.split(',').slice(-2, -1)[0]?.trim() || destProv.name)
     : destProv.name;
 
-  const activeCorridorPolyline = useMemo(() => {
+  const baseCorridorPolyline = useMemo(() => {
     if (poly && poly.length >= 2) return poly;
     if (isLocalOrder) {
       return [mapOriginPoint, mapDestPoint];
     }
     return buildVietnamCorridorPolyline(mapOriginPoint, mapDestPoint, 'CT01');
   }, [poly, isLocalOrder, mapOriginPoint, mapDestPoint]);
+
+  const activeCorridorPolyline = useRealRoadPolyline(
+    mapOriginPoint,
+    mapDestPoint,
+    baseCorridorPolyline,
+    'CT01',
+  );
 
   const liveTelemetry = useMemo(
     () => computeLiveTrackingTelemetry(activeOrder, activeCorridorPolyline, nowMs),

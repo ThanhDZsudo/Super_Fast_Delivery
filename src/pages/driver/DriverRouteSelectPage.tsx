@@ -15,6 +15,7 @@ import { VEHICLE_LABELS } from '../../domain/pricing';
 import { formatVnd } from '../../utils/format';
 import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
 import { ToneBadge } from '../../components/ui/StatusBadge';
+import { useRealRoadRouteOptions } from '../../hooks/useRealRoadRoutes';
 
 export function DriverRouteSelectPage() {
   const { legId } = useParams();
@@ -33,10 +34,12 @@ export function DriverRouteSelectPage() {
     state.provinces.find((p) => p.id === (leg?.toProvinceId ?? 'prov-dn')) ??
     state.provinces[2];
 
-  const routes = useMemo(() => {
+  const baseRoutes = useMemo(() => {
     const isLocal = originProv.id === destProv.id;
     return generateAlternativeRoutes(originProv, destProv, isLocal);
   }, [originProv, destProv]);
+
+  const routes = useRealRoadRouteOptions(baseRoutes);
 
   const [selectedRouteId, setSelectedRouteId] = useState<string>(
     routes[0]?.id ?? 'rt-1',

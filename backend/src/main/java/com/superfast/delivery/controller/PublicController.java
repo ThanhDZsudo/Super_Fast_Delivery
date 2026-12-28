@@ -10,11 +10,13 @@ import com.superfast.delivery.service.DynamicRedisCacheService;
 import com.superfast.delivery.service.HomepageContentService;
 import com.superfast.delivery.service.OrderLifecycleService;
 import com.superfast.delivery.service.ReferenceCatalogService;
+import com.superfast.delivery.service.RoadRoutingService;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
@@ -36,6 +38,7 @@ public class PublicController {
     private final ShipmentLegRepository legRepository;
     private final OrderStatusHistoryRepository historyRepository;
     private final OrderLifecycleService orderLifecycleService;
+    private final RoadRoutingService roadRoutingService;
 
     public PublicController(
             ReferenceCatalogService referenceCatalogService,
@@ -44,7 +47,8 @@ public class PublicController {
             OrderRepository orderRepository,
             ShipmentLegRepository legRepository,
             OrderStatusHistoryRepository historyRepository,
-            OrderLifecycleService orderLifecycleService) {
+            OrderLifecycleService orderLifecycleService,
+            RoadRoutingService roadRoutingService) {
         this.referenceCatalogService = referenceCatalogService;
         this.homepageContentService = homepageContentService;
         this.dynamicRedisCacheService = dynamicRedisCacheService;
@@ -52,6 +56,7 @@ public class PublicController {
         this.legRepository = legRepository;
         this.historyRepository = historyRepository;
         this.orderLifecycleService = orderLifecycleService;
+        this.roadRoutingService = roadRoutingService;
     }
 
     @GetMapping("/bootstrap")
@@ -157,6 +162,25 @@ public class PublicController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(payload);
+    }
+
+    @GetMapping("/routing/road")
+    public ResponseEntity<Map<String, Object>> resolveRoadRoute(
+            @RequestParam double originLng,
+            @RequestParam double originLat,
+            @RequestParam double destLng,
+            @RequestParam double destLat,
+            @RequestParam(defaultValue = "CT01") String variant) {
+        Map<String, Object> route = roadRoutingService.resolveRoadRoute(
+                originLng,
+                originLat,
+                destLng,
+                destLat,
+                variant
+        );
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(12, TimeUnit.HOURS).cachePublic())
+                .body(route);
     }
 
     private static String maskPhone(String phone) {

@@ -30,6 +30,7 @@ import { formatDateTimeVi, formatVnd, maskPhone } from '../../utils/format';
 import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
 import { VietnamHubMap } from '../../components/maps/VietnamHubMap';
 import { buildVietnamCorridorPolyline } from '../../data/vietnamMapGeo';
+import { useRealRoadPolyline } from '../../hooks/useRealRoadRoutes';
 import { computeLiveTrackingTelemetry, computeOrderArrivalAssessment } from '../../domain/trackingTelemetry';
 import {
   extractDistrictsForProvince,
@@ -319,11 +320,18 @@ export function HomePage() {
         .slice(0, 4),
     [state.statusHistories, trackedOrder.id],
   );
-  const trackedPolyline = useMemo(
+  const baseTrackedPolyline = useMemo(
     () =>
       driverChosenLeg?.selectedPolyline ??
       buildVietnamCorridorPolyline(trackedOriginPoint, trackedDestPoint, 'CT01'),
     [driverChosenLeg?.selectedPolyline, trackedOriginPoint, trackedDestPoint],
+  );
+  const trackedPolyline = useRealRoadPolyline(
+    trackedOriginPoint,
+    trackedDestPoint,
+    baseTrackedPolyline,
+    'CT01',
+    lookupTab === 'TRACKING',
   );
   const trackedTelemetry = useMemo(
     () => computeLiveTrackingTelemetry(trackedOrder, trackedPolyline, liveNowMs),

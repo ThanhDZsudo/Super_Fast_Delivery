@@ -104,7 +104,7 @@ public class DynamicRedisCacheService {
 
     public void clearAllCaches(ReferenceCatalogService catalogService) {
         catalogService.evictAllReferenceCaches();
-        for (String name : java.util.List.of(CacheConfig.CACHE_BANNERS_RAM, CacheConfig.CACHE_NEWS_RAM)) {
+        for (String name : java.util.List.of(CacheConfig.CACHE_BANNERS_RAM, CacheConfig.CACHE_NEWS_RAM, CacheConfig.CACHE_ROAD_ROUTES_RAM)) {
             org.springframework.cache.Cache c = cacheManager.getCache(name);
             if (c != null) c.clear();
         }
@@ -136,7 +136,8 @@ public class DynamicRedisCacheService {
                 CacheConfig.CACHE_SURCHARGES_RAM,
                 CacheConfig.CACHE_AI_CONFIG_RAM,
                 CacheConfig.CACHE_BANNERS_RAM,
-                CacheConfig.CACHE_NEWS_RAM)) {
+                CacheConfig.CACHE_NEWS_RAM,
+                CacheConfig.CACHE_ROAD_ROUTES_RAM)) {
             org.springframework.cache.Cache springCache = cacheManager.getCache(name);
             if (springCache instanceof CaffeineCache cc) {
                 Cache<Object, Object> nativeCache = cc.getNativeCache();

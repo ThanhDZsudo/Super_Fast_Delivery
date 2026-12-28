@@ -830,6 +830,62 @@ class SuperFastIntegrationTests {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    @Order(11)
+    void publicRoadRoutingResolvesRealInlandVietnamCorridorsAndCachesIntoL1AndL2() throws Exception {
+        // Long North-Central corridor (HN -> DN) snaps cleanly along CT01/QL1A/HCM inside Vietnam
+        for (String variant : List.of("CT01", "QL1A", "HCM")) {
+            MvcResult routeRes = mockMvc.perform(get("/api/public/routing/road")
+                            .param("originLng", "105.8542")
+                            .param("originLat", "21.0285")
+                            .param("destLng", "108.2022")
+                            .param("destLat", "16.0544")
+                            .param("variant", variant))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.points.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(3)))
+                    .andExpect(jsonPath("$.distanceKm").value(org.hamcrest.Matchers.greaterThan(400.0)))
+                    .andExpect(jsonPath("$.etaMinutes").value(org.hamcrest.Matchers.greaterThan(60)))
+                    .andReturn();
+
+            Map<?, ?> parsed = objectMapper.readValue(routeRes.getResponse().getContentAsString(), Map.class);
+            @SuppressWarnings("unchecked")
+            List<List<Number>> pts = (List<List<Number>>) parsed.get("points");
+            for (List<Number> pt : pts) {
+                double lng = pt.get(0).doubleValue();
+                assertThat(lng).isBetween(102.0, 109.6);
+            }
+        }
+
+        // Intra-city Hanoi street corridor (Kho tổng Long Biên -> Cầu Giấy)
+        mockMvc.perform(get("/api/public/routing/road")
+                        .param("originLng", "105.8872")
+                        .param("originLat", "21.0504")
+                        .param("destLng", "105.7824")
+                        .param("destLat", "21.0368")
+                        .param("variant", "LOCAL_FAST"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.points.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(2)))
+                .andExpect(jsonPath("$.distanceKm").value(org.hamcrest.Matchers.greaterThan(5.0)));
+
+        // East-West Hanoi -> Hai Phong corridor uses direct CT04/QL5B (< 145 km), never south via Phu Ly
+        mockMvc.perform(get("/api/public/routing/road")
+                        .param("originLng", "105.8542")
+                        .param("originLat", "21.0285")
+                        .param("destLng", "106.6881")
+                        .param("destLat", "20.8449")
+                        .param("variant", "CT01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.distanceKm").value(org.hamcrest.Matchers.lessThan(145.0)));
+
+        // Verify road_routes_ram L1 cache populated
+        String superToken = loginAndGetToken("thanhadmink6@gmail.com", "Thanh29062@6");
+        mockMvc.perform(get("/api/admin/cache/telemetry")
+                        .header("Authorization", "Bearer " + superToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.l1Ram.caches.road_routes_ram.entries")
+                        .value(org.hamcrest.Matchers.greaterThanOrEqualTo(4)));
+    }
+
     private String extractPlainOrHtmlText(Part part) throws Exception {
         Object content = part.getContent();
         if (content instanceof String s) {

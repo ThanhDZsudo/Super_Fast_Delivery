@@ -4,6 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { Minus, Plus } from 'lucide-react';
 import type { RouteOption, RoutePoint } from '../../types/domain';
 import { useTheme } from '../../store/ThemeContext';
+import { useRealRoadPolyline } from '../../hooks/useRealRoadRoutes';
 import { PageLoadingScreen } from '../ui/PageLoadingScreen';
 import {
   buildVietnamCorridorPolyline,
@@ -132,12 +133,20 @@ function VietnamCorridorMapInner({
   const [webglReady, setWebglReady] = useState(true);
   const [mapReady, setMapReady] = useState(false);
 
-  const singleCorridorPoints = useMemo<RoutePoint[]>(() => {
+  const baseSingleCorridorPoints = useMemo<RoutePoint[]>(() => {
     if (activePolyline && activePolyline.length >= 2) {
       return activePolyline;
     }
     return buildVietnamCorridorPolyline(originPoint, destPoint, 'CT01');
   }, [activePolyline, originPoint, destPoint]);
+
+  const singleCorridorPoints = useRealRoadPolyline(
+    originPoint,
+    destPoint,
+    baseSingleCorridorPoints,
+    'CT01',
+    !(routes && routes.length > 0),
+  );
 
   const routeFeatureCollection = useMemo(() => {
     if (routes && routes.length > 0) {
@@ -176,10 +185,10 @@ function VietnamCorridorMapInner({
   const cameraSignature = useMemo(() => {
     const routeSig =
       routes && routes.length > 0
-        ? routes.map((r) => `${r.id}:${r.polyline.length}`).join('|')
-        : `single:${singleCorridorPoints.length}:${singleCorridorPoints[0]?.[0] ?? 0}:${singleCorridorPoints[singleCorridorPoints.length - 1]?.[0] ?? 0}`;
+        ? routes.map((r) => r.id).join('|')
+        : 'single';
     return `${originPoint[0].toFixed(4)},${originPoint[1].toFixed(4)}->${destPoint[0].toFixed(4)},${destPoint[1].toFixed(4)}:${routeSig}`;
-  }, [originPoint, destPoint, routes, singleCorridorPoints]);
+  }, [originPoint, destPoint, routes]);
 
   // Initialize MapLibre GL base map once when WebGL is supported
   useEffect(() => {
