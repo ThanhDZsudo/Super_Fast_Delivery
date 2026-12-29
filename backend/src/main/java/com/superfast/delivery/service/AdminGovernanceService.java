@@ -240,7 +240,7 @@ public class AdminGovernanceService {
                     : "TRUCK_2T";
 
             DriverProfileEntity drv = new DriverProfileEntity();
-            drv.setId("drv-" + UUID.randomUUID().toString().substring(0, 8));
+            drv.setId("drv-" + u.getId());
             drv.setUserId(u.getId());
             drv.setHomeProvinceId(prov.getId());
             drv.setHomeHubId(hub.getId());

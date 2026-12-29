@@ -696,7 +696,10 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
     const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
     if (typeof window === 'undefined' || mode === 'test' || !getAuthToken()) return;
     try {
-      const remoteOrders = await backendApi.listOrders();
+      const [remoteOrders, syncSnap] = await Promise.all([
+        backendApi.listOrders(),
+        backendApi.b2b2cSync().catch(() => null),
+      ]);
       if (!Array.isArray(remoteOrders)) return;
       commitState((prev) => {
         const byCode = new Map(
@@ -717,9 +720,121 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
             newRemotes.push(ord);
           }
         }
+        const mergedOrders = [...newRemotes, ...mergedExisting];
+        const orderIdByWaybill = new Map(
+          mergedOrders.map((o) => [o.waybillCode.toUpperCase(), o.id]),
+        );
+
+        let nextLegs = prev.shipmentLegs;
+        if (syncSnap && Array.isArray(syncSnap.legs)) {
+          const existingByKey = new Map(
+            prev.shipmentLegs.map((el) => [
+              `${el.waybillCode.toUpperCase()}:${el.legType}`,
+              el,
+            ]),
+          );
+          const mappedLegs: ShipmentLeg[] = syncSnap.legs.map((l) => {
+            const prevLeg = existingByKey.get(
+              `${l.waybillCode.toUpperCase()}:${l.legType}`,
+            );
+            return {
+              id: l.id,
+              orderId: orderIdByWaybill.get(l.waybillCode.toUpperCase()) ?? l.orderId,
+              waybillCode: l.waybillCode,
+              legSequence: l.legSequence,
+              legType: l.legType as ShipmentLeg['legType'],
+              fromProvinceId: l.fromProvinceId,
+              toProvinceId: l.toProvinceId,
+              fromLabel: l.fromLabel,
+              toLabel: l.toLabel,
+              district: l.district ?? undefined,
+              hubId: l.hubId ?? undefined,
+              driverId: l.driverId ?? undefined,
+              manifestId: l.manifestId ?? undefined,
+              status: l.status as ShipmentLeg['status'],
+              selectedRouteName: l.selectedRouteName ?? prevLeg?.selectedRouteName,
+              selectedDistanceKm: l.selectedDistanceKm ?? prevLeg?.selectedDistanceKm,
+              selectedEtaMinutes: l.selectedEtaMinutes ?? prevLeg?.selectedEtaMinutes,
+              acceptedAt: l.acceptedAt ?? prevLeg?.acceptedAt,
+              podImageUrl: prevLeg?.podImageUrl,
+              podLat: prevLeg?.podLat,
+              podLng: prevLeg?.podLng,
+              podCapturedAt: prevLeg?.podCapturedAt,
+              podNote: prevLeg?.podNote,
+              codCollected: prevLeg?.codCollected,
+            };
+          });
+          const remoteLegKey = new Set(
+            mappedLegs.map((l) => `${l.waybillCode.toUpperCase()}:${l.legType}`),
+          );
+          nextLegs = [
+            ...mappedLegs,
+            ...prev.shipmentLegs.filter(
+              (l) => !remoteLegKey.has(`${l.waybillCode.toUpperCase()}:${l.legType}`),
+            ),
+          ];
+        }
+
+        const nextHubs =
+          syncSnap && syncSnap.hubStocks
+            ? prev.hubs.map((h) =>
+                syncSnap.hubStocks[h.id] !== undefined
+                  ? { ...h, stockCount: syncSnap.hubStocks[h.id] }
+                  : h,
+              )
+            : prev.hubs;
+
+        let nextDriverProfiles = prev.driverProfiles;
+        if (syncSnap && Array.isArray(syncSnap.driverProfiles) && syncSnap.driverProfiles.length > 0) {
+          const existingByUser = new Map(prev.driverProfiles.map((d) => [d.userId, d]));
+          for (const dp of syncSnap.driverProfiles) {
+            existingByUser.set(dp.userId, {
+              id: dp.id,
+              userId: dp.userId,
+              homeProvinceId: dp.homeProvinceId,
+              homeHubId: dp.homeHubId,
+              vehicleType: dp.vehicleType as RoadVehicleType,
+              plateNumber: dp.plateNumber,
+              licenseNumber: dp.licenseNumber,
+              maxWeightKg: Number(dp.maxWeightKg) || 2000,
+              maxVolumeCbm: Number(dp.maxVolumeCbm) || 10,
+              isAvailable: dp.available ?? dp.isAvailable ?? true,
+              gplxDocName: dp.gplxDocName ?? undefined,
+              vehicleDocName: dp.vehicleDocName ?? undefined,
+              submittedAt: dp.submittedAt ?? makeDisplayTimestamp().split(' ')[0],
+            });
+          }
+          nextDriverProfiles = Array.from(existingByUser.values());
+        }
+
+        let nextUsers = prev.users;
+        if (syncSnap && Array.isArray(syncSnap.driverUsers) && syncSnap.driverUsers.length > 0) {
+          const byId = new Map(prev.users.map((u) => [u.id, u]));
+          for (const du of syncSnap.driverUsers) {
+            const existingUser = byId.get(du.id);
+            byId.set(du.id, {
+              ...(existingUser ?? {
+                passwordHash: '__BACKEND_MANAGED__',
+                role: 'DRIVER' as const,
+              }),
+              id: du.id,
+              email: du.email,
+              phone: du.phone,
+              fullName: du.fullName,
+              role: (du.role as User['role']) ?? 'DRIVER',
+              accountStatus: (du.accountStatus as AccountStatus) ?? 'ACTIVE',
+            });
+          }
+          nextUsers = Array.from(byId.values());
+        }
+
         return reconcileAllOrdersLifecycle({
           ...prev,
-          orders: [...newRemotes, ...mergedExisting],
+          orders: mergedOrders,
+          shipmentLegs: nextLegs,
+          hubs: nextHubs,
+          driverProfiles: nextDriverProfiles,
+          users: nextUsers,
         }).nextState;
       });
     } catch {
@@ -879,12 +994,33 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
                   bankAccountNumber: '—',
                 },
               ];
+          const hasDrvProf =
+            syncedUser.role !== 'DRIVER' ||
+            prev.driverProfiles.some((d) => d.userId === syncedUser.id);
+          const fallbackDriverProf: DriverProfile[] = hasDrvProf
+            ? []
+            : [
+                {
+                  id: `drv-${syncedUser.id}`,
+                  userId: syncedUser.id,
+                  homeProvinceId: 'prov-hn',
+                  homeHubId: syncedUser.assignedHubId ?? 'hub-hn-01',
+                  vehicleType: 'TRUCK_2T',
+                  plateNumber: '29H-NEW-DRV',
+                  licenseNumber: '010199000999',
+                  maxWeightKg: 2000,
+                  maxVolumeCbm: 10,
+                  isAvailable: true,
+                  submittedAt: makeDisplayTimestamp().split(' ')[0],
+                },
+              ];
           return {
             ...prev,
             users: exists
               ? prev.users.map((u) => (u.id === syncedUser.id ? syncedUser : u))
               : [...prev.users, syncedUser],
             customerProfiles: [...prev.customerProfiles, ...fallbackCustProf],
+            driverProfiles: [...prev.driverProfiles, ...fallbackDriverProf],
             currentUserId: syncedUser.id,
           };
         });
@@ -2161,6 +2297,22 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
           ...prev.notifications,
         ],
       }));
+      if (
+        getAuthToken() &&
+        (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE !== 'test' &&
+        nextOrderStatus === 'DELIVERED' &&
+        ord?.b2b2cStage
+      ) {
+        void backendApi
+          .b2b2cDeliver(ord.waybillCode, {
+            podImageUrl: payload.podImageUrl,
+            podNote: payload.note,
+            codCollected: payload.codCollected,
+            lat: payload.lat,
+            lng: payload.lng,
+          })
+          .catch(() => undefined);
+      }
       return { ok: true };
     },
     [state.shipmentLegs, state.orders, currentUser],
@@ -2373,7 +2525,21 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
         ],
       }));
       if (getAuthToken() && (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE !== 'test') {
-        void backendApi.b2b2cOriginApprove(ord.waybillCode, driver1Id).catch(() => undefined);
+        void backendApi
+          .b2b2cOriginApprove(ord.waybillCode, driver1Id)
+          .then((res) => {
+            const remoteLeg = res?.activeLeg as { id?: string; driverId?: string } | undefined;
+            if (!remoteLeg?.id) return;
+            commitState((prev) => ({
+              ...prev,
+              shipmentLegs: prev.shipmentLegs.map((l) =>
+                l.orderId === ord.id && l.legType === 'FIRST_MILE'
+                  ? { ...l, id: remoteLeg.id!, driverId: remoteLeg.driverId ?? l.driverId }
+                  : l,
+              ),
+            }));
+          })
+          .catch(() => undefined);
       }
       return { ok: true, data: updatedOrder };
     },
@@ -2627,7 +2793,21 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
         ],
       }));
       if (getAuthToken() && (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE !== 'test') {
-        void backendApi.b2b2cOriginDispatchDest(ord.waybillCode, payload).catch(() => undefined);
+        void backendApi
+          .b2b2cOriginDispatchDest(ord.waybillCode, payload)
+          .then((res) => {
+            const remoteLeg = res?.activeLeg as { id?: string; driverId?: string } | undefined;
+            if (!remoteLeg?.id) return;
+            commitState((prev) => ({
+              ...prev,
+              shipmentLegs: prev.shipmentLegs.map((l) =>
+                l.orderId === ord.id && l.legType === 'INTER_PROVINCE'
+                  ? { ...l, id: remoteLeg.id!, driverId: remoteLeg.driverId ?? l.driverId }
+                  : l,
+              ),
+            }));
+          })
+          .catch(() => undefined);
       }
       return { ok: true, data: updatedOrder };
     },
@@ -2814,7 +2994,21 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
             ],
       }));
       if (getAuthToken() && (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE !== 'test') {
-        void backendApi.b2b2cDestPublishLastMile(ord.waybillCode, driver3Id).catch(() => undefined);
+        void backendApi
+          .b2b2cDestPublishLastMile(ord.waybillCode, driver3Id)
+          .then((res) => {
+            const remoteLeg = res?.activeLeg as { id?: string; driverId?: string } | undefined;
+            if (!remoteLeg?.id) return;
+            commitState((prev) => ({
+              ...prev,
+              shipmentLegs: prev.shipmentLegs.map((l) =>
+                l.orderId === ord.id && l.legType === 'LAST_MILE'
+                  ? { ...l, id: remoteLeg.id!, driverId: remoteLeg.driverId ?? l.driverId }
+                  : l,
+              ),
+            }));
+          })
+          .catch(() => undefined);
       }
       return { ok: true, data: updatedOrder };
     },
@@ -3292,9 +3486,32 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
             mustChangePassword: dto.mustChangePassword,
             assignedHubId: dto.assignedHubId ?? payload.assignedHubId,
           };
+          const createdDriverProfile: DriverProfile | null =
+            payload.role === 'DRIVER'
+              ? {
+                  id: `drv-${created.id}`,
+                  userId: created.id,
+                  homeProvinceId: payload.homeProvinceId ?? 'prov-hn',
+                  homeHubId: payload.assignedHubId ?? 'hub-hn-01',
+                  vehicleType: payload.vehicleType ?? 'TRUCK_2T',
+                  plateNumber: (payload.plateNumber ?? '29H-999.01').trim().toUpperCase(),
+                  licenseNumber: (payload.licenseNumber ?? '010199000999').trim(),
+                  maxWeightKg: payload.maxWeightKg ?? 2000,
+                  maxVolumeCbm: payload.maxVolumeCbm ?? 10,
+                  isAvailable: true,
+                  gplxDocName: 'cap_noi_bo_gplx.pdf',
+                  vehicleDocName: 'cap_noi_bo_dang_kiem.pdf',
+                  submittedAt: makeDisplayTimestamp().split(' ')[0],
+                }
+              : null;
           commitState((prev) => ({
             ...prev,
             users: [...prev.users, created],
+            driverProfiles:
+              createdDriverProfile &&
+              !prev.driverProfiles.some((d) => d.userId === created.id)
+                ? [createdDriverProfile, ...prev.driverProfiles]
+                : prev.driverProfiles,
             auditLogs: [
               appendAudit(prev, {
                 action: 'CREATE_INTERNAL_ACCOUNT',

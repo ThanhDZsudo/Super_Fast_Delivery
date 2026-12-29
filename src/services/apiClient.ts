@@ -673,6 +673,72 @@ export const backendApi = {
     );
   },
 
+  b2b2cDeliver(
+    orderId: string,
+    payload: {
+      podImageUrl?: string;
+      podNote?: string;
+      codCollected: boolean;
+      lat?: number;
+      lng?: number;
+    },
+  ) {
+    return apiFetch<Record<string, unknown>>(
+      `/api/b2b2c/orders/${encodeURIComponent(orderId)}/deliver`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  b2b2cSync() {
+    return apiFetch<{
+      legs: Array<{
+        id: string;
+        orderId: string;
+        waybillCode: string;
+        legSequence: number;
+        legType: string;
+        fromProvinceId: string;
+        toProvinceId: string;
+        fromLabel: string;
+        toLabel: string;
+        district?: string | null;
+        hubId?: string | null;
+        driverId?: string | null;
+        manifestId?: string | null;
+        status: string;
+        selectedRouteName?: string | null;
+        selectedDistanceKm?: number | null;
+        selectedEtaMinutes?: number | null;
+        acceptedAt?: string | null;
+      }>;
+      hubStocks: Record<string, number>;
+      driverProfiles: Array<{
+        id: string;
+        userId: string;
+        homeProvinceId: string;
+        homeHubId: string;
+        vehicleType: string;
+        plateNumber: string;
+        licenseNumber: string;
+        maxWeightKg: number;
+        maxVolumeCbm: number;
+        available?: boolean;
+        isAvailable?: boolean;
+        gplxDocName?: string | null;
+        vehicleDocName?: string | null;
+        submittedAt?: string | null;
+      }>;
+      driverUsers: Array<{
+        id: string;
+        email: string;
+        phone: string;
+        fullName: string;
+        role: string;
+        accountStatus: string;
+      }>;
+    }>('/api/b2b2c/sync');
+  },
+
   listAdminBanners() {
     return apiFetch<HeroBanner[]>('/api/admin/cms/banners');
   },

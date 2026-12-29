@@ -197,7 +197,7 @@ public class AuthService {
                     : "TRUCK_2T";
 
             DriverProfileEntity drv = new DriverProfileEntity();
-            drv.setId("drv-" + UUID.randomUUID().toString().substring(0, 8));
+            drv.setId("drv-" + user.getId());
             drv.setUserId(user.getId());
             drv.setHomeProvinceId(provId);
             drv.setHomeHubId(homeHub.getId());

@@ -2,11 +2,13 @@ package com.superfast.delivery.service;
 
 import com.superfast.delivery.dto.B2b2cDtos;
 import com.superfast.delivery.entity.AuditLogEntity;
+import com.superfast.delivery.entity.DriverProfileEntity;
 import com.superfast.delivery.entity.HubEntity;
 import com.superfast.delivery.entity.OrderEntity;
 import com.superfast.delivery.entity.OrderStatusHistoryEntity;
 import com.superfast.delivery.entity.ProvinceEntity;
 import com.superfast.delivery.entity.ShipmentLegEntity;
+import com.superfast.delivery.entity.UserEntity;
 import com.superfast.delivery.exception.ApiExceptions;
 import com.superfast.delivery.repository.AuditLogRepository;
 import com.superfast.delivery.repository.DriverProfileRepository;
@@ -14,6 +16,7 @@ import com.superfast.delivery.repository.HubRepository;
 import com.superfast.delivery.repository.OrderRepository;
 import com.superfast.delivery.repository.OrderStatusHistoryRepository;
 import com.superfast.delivery.repository.ShipmentLegRepository;
+import com.superfast.delivery.repository.UserRepository;
 import com.superfast.delivery.security.UserPrincipal;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +43,7 @@ public class B2b2cRelayService {
     private final ShipmentLegRepository legRepository;
     private final OrderStatusHistoryRepository historyRepository;
     private final DriverProfileRepository driverProfileRepository;
+    private final UserRepository userRepository;
     private final AuditLogRepository auditLogRepository;
     private final ReferenceCatalogService referenceCatalogService;
     private final DynamicRedisCacheService dynamicRedisCacheService;
@@ -50,6 +54,7 @@ public class B2b2cRelayService {
             ShipmentLegRepository legRepository,
             OrderStatusHistoryRepository historyRepository,
             DriverProfileRepository driverProfileRepository,
+            UserRepository userRepository,
             AuditLogRepository auditLogRepository,
             ReferenceCatalogService referenceCatalogService,
             DynamicRedisCacheService dynamicRedisCacheService) {
@@ -58,6 +63,7 @@ public class B2b2cRelayService {
         this.legRepository = legRepository;
         this.historyRepository = historyRepository;
         this.driverProfileRepository = driverProfileRepository;
+        this.userRepository = userRepository;
         this.auditLogRepository = auditLogRepository;
         this.referenceCatalogService = referenceCatalogService;
         this.dynamicRedisCacheService = dynamicRedisCacheService;
@@ -134,7 +140,7 @@ public class B2b2cRelayService {
         leg1.setToLabel(originHub.getName());
         leg1.setHubId(originHub.getId());
         if (driver1Id != null && !driver1Id.isBlank()) {
-            leg1.setDriverId(driver1Id.trim());
+            leg1.setDriverId(resolveAssignedDriverId(driver1Id));
             leg1.setStatus("ASSIGNED");
         } else {
             leg1.setStatus("PENDING");
@@ -162,12 +168,14 @@ public class B2b2cRelayService {
         OrderEntity ord = loadOrderOrThrow(leg.getOrderId());
 
         String driverProfileId = driverProfileRepository.findByUserId(driver.getId())
-                .map(d -> d.getId())
+                .map(DriverProfileEntity::getId)
                 .orElse(driver.getId());
+        String syntheticProfileId = "drv-" + driver.getId();
         if (leg.getDriverId() != null && !leg.getDriverId().isBlank()
                 && !"ADMIN".equals(driver.getRole())
                 && !leg.getDriverId().equals(driverProfileId)
-                && !leg.getDriverId().equals(driver.getId())) {
+                && !leg.getDriverId().equals(driver.getId())
+                && !leg.getDriverId().equals(syntheticProfileId)) {
             throw new ApiExceptions.ForbiddenException("Chặng này đã được phân công cho Tài xế khác.");
         }
 
@@ -317,7 +325,7 @@ public class B2b2cRelayService {
         leg2.setToLabel(destHub.getName());
         leg2.setHubId(destHub.getId());
         if (req.driver2Id() != null && !req.driver2Id().isBlank()) {
-            leg2.setDriverId(req.driver2Id().trim());
+            leg2.setDriverId(resolveAssignedDriverId(req.driver2Id()));
             leg2.setStatus("ASSIGNED");
         } else {
             leg2.setStatus("PENDING");
@@ -457,7 +465,7 @@ public class B2b2cRelayService {
         leg3.setToLabel(ord.getReceiverAddress());
         leg3.setHubId(destHub.getId());
         if (driver3Id != null && !driver3Id.isBlank()) {
-            leg3.setDriverId(driver3Id.trim());
+            leg3.setDriverId(resolveAssignedDriverId(driver3Id));
             leg3.setStatus("ASSIGNED");
         } else {
             leg3.setStatus("PENDING");
@@ -548,6 +556,78 @@ public class B2b2cRelayService {
                 driver.getFullName(), ord.getReceiverAddress(), now);
         evictOrderCaches(ord);
         return Map.of("order", ord, "activeLeg", leg3);
+    }
+
+    public Map<String, Object> syncSnapshot(UserPrincipal principal) {
+        String role = principal.getRole();
+        List<ShipmentLegEntity> legs;
+        if ("DRIVER".equals(role)) {
+            String profileId = driverProfileRepository.findByUserId(principal.getId())
+                    .map(DriverProfileEntity::getId)
+                    .orElse(principal.getId());
+            String synthId = "drv-" + principal.getId();
+            legs = legRepository.findAll().stream()
+                    .filter(l -> profileId.equals(l.getDriverId())
+                            || principal.getId().equals(l.getDriverId())
+                            || synthId.equals(l.getDriverId())
+                            || l.getDriverId() == null
+                            || l.getDriverId().isBlank())
+                    .toList();
+        } else if ("CUSTOMER".equals(role)) {
+            List<String> custOrderIds = orderRepository.findAllByCustomerIdOrderByCreatedAtDesc(principal.getId())
+                    .stream().map(OrderEntity::getId).toList();
+            legs = custOrderIds.isEmpty()
+                    ? List.of()
+                    : legRepository.findAll().stream()
+                            .filter(l -> custOrderIds.contains(l.getOrderId()))
+                            .toList();
+        } else {
+            legs = legRepository.findAll();
+        }
+
+        Map<String, Integer> hubStocks = new LinkedHashMap<>();
+        for (HubEntity h : hubRepository.findAll()) {
+            if (h.getStockCount() != 0) {
+                hubStocks.put(h.getId(), h.getStockCount());
+            }
+        }
+
+        List<DriverProfileEntity> driverProfiles = "CUSTOMER".equals(role)
+                ? List.of()
+                : driverProfileRepository.findAll();
+        List<Map<String, Object>> driverUsers = new ArrayList<>();
+        if (!driverProfiles.isEmpty()) {
+            List<UserEntity> users = userRepository.findAllByRole("DRIVER");
+            for (UserEntity u : users) {
+                Map<String, Object> uMap = new LinkedHashMap<>();
+                uMap.put("id", u.getId());
+                uMap.put("email", u.getEmail());
+                uMap.put("phone", u.getPhone());
+                uMap.put("fullName", u.getFullName());
+                uMap.put("role", u.getRole());
+                uMap.put("accountStatus", u.getAccountStatus());
+                driverUsers.add(uMap);
+            }
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("legs", legs);
+        out.put("hubStocks", hubStocks);
+        out.put("driverProfiles", driverProfiles);
+        out.put("driverUsers", driverUsers);
+        return out;
+    }
+
+    private String resolveAssignedDriverId(String raw) {
+        String candidate = raw.trim();
+        if (driverProfileRepository.existsById(candidate)) {
+            return candidate;
+        }
+        String withoutPrefix = candidate.startsWith("drv-") ? candidate.substring(4) : candidate;
+        return driverProfileRepository.findByUserId(candidate)
+                .or(() -> driverProfileRepository.findByUserId(withoutPrefix))
+                .map(DriverProfileEntity::getId)
+                .orElse(candidate);
     }
 
     private OrderEntity loadOrderOrThrow(String orderId) {

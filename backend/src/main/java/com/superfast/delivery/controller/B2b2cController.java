@@ -27,6 +27,12 @@ public class B2b2cController {
         this.b2b2cRelayService = b2b2cRelayService;
     }
 
+    @GetMapping("/sync")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<Map<String, Object>> syncSnapshot(@AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(b2b2cRelayService.syncSnapshot(principal));
+    }
+
     @GetMapping("/recommend-hubs")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Map<String, Object>> recommendHubs(

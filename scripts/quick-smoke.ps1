@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-Write-Host "=== Super Fast Delivery — Quick Live Smoke Test ($BaseUrl) ===" -ForegroundColor Cyan
+Write-Host "=== Super Fast Delivery - Quick Live Smoke Test ($BaseUrl) ===" -ForegroundColor Cyan
 
 function Assert-True($cond, $msg) {
   if (-not $cond) {
@@ -58,7 +58,7 @@ Assert-True ($null -eq $ver.tracking.codAmount -and $null -eq $ver.tracking.tota
 # 4. Guest AI redaction
 $ai = Invoke-RestMethod -Uri "$BaseUrl/api/ai/chat" -Method Post -ContentType "application/json" -Body (@{
   sessionId = "smoke-ai-check"
-  message = "Tra đơn SFD-2612-90124"
+  message = "Tra don SFD-2612-90124"
 } | ConvertTo-Json)
 Assert-True (-not ($ai.reply -match "1\.250\.000") -and -not ($ai.reply -match "86\.790")) "Guest AI response masks COD & fee"
 

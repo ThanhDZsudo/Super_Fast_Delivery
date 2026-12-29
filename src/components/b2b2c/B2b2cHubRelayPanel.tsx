@@ -224,7 +224,7 @@ export function B2b2cHubRelayPanel() {
             Chưa có đơn hàng B2B2C mới trong phiên. Shop tạo đơn ở Cổng Khách hàng sẽ tự động đẩy lên Kho gốc gần nhất tại đây.
           </span>
           <Link
-            to="/portal/create-order"
+            to="/portal/orders/create"
             className="rounded-lg bg-[#0F4C81] px-3 py-1.5 font-bold text-white hover:bg-[#0B3A63]"
           >
             Đi tới Tạo đơn Shop →
