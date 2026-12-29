@@ -36,10 +36,18 @@ export function DispatchPage() {
   const pendingLegs = useMemo(() => {
     return state.shipmentLegs.filter((leg) => {
       if (leg.status !== 'PENDING') return false;
+      const ord = state.orders.find((o) => o.id === leg.orderId);
+      if (
+        ord &&
+        (ord.status === 'CANCELLED' ||
+          ord.status === 'DELIVERED' ||
+          ord.status === 'RETURNED')
+      ) {
+        return false;
+      }
       if (legFilter !== 'ALL' && leg.legType !== legFilter) return false;
       if (districtFilter && leg.district !== districtFilter) return false;
       if (cargoFilter !== 'ALL') {
-        const ord = state.orders.find((o) => o.id === leg.orderId);
         if (!ord || ord.cargoType !== cargoFilter) return false;
       }
       return true;
@@ -282,7 +290,16 @@ export function DispatchPage() {
           {/* RIGHT 50%: Cluster Map + Suggested Drivers */}
           <section className="space-y-4 lg:col-span-6">
             <DispatchClusterMap
-              pendingLegs={state.shipmentLegs.filter((l) => l.status === 'PENDING')}
+              pendingLegs={state.shipmentLegs.filter((l) => {
+                if (l.status !== 'PENDING') return false;
+                const ord = state.orders.find((o) => o.id === l.orderId);
+                return (
+                  !ord ||
+                  (ord.status !== 'CANCELLED' &&
+                    ord.status !== 'DELIVERED' &&
+                    ord.status !== 'RETURNED')
+                );
+              })}
               activeDistrictFilter={districtFilter}
               onSelectCluster={(d) =>
                 setDistrictFilter((cur) => (cur === d ? '' : d))

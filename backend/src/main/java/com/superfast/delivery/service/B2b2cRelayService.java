@@ -139,8 +139,9 @@ public class B2b2cRelayService {
         leg1.setFromLabel(ord.getSenderAddress());
         leg1.setToLabel(originHub.getName());
         leg1.setHubId(originHub.getId());
-        if (driver1Id != null && !driver1Id.isBlank()) {
-            leg1.setDriverId(resolveAssignedDriverId(driver1Id));
+        String resolvedD1 = driver1Id != null && !driver1Id.isBlank() ? resolveAssignedDriverId(driver1Id) : null;
+        if (resolvedD1 != null) {
+            leg1.setDriverId(resolvedD1);
             leg1.setStatus("ASSIGNED");
         } else {
             leg1.setStatus("PENDING");
@@ -324,8 +325,9 @@ public class B2b2cRelayService {
         leg2.setFromLabel(originHub.getName());
         leg2.setToLabel(destHub.getName());
         leg2.setHubId(destHub.getId());
-        if (req.driver2Id() != null && !req.driver2Id().isBlank()) {
-            leg2.setDriverId(resolveAssignedDriverId(req.driver2Id()));
+        String resolvedD2 = req.driver2Id() != null && !req.driver2Id().isBlank() ? resolveAssignedDriverId(req.driver2Id()) : null;
+        if (resolvedD2 != null) {
+            leg2.setDriverId(resolvedD2);
             leg2.setStatus("ASSIGNED");
         } else {
             leg2.setStatus("PENDING");
@@ -464,8 +466,9 @@ public class B2b2cRelayService {
         leg3.setFromLabel(destHub.getName());
         leg3.setToLabel(ord.getReceiverAddress());
         leg3.setHubId(destHub.getId());
-        if (driver3Id != null && !driver3Id.isBlank()) {
-            leg3.setDriverId(resolveAssignedDriverId(driver3Id));
+        String resolvedD3 = driver3Id != null && !driver3Id.isBlank() ? resolveAssignedDriverId(driver3Id) : null;
+        if (resolvedD3 != null) {
+            leg3.setDriverId(resolvedD3);
             leg3.setStatus("ASSIGNED");
         } else {
             leg3.setStatus("PENDING");
@@ -619,15 +622,24 @@ public class B2b2cRelayService {
     }
 
     private String resolveAssignedDriverId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
         String candidate = raw.trim();
         if (driverProfileRepository.existsById(candidate)) {
             return candidate;
+        }
+        if (candidate.matches("^drv-\\d$")) {
+            String padded = "drv-0" + candidate.substring(4);
+            if (driverProfileRepository.existsById(padded)) {
+                return padded;
+            }
         }
         String withoutPrefix = candidate.startsWith("drv-") ? candidate.substring(4) : candidate;
         return driverProfileRepository.findByUserId(candidate)
                 .or(() -> driverProfileRepository.findByUserId(withoutPrefix))
                 .map(DriverProfileEntity::getId)
-                .orElse(candidate);
+                .orElse(null);
     }
 
     private OrderEntity loadOrderOrThrow(String orderId) {

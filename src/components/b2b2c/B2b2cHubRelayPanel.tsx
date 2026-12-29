@@ -35,9 +35,9 @@ export function B2b2cHubRelayPanel() {
   );
 
   const [selectedOrderId, setSelectedOrderId] = useState<string>('');
-  const [driver1Id, setDriver1Id] = useState<string>('drv-1');
-  const [driver2Id, setDriver2Id] = useState<string>('drv-1');
-  const [driver3Id, setDriver3Id] = useState<string>('drv-4');
+  const [driver1Id, setDriver1Id] = useState<string>('');
+  const [driver2Id, setDriver2Id] = useState<string>('');
+  const [driver3Id, setDriver3Id] = useState<string>('');
 
   const [stampCodeInput, setStampCodeInput] = useState<string>('');
   const [originPassed, setOriginPassed] = useState<boolean>(true);
@@ -123,7 +123,7 @@ export function B2b2cHubRelayPanel() {
       setDriver2Id(activeDrivers[0].id);
     }
     if (!activeDrivers.some((d) => d.id === driver3Id)) {
-      setDriver3Id(activeDrivers[0].id);
+      setDriver3Id(activeDrivers[Math.min(3, activeDrivers.length - 1)].id);
     }
   }, [activeDrivers, driver1Id, driver2Id, driver3Id]);
 

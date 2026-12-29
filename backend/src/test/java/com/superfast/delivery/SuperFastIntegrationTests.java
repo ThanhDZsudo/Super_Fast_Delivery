@@ -1238,6 +1238,154 @@ class SuperFastIntegrationTests {
                 .andExpect(jsonPath("$.order.b2b2cStage").value("DELIVERED_TO_CUSTOMER"));
     }
 
+    @Test
+    @Order(14)
+    void realWorldNegativeSecurityAndB2b2cEdgeCases() throws Exception {
+        String custAToken = loginAndGetToken("khachhang01@superfast.vn", "SfdCustomer@2026!");
+        String custBToken = loginAndGetToken("khachhang02@superfast.vn", "SfdCustomer@2026!");
+        String opsToken = loginAndGetToken("nhanvien01@superfast.vn", "SfdStaff@2026!");
+        String driver1Token = loginAndGetToken("taixe01@superfast.vn", "SfdDriver@2026!");
+        String driver2Token = loginAndGetToken("taixe02@superfast.vn", "SfdDriver@2026!");
+
+        // 1. Customer cannot create >50kg order on MOTORBIKE or COD > 100M
+        mockMvc.perform(post("/api/orders")
+                        .header("Authorization", "Bearer " + custAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.ofEntries(
+                                Map.entry("waybillCode", "SFD-2612-99402"),
+                                Map.entry("originProvinceId", "prov-hn"),
+                                Map.entry("destProvinceId", "prov-dn"),
+                                Map.entry("senderName", "Shop A"),
+                                Map.entry("senderPhone", "0912345678"),
+                                Map.entry("senderAddress", "10 Hàng Bông"),
+                                Map.entry("receiverName", "Khách A"),
+                                Map.entry("receiverPhone", "0905123456"),
+                                Map.entry("receiverAddress", "20 Lê Duẩn"),
+                                Map.entry("lengthCm", 40),
+                                Map.entry("widthCm", 30),
+                                Map.entry("heightCm", 20),
+                                Map.entry("actualWeightKg", 75.0),
+                                Map.entry("cargoType", "NORMAL"),
+                                Map.entry("serviceSpeed", "FAST"),
+                                Map.entry("deliveryModel", "DOOR_TO_DOOR"),
+                                Map.entry("feePayer", "SENDER"),
+                                Map.entry("vehicleType", "MOTORBIKE"),
+                                Map.entry("pricingModel", "ZONE_WEIGHT"),
+                                Map.entry("declaredValue", 500_000),
+                                Map.entry("codAmount", 200_000_000)
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        // 2. Customer A creates a valid order; Customer B CANNOT edit or cancel it (403 Forbidden)
+        MvcResult createARes = mockMvc.perform(post("/api/orders")
+                        .header("Authorization", "Bearer " + custAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.ofEntries(
+                                Map.entry("waybillCode", "SFD-2612-99401"),
+                                Map.entry("originProvinceId", "prov-hn"),
+                                Map.entry("destProvinceId", "prov-dn"),
+                                Map.entry("senderName", "Shop A"),
+                                Map.entry("senderPhone", "0912345678"),
+                                Map.entry("senderAddress", "10 Hàng Bông"),
+                                Map.entry("receiverName", "Khách A"),
+                                Map.entry("receiverPhone", "0905123456"),
+                                Map.entry("receiverAddress", "20 Lê Duẩn"),
+                                Map.entry("lengthCm", 30),
+                                Map.entry("widthCm", 20),
+                                Map.entry("heightCm", 15),
+                                Map.entry("actualWeightKg", 3.0),
+                                Map.entry("cargoType", "NORMAL"),
+                                Map.entry("serviceSpeed", "STANDARD"),
+                                Map.entry("deliveryModel", "DOOR_TO_DOOR"),
+                                Map.entry("feePayer", "SENDER"),
+                                Map.entry("vehicleType", "VAN"),
+                                Map.entry("pricingModel", "ZONE_WEIGHT"),
+                                Map.entry("declaredValue", 500_000),
+                                Map.entry("codAmount", 300_000)
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String orderId = String.valueOf(objectMapper.readValue(
+                createARes.getResponse().getContentAsString(), Map.class).get("id"));
+
+        mockMvc.perform(patch("/api/orders/" + orderId + "/receiver")
+                        .header("Authorization", "Bearer " + custBToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "receiverName", "Kẻ gian sửa",
+                                "receiverPhone", "0905999999",
+                                "receiverAddress", "Địa chỉ lạ"
+                        ))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/orders/" + orderId + "/cancel")
+                        .header("Authorization", "Bearer " + custBToken))
+                .andExpect(status().isForbidden());
+
+        // 3. Customer A edits receiver while CREATED, and Customer CANNOT call Ops approve (403)
+        mockMvc.perform(patch("/api/orders/" + orderId + "/receiver")
+                        .header("Authorization", "Bearer " + custAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "receiverName", "Khách A Đã Đổi",
+                                "receiverPhone", "0905888777",
+                                "receiverAddress", "99 Nguyễn Văn Linh, Đà Nẵng"
+                        ))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/origin-approve")
+                        .header("Authorization", "Bearer " + custAToken))
+                .andExpect(status().isForbidden());
+
+        // 4. Ops approves and assigns Leg 1 to taixe01; taixe02 CANNOT accept Leg 1 (403); taixe01 CANNOT pickup before accept (400)
+        MvcResult approveRes = mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/origin-approve")
+                        .header("Authorization", "Bearer " + opsToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"driver1Id\":\"drv-01\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String leg1Id = String.valueOf(((Map<?, ?>) objectMapper.readValue(
+                approveRes.getResponse().getContentAsString(), Map.class).get("activeLeg")).get("id"));
+
+        mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/pickup-from-shop")
+                        .header("Authorization", "Bearer " + driver1Token))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/b2b2c/legs/" + leg1Id + "/accept")
+                        .header("Authorization", "Bearer " + driver2Token))
+                .andExpect(status().isForbidden());
+
+        // 5. After taixe01 accepts & picks up from shop -> FR-09 blocks Customer A from canceling order (400)
+        mockMvc.perform(post("/api/b2b2c/legs/" + leg1Id + "/accept")
+                        .header("Authorization", "Bearer " + driver1Token))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/pickup-from-shop")
+                        .header("Authorization", "Bearer " + driver1Token))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/orders/" + orderId + "/cancel")
+                        .header("Authorization", "Bearer " + custAToken))
+                .andExpect(status().isBadRequest());
+
+        // 6. LOCKED / PENDING_APPROVAL users blocked from login with 403
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "identifier", "taixe12@superfast.vn",
+                                "password", "SfdDriver@2026!"
+                        ))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "identifier", "taixe17@superfast.vn",
+                                "password", "SfdDriver@2026!"
+                        ))))
+                .andExpect(status().isForbidden());
+    }
+
     private Map<String, String> fetchAndSolveCaptchaSvg() throws Exception {
         MvcResult res = mockMvc.perform(get("/api/public/captcha"))
                 .andExpect(status().isOk())

@@ -2,6 +2,7 @@ import type { FieldValues, Path, UseFormSetError } from 'react-hook-form';
 import type {
   AdminPermission,
   HeroBanner,
+  Hub,
   ManagedRegion,
   NewsArticle,
   UserRole,
@@ -737,6 +738,13 @@ export const backendApi = {
         accountStatus: string;
       }>;
     }>('/api/b2b2c/sync');
+  },
+
+  getPublicBootstrap() {
+    return apiFetch<{
+      brand: string;
+      hubs: Hub[];
+    }>('/api/public/bootstrap');
   },
 
   listAdminBanners() {

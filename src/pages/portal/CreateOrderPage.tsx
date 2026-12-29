@@ -724,6 +724,42 @@ export function CreateOrderPage() {
                 )}
               </div>
 
+              <div className="mt-3">
+                <div className="mb-1.5 text-[11px] font-medium text-[#475569]">
+                  Phương tiện vận chuyển (5 loại xe đường bộ)
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  {(
+                    [
+                      { type: 'MOTORBIKE', label: 'Xe máy (≤50kg)' },
+                      { type: 'VAN', label: 'Xe Van (≤800kg)' },
+                      { type: 'TRUCK_2T', label: 'Xe tải 2T' },
+                      { type: 'TRUCK_5T', label: 'Xe tải 5T' },
+                      { type: 'TRUCK_CONTAINER', label: 'Container 28T' },
+                    ] as { type: RoadVehicleType; label: string }[]
+                  ).map((v) => {
+                    const active = vehicleType === v.type;
+                    return (
+                      <button
+                        key={v.type}
+                        type="button"
+                        onClick={() => setVehicleType(v.type)}
+                        className={`rounded-lg border px-2.5 py-2 text-[11px] font-semibold transition ${
+                          active
+                            ? 'border-[#0F4C81] bg-[#EFF6FF] text-[#0F4C81]'
+                            : 'border-[#CBD5E1] bg-white text-[#334155] hover:bg-slate-50'
+                        }`}
+                      >
+                        {v.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {!quote.vehicleCheck.allowed && (
+                  <FieldError message={quote.vehicleCheck.reason} />
+                )}
+              </div>
+
               <div className="mt-3.5 flex flex-wrap items-center gap-4 border-t border-[#F1F5F9] pt-3 text-xs">
                 <label className="inline-flex items-center gap-1.5 font-medium">
                   <input

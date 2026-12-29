@@ -652,10 +652,27 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
     Promise.allSettled([
       backendApi.listPublicBanners(),
       backendApi.listPublicNews(),
-    ]).then(([bannersRes, newsRes]) => {
+      backendApi.getPublicBootstrap(),
+    ]).then(([bannersRes, newsRes, bootRes]) => {
       if (!alive) return;
       commitState((prev) => {
         let next = prev;
+        if (
+          bootRes.status === 'fulfilled' &&
+          Array.isArray(bootRes.value?.hubs) &&
+          bootRes.value.hubs.length > 0
+        ) {
+          const prevStocks = new Map(
+            prev.hubs.map((h) => [h.id, h.stockCount ?? 0]),
+          );
+          next = {
+            ...next,
+            hubs: bootRes.value.hubs.map((h) => ({
+              ...h,
+              stockCount: h.stockCount ?? prevStocks.get(h.id) ?? 0,
+            })),
+          };
+        }
         if (
           bannersRes.status === 'fulfilled' &&
           Array.isArray(bannersRes.value) &&
@@ -767,10 +784,13 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
           const remoteLegKey = new Set(
             mappedLegs.map((l) => `${l.waybillCode.toUpperCase()}:${l.legType}`),
           );
+          const remoteLegIds = new Set(mappedLegs.map((l) => l.id));
           nextLegs = [
             ...mappedLegs,
             ...prev.shipmentLegs.filter(
-              (l) => !remoteLegKey.has(`${l.waybillCode.toUpperCase()}:${l.legType}`),
+              (l) =>
+                !remoteLegIds.has(l.id) &&
+                !remoteLegKey.has(`${l.waybillCode.toUpperCase()}:${l.legType}`),
             ),
           ];
         }
@@ -786,25 +806,21 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
 
         let nextDriverProfiles = prev.driverProfiles;
         if (syncSnap && Array.isArray(syncSnap.driverProfiles) && syncSnap.driverProfiles.length > 0) {
-          const existingByUser = new Map(prev.driverProfiles.map((d) => [d.userId, d]));
-          for (const dp of syncSnap.driverProfiles) {
-            existingByUser.set(dp.userId, {
-              id: dp.id,
-              userId: dp.userId,
-              homeProvinceId: dp.homeProvinceId,
-              homeHubId: dp.homeHubId,
-              vehicleType: dp.vehicleType as RoadVehicleType,
-              plateNumber: dp.plateNumber,
-              licenseNumber: dp.licenseNumber,
-              maxWeightKg: Number(dp.maxWeightKg) || 2000,
-              maxVolumeCbm: Number(dp.maxVolumeCbm) || 10,
-              isAvailable: dp.available ?? dp.isAvailable ?? true,
-              gplxDocName: dp.gplxDocName ?? undefined,
-              vehicleDocName: dp.vehicleDocName ?? undefined,
-              submittedAt: dp.submittedAt ?? makeDisplayTimestamp().split(' ')[0],
-            });
-          }
-          nextDriverProfiles = Array.from(existingByUser.values());
+          nextDriverProfiles = syncSnap.driverProfiles.map((dp) => ({
+            id: dp.id,
+            userId: dp.userId,
+            homeProvinceId: dp.homeProvinceId,
+            homeHubId: dp.homeHubId,
+            vehicleType: dp.vehicleType as RoadVehicleType,
+            plateNumber: dp.plateNumber,
+            licenseNumber: dp.licenseNumber,
+            maxWeightKg: Number(dp.maxWeightKg) || 2000,
+            maxVolumeCbm: Number(dp.maxVolumeCbm) || 10,
+            isAvailable: dp.available ?? dp.isAvailable ?? true,
+            gplxDocName: dp.gplxDocName ?? undefined,
+            vehicleDocName: dp.vehicleDocName ?? undefined,
+            submittedAt: dp.submittedAt ?? makeDisplayTimestamp().split(' ')[0],
+          }));
         }
 
         let nextUsers = prev.users;
