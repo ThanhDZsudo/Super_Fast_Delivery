@@ -2,12 +2,14 @@ package com.superfast.delivery.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.superfast.delivery.dto.OrderDtos;
+import com.superfast.delivery.entity.HubEntity;
 import com.superfast.delivery.entity.OrderEntity;
 import com.superfast.delivery.entity.OrderStatusHistoryEntity;
 import com.superfast.delivery.entity.ProvinceEntity;
 import com.superfast.delivery.entity.ShipmentLegEntity;
 import com.superfast.delivery.exception.ApiExceptions;
 import com.superfast.delivery.repository.DriverProfileRepository;
+import com.superfast.delivery.repository.HubRepository;
 import com.superfast.delivery.repository.OrderRepository;
 import com.superfast.delivery.repository.OrderStatusHistoryRepository;
 import com.superfast.delivery.repository.ShipmentLegRepository;
@@ -19,6 +21,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +36,7 @@ public class OrderService {
     private final ShipmentLegRepository legRepository;
     private final OrderStatusHistoryRepository historyRepository;
     private final DriverProfileRepository driverProfileRepository;
+    private final HubRepository hubRepository;
     private final ReferenceCatalogService referenceCatalogService;
     private final DynamicRedisCacheService dynamicRedisCacheService;
     private final RateLimitService rateLimitService;
@@ -43,6 +47,7 @@ public class OrderService {
             ShipmentLegRepository legRepository,
             OrderStatusHistoryRepository historyRepository,
             DriverProfileRepository driverProfileRepository,
+            HubRepository hubRepository,
             ReferenceCatalogService referenceCatalogService,
             DynamicRedisCacheService dynamicRedisCacheService,
             RateLimitService rateLimitService,
@@ -51,6 +56,7 @@ public class OrderService {
         this.legRepository = legRepository;
         this.historyRepository = historyRepository;
         this.driverProfileRepository = driverProfileRepository;
+        this.hubRepository = hubRepository;
         this.referenceCatalogService = referenceCatalogService;
         this.dynamicRedisCacheService = dynamicRedisCacheService;
         this.rateLimitService = rateLimitService;
@@ -252,10 +258,16 @@ public class OrderService {
         order.setZoneType(zoneType);
         order.setStandardDistanceKm(distKm);
         order.setDeclaredValue(req.declaredValue() != null ? req.declaredValue() : BigDecimal.ZERO);
+        HubEntity nearestOriginHub = resolveNearestActiveHub(origin.getId(), origin.getCenterLat(), origin.getCenterLng());
+        HubEntity suggestedDestHub = resolveNearestActiveHub(dest.getId(), order.getReceiverLat(), order.getReceiverLng());
+
         order.setCodAmount(req.codAmount() != null ? req.codAmount() : BigDecimal.ZERO);
         order.setTotalShippingFee(BigDecimal.valueOf(fee));
         order.setStatus("CREATED");
         order.setFailedAttempts(0);
+        order.setOriginHubId(nearestOriginHub != null ? nearestOriginHub.getId() : null);
+        order.setDestHubId(suggestedDestHub != null ? suggestedDestHub.getId() : null);
+        order.setB2b2cStage("SUBMITTED_TO_ORIGIN_HUB");
         order.setEtaLabel(sla.etaDisplayLabel());
         order.setEstimatedDeliveryAt(sla.estimatedDeliveryAt().format(OrderLifecycleService.ISO_FMT));
         order.setCreatedAt(now);
@@ -271,7 +283,8 @@ public class OrderService {
         leg.setFromProvinceId(origin.getId());
         leg.setToProvinceId(dest.getId());
         leg.setFromLabel(order.getSenderAddress());
-        leg.setToLabel(order.getReceiverAddress());
+        leg.setToLabel(nearestOriginHub != null ? nearestOriginHub.getName() : order.getReceiverAddress());
+        leg.setHubId(nearestOriginHub != null ? nearestOriginHub.getId() : null);
         leg.setStatus("PENDING");
         legRepository.save(leg);
 
@@ -297,5 +310,24 @@ public class OrderService {
                 + Math.cos(Math.toRadians(o.getCenterLat())) * Math.cos(Math.toRadians(d.getCenterLat()))
                 * Math.sin(dLng / 2) * Math.sin(dLng / 2);
         return Math.round(6371.0 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.25);
+    }
+
+    private HubEntity resolveNearestActiveHub(String provinceId, double targetLat, double targetLng) {
+        List<HubEntity> candidates = hubRepository.findAllByProvinceIdAndActiveTrue(provinceId);
+        if (candidates.isEmpty()) {
+            candidates = hubRepository.findAllByActiveTrue();
+        }
+        return candidates.stream()
+                .min(Comparator.comparingDouble(h -> rawDistanceKm(targetLat, targetLng, h.getLat(), h.getLng())))
+                .orElse(null);
+    }
+
+    private static double rawDistanceKm(double lat1, double lng1, double lat2, double lng2) {
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLng = Math.toRadians(lng2 - lng1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return 6371.0 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 }

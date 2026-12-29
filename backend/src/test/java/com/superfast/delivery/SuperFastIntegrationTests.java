@@ -1026,6 +1026,218 @@ class SuperFastIntegrationTests {
                 .andExpect(jsonPath("$.length()").value(0));
     }
 
+    @Test
+    @Order(13)
+    void b2b2cFullRelayLifecycleAndInventoryGuards() throws Exception {
+        String shopToken = loginAndGetToken("khachhang02@superfast.vn", "SfdCustomer@2026!");
+        String opsToken = loginAndGetToken("nhanvien01@superfast.vn", "SfdStaff@2026!");
+        String driver1Token = loginAndGetToken("taixe01@superfast.vn", "SfdDriver@2026!");
+        String driver2Token = loginAndGetToken("taixe02@superfast.vn", "SfdDriver@2026!");
+        String driver3Token = loginAndGetToken("taixe03@superfast.vn", "SfdDriver@2026!");
+
+        // 0. Nearest hub recommendation endpoint works
+        mockMvc.perform(get("/api/b2b2c/recommend-hubs")
+                        .param("originProvinceId", "prov-hn")
+                        .param("destProvinceId", "prov-dn")
+                        .param("receiverLat", "16.0678")
+                        .param("receiverLng", "108.2208")
+                        .header("Authorization", "Bearer " + shopToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.originHub.provinceId").value("prov-hn"))
+                .andExpect(jsonPath("$.destHubs.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+
+        // 1. Shop submits order -> Origin Hub & Suggested Dest Hub assigned automatically
+        MvcResult createRes = mockMvc.perform(post("/api/orders")
+                        .header("Authorization", "Bearer " + shopToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.ofEntries(
+                                Map.entry("waybillCode", "SFD-2612-99333"),
+                                Map.entry("originProvinceId", "prov-hn"),
+                                Map.entry("destProvinceId", "prov-dn"),
+                                Map.entry("senderName", "Shop B2B2C Test"),
+                                Map.entry("senderPhone", "0912345678"),
+                                Map.entry("senderAddress", "45 Hàng Bông, Hoàn Kiếm, Hà Nội"),
+                                Map.entry("receiverName", "Khách B2B2C"),
+                                Map.entry("receiverPhone", "0905778899"),
+                                Map.entry("receiverAddress", "123 Lê Duẩn, Hải Châu, Đà Nẵng"),
+                                Map.entry("lengthCm", 30),
+                                Map.entry("widthCm", 25),
+                                Map.entry("heightCm", 20),
+                                Map.entry("actualWeightKg", 4.0),
+                                Map.entry("cargoType", "NORMAL"),
+                                Map.entry("serviceSpeed", "FAST"),
+                                Map.entry("deliveryModel", "DOOR_TO_DOOR"),
+                                Map.entry("feePayer", "SENDER"),
+                                Map.entry("vehicleType", "VAN"),
+                                Map.entry("pricingModel", "ZONE_WEIGHT"),
+                                Map.entry("declaredValue", 1_000_000),
+                                Map.entry("codAmount", 750_000)
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.originHubId").isNotEmpty())
+                .andExpect(jsonPath("$.destHubId").isNotEmpty())
+                .andExpect(jsonPath("$.b2b2cStage").value("SUBMITTED_TO_ORIGIN_HUB"))
+                .andReturn();
+
+        Map<?, ?> createdMap = objectMapper.readValue(createRes.getResponse().getContentAsString(), Map.class);
+        String orderId = String.valueOf(createdMap.get("id"));
+        String destHubId = String.valueOf(createdMap.get("destHubId"));
+
+        // Guard: cannot inspect & stock before Origin Hub approves and Driver 1 picks up
+        mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/origin-inspect-stock")
+                        .header("Authorization", "Bearer " + opsToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("passed", true, "stampCode", "TEM-EARLY"))))
+                .andExpect(status().isBadRequest());
+
+        // 2. Origin Hub approves order and dispatches Leg 1
+        MvcResult approveRes = mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/origin-approve")
+                        .header("Authorization", "Bearer " + opsToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.order.b2b2cStage").value("ORIGIN_HUB_APPROVED"))
+                .andExpect(jsonPath("$.order.status").value("PICKUP_REQUESTED"))
+                .andExpect(jsonPath("$.activeLeg.id").isNotEmpty())
+                .andReturn();
+
+        Map<?, ?> approveBody = objectMapper.readValue(approveRes.getResponse().getContentAsString(), Map.class);
+        String leg1Id = String.valueOf(((Map<?, ?>) approveBody.get("activeLeg")).get("id"));
+
+        // 3. Driver 1 accepts Leg 1 and picks up from Shop
+        mockMvc.perform(post("/api/b2b2c/legs/" + leg1Id + "/accept")
+                        .header("Authorization", "Bearer " + driver1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.leg.status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.leg.acceptedAt").isNotEmpty());
+
+        mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/pickup-from-shop")
+                        .header("Authorization", "Bearer " + driver1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.order.status").value("PICKED_UP"))
+                .andExpect(jsonPath("$.order.b2b2cStage").value("LEG1_PICKED_UP_FROM_SHOP"));
+
+        // 4. Origin Hub inspects (fail rejected, pass increments origin stock +1 & applies stamp)
+        mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/origin-inspect-stock")
+                        .header("Authorization", "Bearer " + opsToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("passed", false, "note", "Hư hỏng bao bì"))))
+                .andExpect(status().isBadRequest());
+
+        MvcResult originStockRes = mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/origin-inspect-stock")
+                        .header("Authorization", "Bearer " + opsToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("passed", true, "stampCode", "TEM-B2B2C-99333"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.order.status").value("IN_ORIGIN_HUB"))
+                .andExpect(jsonPath("$.order.b2b2cStage").value("ORIGIN_HUB_INSPECTED_STAMPED"))
+                .andExpect(jsonPath("$.order.originStocked").value(true))
+                .andExpect(jsonPath("$.originHubStockCount").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+                .andReturn();
+
+        int stockedCount = ((Number) objectMapper.readValue(originStockRes.getResponse().getContentAsString(), Map.class)
+                .get("originHubStockCount")).intValue();
+
+        // 5. Origin Hub selects Dest Hub, deducts origin stock (-1) and publishes Leg 2
+        MvcResult dispatch2Res = mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/origin-dispatch-dest")
+                        .header("Authorization", "Bearer " + opsToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("destHubId", destHubId))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.order.b2b2cStage").value("ORIGIN_DISPATCHED_DEDUCTED"))
+                .andExpect(jsonPath("$.order.originStocked").value(false))
+                .andExpect(jsonPath("$.originHubStockCount").value(stockedCount - 1))
+                .andExpect(jsonPath("$.activeLeg.legType").value("INTER_PROVINCE"))
+                .andReturn();
+
+        // Duplicate origin deduction MUST fail (400)
+        mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/origin-dispatch-dest")
+                        .header("Authorization", "Bearer " + opsToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("destHubId", destHubId))))
+                .andExpect(status().isBadRequest());
+
+        String leg2Id = String.valueOf(((Map<?, ?>) objectMapper.readValue(
+                dispatch2Res.getResponse().getContentAsString(), Map.class).get("activeLeg")).get("id"));
+
+        // 6. Driver 2 accepts Leg 2, picks up at Origin Hub & drops off at designated Dest Hub
+        mockMvc.perform(post("/api/b2b2c/legs/" + leg2Id + "/accept")
+                        .header("Authorization", "Bearer " + driver2Token))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/pickup-origin-hub")
+                        .header("Authorization", "Bearer " + driver2Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.order.status").value("LINEHAUL_IN_TRANSIT"))
+                .andExpect(jsonPath("$.order.b2b2cStage").value("LEG2_DRIVER_ACCEPTED"));
+
+        mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/dropoff-dest-hub")
+                        .header("Authorization", "Bearer " + driver2Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.order.b2b2cStage").value("LEG2_DELIVERED_TO_DEST_HUB"));
+
+        // 7. Dest Hub verifies stamp (mismatch rejected!) & stocks (+1 dest stock)
+        mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/dest-inspect-stock")
+                        .header("Authorization", "Bearer " + opsToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "scannedStampCode", "WRONG-STAMP",
+                                "conditionOk", true
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        MvcResult destStockRes = mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/dest-inspect-stock")
+                        .header("Authorization", "Bearer " + opsToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "scannedStampCode", "TEM-B2B2C-99333",
+                                "conditionOk", true
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.order.status").value("IN_DEST_HUB"))
+                .andExpect(jsonPath("$.order.b2b2cStage").value("DEST_HUB_INSPECTED_STOCKED"))
+                .andExpect(jsonPath("$.order.destStocked").value(true))
+                .andExpect(jsonPath("$.destHubStockCount").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+                .andReturn();
+
+        int destStockedCount = ((Number) objectMapper.readValue(destStockRes.getResponse().getContentAsString(), Map.class)
+                .get("destHubStockCount")).intValue();
+
+        // 8. Dest Hub publishes Leg 3 -> Driver 3 accepts, picks up (deducts dest stock -1) & delivers to Customer
+        MvcResult pub3Res = mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/dest-publish-lastmile")
+                        .header("Authorization", "Bearer " + opsToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.order.b2b2cStage").value("DEST_DISPATCHED_TO_LAST_MILE"))
+                .andExpect(jsonPath("$.activeLeg.legType").value("LAST_MILE"))
+                .andReturn();
+
+        String leg3Id = String.valueOf(((Map<?, ?>) objectMapper.readValue(
+                pub3Res.getResponse().getContentAsString(), Map.class).get("activeLeg")).get("id"));
+
+        mockMvc.perform(post("/api/b2b2c/legs/" + leg3Id + "/accept")
+                        .header("Authorization", "Bearer " + driver3Token))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/lastmile-pickup")
+                        .header("Authorization", "Bearer " + driver3Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.order.status").value("OUT_FOR_DELIVERY"))
+                .andExpect(jsonPath("$.order.b2b2cStage").value("LEG3_DRIVER_ACCEPTED_DELIVERING"))
+                .andExpect(jsonPath("$.order.destStocked").value(false))
+                .andExpect(jsonPath("$.destHubStockCount").value(destStockedCount - 1));
+
+        mockMvc.perform(post("/api/b2b2c/orders/" + orderId + "/deliver")
+                        .header("Authorization", "Bearer " + driver3Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "podNote", "Đã giao khách tận tay",
+                                "codCollected", true,
+                                "lat", 16.0678,
+                                "lng", 108.2208
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.order.status").value("DELIVERED"))
+                .andExpect(jsonPath("$.order.b2b2cStage").value("DELIVERED_TO_CUSTOMER"));
+    }
+
     private Map<String, String> fetchAndSolveCaptchaSvg() throws Exception {
         MvcResult res = mockMvc.perform(get("/api/public/captcha"))
                 .andExpect(status().isOk())

@@ -78,6 +78,26 @@ public class OrderEntity {
     private String etaLabel;
     @Column(name = "estimated_delivery_at", length = 48)
     private String estimatedDeliveryAt;
+    @Column(name = "origin_hub_id", length = 64)
+    private String originHubId;
+    @Column(name = "dest_hub_id", length = 64)
+    private String destHubId;
+    @Column(name = "b2b2c_stage", length = 40)
+    private String b2b2cStage;
+    @Column(name = "stamp_code", length = 48)
+    private String stampCode;
+    @Column(name = "origin_stocked", nullable = false)
+    private boolean originStocked = false;
+    @Column(name = "origin_inspected_at", length = 48)
+    private String originInspectedAt;
+    @Column(name = "origin_deducted_at", length = 48)
+    private String originDeductedAt;
+    @Column(name = "dest_stocked", nullable = false)
+    private boolean destStocked = false;
+    @Column(name = "dest_inspected_at", length = 48)
+    private String destInspectedAt;
+    @Column(name = "dest_deducted_at", length = 48)
+    private String destDeductedAt;
     @Column(name = "created_at", nullable = false, length = 48)
     private String createdAt;
     @Column(name = "updated_at", nullable = false, length = 48)
@@ -155,4 +175,24 @@ public class OrderEntity {
     public void setCreatedAt(String createdAt) { this.createdAt = createdAt; }
     public String getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(String updatedAt) { this.updatedAt = updatedAt; }
+    public String getOriginHubId() { return originHubId; }
+    public void setOriginHubId(String originHubId) { this.originHubId = originHubId; }
+    public String getDestHubId() { return destHubId; }
+    public void setDestHubId(String destHubId) { this.destHubId = destHubId; }
+    public String getB2b2cStage() { return b2b2cStage; }
+    public void setB2b2cStage(String b2b2cStage) { this.b2b2cStage = b2b2cStage; }
+    public String getStampCode() { return stampCode; }
+    public void setStampCode(String stampCode) { this.stampCode = stampCode; }
+    public boolean isOriginStocked() { return originStocked; }
+    public void setOriginStocked(boolean originStocked) { this.originStocked = originStocked; }
+    public String getOriginInspectedAt() { return originInspectedAt; }
+    public void setOriginInspectedAt(String originInspectedAt) { this.originInspectedAt = originInspectedAt; }
+    public String getOriginDeductedAt() { return originDeductedAt; }
+    public void setOriginDeductedAt(String originDeductedAt) { this.originDeductedAt = originDeductedAt; }
+    public boolean isDestStocked() { return destStocked; }
+    public void setDestStocked(boolean destStocked) { this.destStocked = destStocked; }
+    public String getDestInspectedAt() { return destInspectedAt; }
+    public void setDestInspectedAt(String destInspectedAt) { this.destInspectedAt = destInspectedAt; }
+    public String getDestDeductedAt() { return destDeductedAt; }
+    public void setDestDeductedAt(String destDeductedAt) { this.destDeductedAt = destDeductedAt; }
 }

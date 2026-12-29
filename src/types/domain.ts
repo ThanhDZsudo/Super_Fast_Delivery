@@ -89,6 +89,7 @@ export interface Hub {
   lng: number;
   workingHours: string;
   active: boolean;
+  stockCount?: number;
 }
 
 export type AdminPermission =
@@ -209,9 +210,33 @@ export interface Order {
   note?: string;
   etaLabel: string;
   estimatedDeliveryAt?: string;
+  originHubId?: string;
+  destHubId?: string;
+  b2b2cStage?: B2b2cStage;
+  stampCode?: string;
+  originStocked?: boolean;
+  originInspectedAt?: string;
+  originDeductedAt?: string;
+  destStocked?: boolean;
+  destInspectedAt?: string;
+  destDeductedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
+
+export type B2b2cStage =
+  | 'SUBMITTED_TO_ORIGIN_HUB'
+  | 'ORIGIN_HUB_APPROVED'
+  | 'LEG1_DRIVER_ACCEPTED'
+  | 'LEG1_PICKED_UP_FROM_SHOP'
+  | 'ORIGIN_HUB_INSPECTED_STAMPED'
+  | 'ORIGIN_DISPATCHED_DEDUCTED'
+  | 'LEG2_DRIVER_ACCEPTED'
+  | 'LEG2_DELIVERED_TO_DEST_HUB'
+  | 'DEST_HUB_INSPECTED_STOCKED'
+  | 'DEST_DISPATCHED_TO_LAST_MILE'
+  | 'LEG3_DRIVER_ACCEPTED_DELIVERING'
+  | 'DELIVERED_TO_CUSTOMER';
 
 export interface ShipmentLeg {
   id: string;
@@ -232,6 +257,7 @@ export interface ShipmentLeg {
   selectedPolyline?: RoutePoint[];
   selectedDistanceKm?: number;
   selectedEtaMinutes?: number;
+  acceptedAt?: string;
   customRouteNote?: string;
   podImageUrl?: string;
   podLat?: number;

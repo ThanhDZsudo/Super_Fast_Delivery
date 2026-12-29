@@ -12,6 +12,7 @@ import type {
   AccountStatus,
   AdminPermission,
   AuditLog,
+  B2b2cStage,
   CodSettlement,
   CustomerProfile,
   CustomerTier,
@@ -65,6 +66,11 @@ import {
   reconcileAllOrdersLifecycle,
   shiftIsoMinutesFromNow,
 } from '../domain/trackingTelemetry';
+import {
+  buildDefaultStampCode,
+  recommendDestHubCandidates,
+  recommendNearestOriginHub,
+} from '../domain/b2b2c';
 
 const STORAGE_KEY = 'sfd_state_v4';
 const SYNC_CHANNEL_NAME = 'sfd_tracking_sync_v1';
@@ -221,6 +227,31 @@ interface OmniLogiXContextValue {
     shift: string,
   ) => ActionResult<void>;
   triggerReturnOrder: (orderId: string) => ActionResult<void>;
+  approveB2b2cOriginOrder: (
+    orderId: string,
+    driver1Id?: string,
+  ) => ActionResult<Order>;
+  acceptB2b2cLeg: (legId: string) => ActionResult<void>;
+  pickupB2b2cFromShop: (orderId: string) => ActionResult<Order>;
+  inspectAndStockOriginHub: (
+    orderId: string,
+    payload: { passed: boolean; stampCode?: string; note?: string },
+  ) => ActionResult<Order>;
+  dispatchB2b2cOriginToDest: (
+    orderId: string,
+    payload: { destHubId: string; driver2Id?: string },
+  ) => ActionResult<Order>;
+  pickupB2b2cFromOriginHub: (orderId: string) => ActionResult<Order>;
+  dropoffB2b2cAtDestHub: (orderId: string) => ActionResult<Order>;
+  inspectAndStockDestHub: (
+    orderId: string,
+    payload: { scannedStampCode: string; conditionOk: boolean; note?: string },
+  ) => ActionResult<Order>;
+  publishB2b2cLastMile: (
+    orderId: string,
+    driver3Id?: string,
+  ) => ActionResult<Order>;
+  pickupB2b2cLastMileFromDestHub: (orderId: string) => ActionResult<Order>;
   saveAddress: (addr: Omit<SavedAddress, 'id'> & { id?: string }) => void;
   deleteAddress: (id: string) => void;
   setDefaultAddress: (id: string) => void;
@@ -504,6 +535,12 @@ function mapBackendOrderToUi(dto: BackendOrderDto, existing?: Order): Order {
     note: existing?.note,
     etaLabel: dto.etaLabel || existing?.etaLabel || 'Dự kiến theo SLA',
     estimatedDeliveryAt: dto.estimatedDeliveryAt ?? existing?.estimatedDeliveryAt,
+    originHubId: dto.originHubId ?? existing?.originHubId,
+    destHubId: dto.destHubId ?? existing?.destHubId,
+    b2b2cStage: (dto.b2b2cStage as B2b2cStage) ?? existing?.b2b2cStage,
+    stampCode: dto.stampCode ?? existing?.stampCode,
+    originStocked: dto.originStocked ?? existing?.originStocked,
+    destStocked: dto.destStocked ?? existing?.destStocked,
     createdAt: dto.createdAt,
     updatedAt: dto.updatedAt,
   };
@@ -1387,17 +1424,35 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
       updatedAt: createdAtIso,
     };
     const originHub =
+      recommendNearestOriginHub(
+        input.originProvinceId,
+        prev.hubs,
+        prev.provinces,
+      )?.hub ??
       prev.hubs.find(
         (h) =>
           h.provinceId === input.originProvinceId &&
           h.hubType === 'PROVINCIAL_HUB',
-      ) ?? prev.hubs[0];
+      ) ??
+      prev.hubs[0];
     const destHub =
+      recommendDestHubCandidates(
+        input.destProvinceId,
+        prev.hubs,
+        prev.provinces,
+        input.receiverLat,
+        input.receiverLng,
+        1,
+      )[0]?.hub ??
       prev.hubs.find(
         (h) =>
           h.provinceId === input.destProvinceId &&
           h.hubType === 'PROVINCIAL_HUB',
-      ) ?? prev.hubs[0];
+      ) ??
+      prev.hubs[0];
+    order.originHubId = originHub?.id;
+    order.destHubId = destHub?.id;
+    order.b2b2cStage = 'SUBMITTED_TO_ORIGIN_HUB';
     const legs = decomposeRoadLegs(order, originHub, destHub);
     return { order, legs, history: 'CREATED' };
   };
@@ -1472,8 +1527,8 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      const built = buildOrderFromInput(state, input, custId, tier);
-      setState((prev) => ({
+      const built = buildOrderFromInput(stateRef.current, input, custId, tier);
+      commitState((prev) => ({
         ...prev,
         orders: [built.order, ...prev.orders],
         shipmentLegs: [...prev.shipmentLegs, ...built.legs],
@@ -2067,7 +2122,15 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
         ),
         orders: prev.orders.map((o) =>
           o.id === leg.orderId
-            ? { ...o, status: nextOrderStatus, updatedAt: nowIso() }
+            ? {
+                ...o,
+                status: nextOrderStatus,
+                b2b2cStage:
+                  nextOrderStatus === 'DELIVERED'
+                    ? ('DELIVERED_TO_CUSTOMER' as B2b2cStage)
+                    : o.b2b2cStage,
+                updatedAt: nowIso(),
+              }
             : o,
         ),
         statusHistories: [
@@ -2236,6 +2299,572 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     [state.orders, currentUser],
+  );
+
+  const approveB2b2cOriginOrder = useCallback(
+    (orderId: string, driver1Id?: string): ActionResult<Order> => {
+      const cur = stateRef.current;
+      const ord = cur.orders.find((o) => o.id === orderId);
+      if (!ord) return { ok: false, error: 'Không tìm thấy vận đơn.' };
+      if (ord.b2b2cStage && ord.b2b2cStage !== 'SUBMITTED_TO_ORIGIN_HUB') {
+        return { ok: false, error: 'Đơn hàng không ở trạng thái chờ Kho gốc duyệt.' };
+      }
+      const actor = cur.users.find((u) => u.id === cur.currentUserId);
+      const originHub =
+        cur.hubs.find((h) => h.id === ord.originHubId) ??
+        recommendNearestOriginHub(ord.originProvinceId, cur.hubs, cur.provinces)?.hub ??
+        cur.hubs[0];
+      const now = nowIso();
+      const updatedOrder: Order = {
+        ...ord,
+        originHubId: originHub.id,
+        status: 'PICKUP_REQUESTED',
+        b2b2cStage: 'ORIGIN_HUB_APPROVED',
+        updatedAt: now,
+      };
+      const hasLeg1 = cur.shipmentLegs.some(
+        (l) => l.orderId === ord.id && l.legType === 'FIRST_MILE',
+      );
+      commitState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) => (o.id === ord.id ? updatedOrder : o)),
+        shipmentLegs: hasLeg1
+          ? prev.shipmentLegs.map((l) =>
+              l.orderId === ord.id && l.legType === 'FIRST_MILE'
+                ? {
+                    ...l,
+                    fromLabel: ord.senderAddress,
+                    toLabel: originHub.name,
+                    hubId: originHub.id,
+                    driverId: driver1Id ?? l.driverId,
+                    status: driver1Id ? 'ASSIGNED' : 'PENDING',
+                  }
+                : l,
+            )
+          : [
+              ...prev.shipmentLegs,
+              {
+                id: `leg-b2b1-${Date.now()}`,
+                orderId: ord.id,
+                waybillCode: ord.waybillCode,
+                legSequence: 1,
+                legType: 'FIRST_MILE',
+                fromProvinceId: ord.originProvinceId,
+                toProvinceId: ord.originProvinceId,
+                fromLabel: ord.senderAddress,
+                toLabel: originHub.name,
+                hubId: originHub.id,
+                driverId: driver1Id,
+                status: driver1Id ? 'ASSIGNED' : 'PENDING',
+              },
+            ],
+        statusHistories: [
+          {
+            id: `hist-b2b2c-${Date.now()}`,
+            orderId: ord.id,
+            status: 'PICKUP_REQUESTED',
+            title: 'Kho gốc đã duyệt đơn & đẩy Chặng 1 cho Tài xế',
+            description: `Kho ${originHub.name} đã duyệt đơn và mở lấy hàng từ Shop.`,
+            actorName: actor?.fullName ?? 'NV Kho gốc',
+            location: originHub.name,
+            createdAt: now,
+          },
+          ...prev.statusHistories,
+        ],
+      }));
+      if (getAuthToken() && (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE !== 'test') {
+        void backendApi.b2b2cOriginApprove(ord.waybillCode, driver1Id).catch(() => undefined);
+      }
+      return { ok: true, data: updatedOrder };
+    },
+    [commitState],
+  );
+
+  const acceptB2b2cLeg = useCallback(
+    (legId: string): ActionResult<void> => {
+      const cur = stateRef.current;
+      const leg = cur.shipmentLegs.find((l) => l.id === legId);
+      if (!leg) return { ok: false, error: 'Không tìm thấy chặng vận chuyển.' };
+      if (leg.status === 'COMPLETED') {
+        return { ok: false, error: 'Chặng này đã hoàn tất.' };
+      }
+      const actor = cur.users.find((u) => u.id === cur.currentUserId);
+      const drvProfile = cur.driverProfiles.find((d) => d.userId === cur.currentUserId);
+      const now = nowIso();
+      commitState((prev) => ({
+        ...prev,
+        shipmentLegs: prev.shipmentLegs.map((l) =>
+          l.id === legId
+            ? {
+                ...l,
+                driverId: drvProfile?.id ?? l.driverId ?? actor?.id,
+                acceptedAt: now,
+                status: 'IN_PROGRESS',
+              }
+            : l,
+        ),
+        orders: prev.orders.map((o) =>
+          o.id === leg.orderId && leg.legType === 'FIRST_MILE'
+            ? { ...o, b2b2cStage: 'LEG1_DRIVER_ACCEPTED', updatedAt: now }
+            : o,
+        ),
+      }));
+      if (getAuthToken() && (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE !== 'test') {
+        void backendApi.b2b2cAcceptLeg(legId).catch(() => undefined);
+      }
+      return { ok: true };
+    },
+    [commitState],
+  );
+
+  const pickupB2b2cFromShop = useCallback(
+    (orderId: string): ActionResult<Order> => {
+      const cur = stateRef.current;
+      const ord = cur.orders.find((o) => o.id === orderId);
+      if (!ord) return { ok: false, error: 'Không tìm thấy vận đơn.' };
+      const leg1 = cur.shipmentLegs.find(
+        (l) => l.orderId === ord.id && l.legType === 'FIRST_MILE',
+      );
+      if (!leg1 || !leg1.acceptedAt) {
+        return { ok: false, error: 'Tài xế Chặng 1 phải xác nhận nhận đơn trước khi lấy hàng.' };
+      }
+      const actor = cur.users.find((u) => u.id === cur.currentUserId);
+      const now = nowIso();
+      const updatedOrder: Order = {
+        ...ord,
+        status: 'PICKED_UP',
+        b2b2cStage: 'LEG1_PICKED_UP_FROM_SHOP',
+        updatedAt: now,
+      };
+      commitState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) => (o.id === ord.id ? updatedOrder : o)),
+        statusHistories: [
+          {
+            id: `hist-b2b2c-p1-${Date.now()}`,
+            orderId: ord.id,
+            status: 'PICKED_UP',
+            title: 'Tài xế Chặng 1 đã lấy hàng từ Shop về Kho gốc',
+            description: `Tài xế ${actor?.fullName ?? ''} đã nhận hàng tại ${ord.senderAddress}.`,
+            actorName: actor?.fullName ?? 'Tài xế',
+            location: ord.senderAddress,
+            createdAt: now,
+          },
+          ...prev.statusHistories,
+        ],
+      }));
+      if (getAuthToken() && (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE !== 'test') {
+        void backendApi.b2b2cPickupFromShop(ord.waybillCode).catch(() => undefined);
+      }
+      return { ok: true, data: updatedOrder };
+    },
+    [commitState],
+  );
+
+  const inspectAndStockOriginHub = useCallback(
+    (
+      orderId: string,
+      payload: { passed: boolean; stampCode?: string; note?: string },
+    ): ActionResult<Order> => {
+      const cur = stateRef.current;
+      const ord = cur.orders.find((o) => o.id === orderId);
+      if (!ord) return { ok: false, error: 'Không tìm thấy vận đơn.' };
+      if (ord.b2b2cStage !== 'LEG1_PICKED_UP_FROM_SHOP' && ord.status !== 'PICKED_UP') {
+        return { ok: false, error: 'Đơn chưa được Tài xế lấy từ Shop về Kho gốc.' };
+      }
+      if (!payload.passed) {
+        return {
+          ok: false,
+          error: `Kiểm tra kiện hàng không đạt: ${payload.note || 'Cần xử lý ngoại quan'}`,
+        };
+      }
+      const actor = cur.users.find((u) => u.id === cur.currentUserId);
+      const originHub =
+        cur.hubs.find((h) => h.id === ord.originHubId) ?? cur.hubs[0];
+      const now = nowIso();
+      const stamp =
+        payload.stampCode?.trim().toUpperCase() ||
+        buildDefaultStampCode(originHub.hubCode, ord.waybillCode);
+
+      const updatedOrder: Order = {
+        ...ord,
+        originHubId: originHub.id,
+        stampCode: stamp,
+        originInspectedAt: now,
+        originStocked: true,
+        status: 'IN_ORIGIN_HUB',
+        b2b2cStage: 'ORIGIN_HUB_INSPECTED_STAMPED',
+        updatedAt: now,
+      };
+      commitState((prev) => ({
+        ...prev,
+        hubs: prev.hubs.map((h) =>
+          h.id === originHub.id
+            ? { ...h, stockCount: (h.stockCount ?? 0) + 1 }
+            : h,
+        ),
+        shipmentLegs: prev.shipmentLegs.map((l) =>
+          l.orderId === ord.id && l.legType === 'FIRST_MILE'
+            ? { ...l, status: 'COMPLETED' }
+            : l,
+        ),
+        orders: prev.orders.map((o) => (o.id === ord.id ? updatedOrder : o)),
+        statusHistories: [
+          {
+            id: `hist-b2b2c-os-${Date.now()}`,
+            orderId: ord.id,
+            status: 'IN_ORIGIN_HUB',
+            title: `Kho gốc đã kiểm tra, dán tem ${stamp} & nhập kho (+1)`,
+            description: `Kho ${originHub.name} xác nhận kiện đạt chuẩn & nhập tồn kho.`,
+            actorName: actor?.fullName ?? 'NV Kho gốc',
+            location: originHub.name,
+            createdAt: now,
+          },
+          ...prev.statusHistories,
+        ],
+      }));
+      if (getAuthToken() && (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE !== 'test') {
+        void backendApi
+          .b2b2cOriginInspectStock(ord.waybillCode, { ...payload, stampCode: stamp })
+          .catch(() => undefined);
+      }
+      return { ok: true, data: updatedOrder };
+    },
+    [commitState],
+  );
+
+  const dispatchB2b2cOriginToDest = useCallback(
+    (
+      orderId: string,
+      payload: { destHubId: string; driver2Id?: string },
+    ): ActionResult<Order> => {
+      const cur = stateRef.current;
+      const ord = cur.orders.find((o) => o.id === orderId);
+      if (!ord) return { ok: false, error: 'Không tìm thấy vận đơn.' };
+      if (
+        !ord.originStocked ||
+        !ord.stampCode ||
+        ord.b2b2cStage !== 'ORIGIN_HUB_INSPECTED_STAMPED'
+      ) {
+        return {
+          ok: false,
+          error: 'Đơn chưa nhập kho/dán tem hoặc đã trừ kho gốc xuất chuyến trước đó.',
+        };
+      }
+      const originHub = cur.hubs.find((h) => h.id === ord.originHubId);
+      const destHub = cur.hubs.find((h) => h.id === payload.destHubId);
+      if (!originHub || (originHub.stockCount ?? 0) < 1) {
+        return { ok: false, error: 'Tồn kho gốc không đủ để trừ kho xuất hàng.' };
+      }
+      if (!destHub) {
+        return { ok: false, error: 'Không tìm thấy Kho đích được chỉ định.' };
+      }
+
+      const actor = cur.users.find((u) => u.id === cur.currentUserId);
+      const now = nowIso();
+      const updatedOrder: Order = {
+        ...ord,
+        destHubId: destHub.id,
+        originStocked: false,
+        originDeductedAt: now,
+        b2b2cStage: 'ORIGIN_DISPATCHED_DEDUCTED',
+        updatedAt: now,
+      };
+      const hasLeg2 = cur.shipmentLegs.some(
+        (l) => l.orderId === ord.id && l.legType === 'INTER_PROVINCE',
+      );
+      commitState((prev) => ({
+        ...prev,
+        hubs: prev.hubs.map((h) =>
+          h.id === originHub.id
+            ? { ...h, stockCount: Math.max(0, (h.stockCount ?? 0) - 1) }
+            : h,
+        ),
+        orders: prev.orders.map((o) => (o.id === ord.id ? updatedOrder : o)),
+        shipmentLegs: hasLeg2
+          ? prev.shipmentLegs.map((l) =>
+              l.orderId === ord.id && l.legType === 'INTER_PROVINCE'
+                ? {
+                    ...l,
+                    fromLabel: originHub.name,
+                    toLabel: destHub.name,
+                    hubId: destHub.id,
+                    driverId: payload.driver2Id ?? l.driverId,
+                    acceptedAt: undefined,
+                    status: payload.driver2Id ? 'ASSIGNED' : 'PENDING',
+                  }
+                : l,
+            )
+          : [
+              ...prev.shipmentLegs,
+              {
+                id: `leg-b2b2-${Date.now()}`,
+                orderId: ord.id,
+                waybillCode: ord.waybillCode,
+                legSequence: 2,
+                legType: 'INTER_PROVINCE',
+                fromProvinceId: originHub.provinceId,
+                toProvinceId: destHub.provinceId,
+                fromLabel: originHub.name,
+                toLabel: destHub.name,
+                hubId: destHub.id,
+                driverId: payload.driver2Id,
+                status: payload.driver2Id ? 'ASSIGNED' : 'PENDING',
+              },
+            ],
+        statusHistories: [
+          {
+            id: `hist-b2b2c-od-${Date.now()}`,
+            orderId: ord.id,
+            status: 'IN_ORIGIN_HUB',
+            title: 'Đã kiểm tra hệ thống, trừ Kho gốc (-1) & đẩy Chặng 2',
+            description: `Chỉ định Kho đích ${destHub.name} (gần Khách hàng) và chuyển Chặng 2 lên hệ thống.`,
+            actorName: actor?.fullName ?? 'NV Kho gốc',
+            location: originHub.name,
+            createdAt: now,
+          },
+          ...prev.statusHistories,
+        ],
+      }));
+      if (getAuthToken() && (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE !== 'test') {
+        void backendApi.b2b2cOriginDispatchDest(ord.waybillCode, payload).catch(() => undefined);
+      }
+      return { ok: true, data: updatedOrder };
+    },
+    [commitState],
+  );
+
+  const pickupB2b2cFromOriginHub = useCallback(
+    (orderId: string): ActionResult<Order> => {
+      const cur = stateRef.current;
+      const ord = cur.orders.find((o) => o.id === orderId);
+      if (!ord || ord.b2b2cStage !== 'ORIGIN_DISPATCHED_DEDUCTED') {
+        return { ok: false, error: 'Đơn chưa sẵn sàng lấy hàng tại Kho gốc.' };
+      }
+      const leg2 = cur.shipmentLegs.find(
+        (l) => l.orderId === ord.id && l.legType === 'INTER_PROVINCE',
+      );
+      if (!leg2 || !leg2.acceptedAt) {
+        return { ok: false, error: 'Tài xế Chặng 2 phải xác nhận nhận đơn trước.' };
+      }
+      const now = nowIso();
+      const updatedOrder: Order = {
+        ...ord,
+        status: 'LINEHAUL_IN_TRANSIT',
+        b2b2cStage: 'LEG2_DRIVER_ACCEPTED',
+        updatedAt: now,
+      };
+      commitState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) => (o.id === ord.id ? updatedOrder : o)),
+        shipmentLegs: prev.shipmentLegs.map((l) =>
+          l.id === leg2.id ? { ...l, status: 'IN_PROGRESS' } : l,
+        ),
+      }));
+      if (getAuthToken() && (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE !== 'test') {
+        void backendApi.b2b2cPickupOriginHub(ord.waybillCode).catch(() => undefined);
+      }
+      return { ok: true, data: updatedOrder };
+    },
+    [commitState],
+  );
+
+  const dropoffB2b2cAtDestHub = useCallback(
+    (orderId: string): ActionResult<Order> => {
+      const cur = stateRef.current;
+      const ord = cur.orders.find((o) => o.id === orderId);
+      if (!ord || (ord.b2b2cStage !== 'LEG2_DRIVER_ACCEPTED' && ord.status !== 'LINEHAUL_IN_TRANSIT')) {
+        return { ok: false, error: 'Đơn chưa trong trạng thái Chặng 2 đang vận chuyển.' };
+      }
+      const now = nowIso();
+      const updatedOrder: Order = {
+        ...ord,
+        b2b2cStage: 'LEG2_DELIVERED_TO_DEST_HUB',
+        updatedAt: now,
+      };
+      commitState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) => (o.id === ord.id ? updatedOrder : o)),
+        shipmentLegs: prev.shipmentLegs.map((l) =>
+          l.orderId === ord.id && l.legType === 'INTER_PROVINCE'
+            ? { ...l, status: 'COMPLETED' }
+            : l,
+        ),
+      }));
+      if (getAuthToken() && (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE !== 'test') {
+        void backendApi.b2b2cDropoffDestHub(ord.waybillCode).catch(() => undefined);
+      }
+      return { ok: true, data: updatedOrder };
+    },
+    [commitState],
+  );
+
+  const inspectAndStockDestHub = useCallback(
+    (
+      orderId: string,
+      payload: { scannedStampCode: string; conditionOk: boolean; note?: string },
+    ): ActionResult<Order> => {
+      const cur = stateRef.current;
+      const ord = cur.orders.find((o) => o.id === orderId);
+      if (!ord || ord.b2b2cStage !== 'LEG2_DELIVERED_TO_DEST_HUB') {
+        return { ok: false, error: 'Đơn chưa được Tài xế 2 giao tới Kho đích.' };
+      }
+      if (!payload.conditionOk) {
+        return { ok: false, error: 'Kiểm tra ngoại quan tại Kho đích không đạt.' };
+      }
+      if (
+        !ord.stampCode ||
+        ord.stampCode.toUpperCase() !== payload.scannedStampCode.trim().toUpperCase()
+      ) {
+        return {
+          ok: false,
+          error: `Sai mã tem (${payload.scannedStampCode}) so với tem Kho gốc (${ord.stampCode ?? 'N/A'}).`,
+        };
+      }
+      const destHub = cur.hubs.find((h) => h.id === ord.destHubId) ?? cur.hubs[0];
+      const actor = cur.users.find((u) => u.id === cur.currentUserId);
+      const now = nowIso();
+      const updatedOrder: Order = {
+        ...ord,
+        destHubId: destHub.id,
+        destInspectedAt: now,
+        destStocked: true,
+        status: 'IN_DEST_HUB',
+        b2b2cStage: 'DEST_HUB_INSPECTED_STOCKED',
+        updatedAt: now,
+      };
+      commitState((prev) => ({
+        ...prev,
+        hubs: prev.hubs.map((h) =>
+          h.id === destHub.id ? { ...h, stockCount: (h.stockCount ?? 0) + 1 } : h,
+        ),
+        orders: prev.orders.map((o) => (o.id === ord.id ? updatedOrder : o)),
+        statusHistories: [
+          {
+            id: `hist-b2b2c-ds-${Date.now()}`,
+            orderId: ord.id,
+            status: 'IN_DEST_HUB',
+            title: `Kho đích đã kiểm tra đúng tem ${ord.stampCode} & nhập kho (+1)`,
+            description: `Kho ${destHub.name} đã đối chiếu tem hợp lệ và nhập tồn kho đích.`,
+            actorName: actor?.fullName ?? 'NV Kho đích',
+            location: destHub.name,
+            createdAt: now,
+          },
+          ...prev.statusHistories,
+        ],
+      }));
+      if (getAuthToken() && (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE !== 'test') {
+        void backendApi.b2b2cDestInspectStock(ord.waybillCode, payload).catch(() => undefined);
+      }
+      return { ok: true, data: updatedOrder };
+    },
+    [commitState],
+  );
+
+  const publishB2b2cLastMile = useCallback(
+    (orderId: string, driver3Id?: string): ActionResult<Order> => {
+      const cur = stateRef.current;
+      const ord = cur.orders.find((o) => o.id === orderId);
+      if (!ord || ord.b2b2cStage !== 'DEST_HUB_INSPECTED_STOCKED' || !ord.destStocked) {
+        return { ok: false, error: 'Kho đích chưa kiểm tra tem & nhập kho xong.' };
+      }
+      const destHub = cur.hubs.find((h) => h.id === ord.destHubId) ?? cur.hubs[0];
+      const now = nowIso();
+      const updatedOrder: Order = {
+        ...ord,
+        b2b2cStage: 'DEST_DISPATCHED_TO_LAST_MILE',
+        updatedAt: now,
+      };
+      const hasLeg3 = cur.shipmentLegs.some(
+        (l) => l.orderId === ord.id && l.legType === 'LAST_MILE',
+      );
+      commitState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) => (o.id === ord.id ? updatedOrder : o)),
+        shipmentLegs: hasLeg3
+          ? prev.shipmentLegs.map((l) =>
+              l.orderId === ord.id && l.legType === 'LAST_MILE'
+                ? {
+                    ...l,
+                    fromLabel: destHub.name,
+                    toLabel: ord.receiverAddress,
+                    hubId: destHub.id,
+                    driverId: driver3Id ?? l.driverId,
+                    acceptedAt: undefined,
+                    status: driver3Id ? 'ASSIGNED' : 'PENDING',
+                  }
+                : l,
+            )
+          : [
+              ...prev.shipmentLegs,
+              {
+                id: `leg-b2b3-${Date.now()}`,
+                orderId: ord.id,
+                waybillCode: ord.waybillCode,
+                legSequence: 3,
+                legType: 'LAST_MILE',
+                fromProvinceId: destHub.provinceId,
+                toProvinceId: ord.destProvinceId,
+                fromLabel: destHub.name,
+                toLabel: ord.receiverAddress,
+                hubId: destHub.id,
+                driverId: driver3Id,
+                status: driver3Id ? 'ASSIGNED' : 'PENDING',
+              },
+            ],
+      }));
+      if (getAuthToken() && (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE !== 'test') {
+        void backendApi.b2b2cDestPublishLastMile(ord.waybillCode, driver3Id).catch(() => undefined);
+      }
+      return { ok: true, data: updatedOrder };
+    },
+    [commitState],
+  );
+
+  const pickupB2b2cLastMileFromDestHub = useCallback(
+    (orderId: string): ActionResult<Order> => {
+      const cur = stateRef.current;
+      const ord = cur.orders.find((o) => o.id === orderId);
+      if (!ord || ord.b2b2cStage !== 'DEST_DISPATCHED_TO_LAST_MILE' || !ord.destStocked) {
+        return { ok: false, error: 'Chưa mở Chặng 3 hoặc không còn tồn kho tại Kho đích.' };
+      }
+      const leg3 = cur.shipmentLegs.find(
+        (l) => l.orderId === ord.id && l.legType === 'LAST_MILE',
+      );
+      if (!leg3 || !leg3.acceptedAt) {
+        return { ok: false, error: 'Tài xế Chặng 3 phải xác nhận nhận đơn trước khi lấy hàng.' };
+      }
+      const destHub = cur.hubs.find((h) => h.id === ord.destHubId);
+      if (!destHub || (destHub.stockCount ?? 0) < 1) {
+        return { ok: false, error: 'Tồn kho tại Kho đích không đủ.' };
+      }
+      const now = nowIso();
+      const updatedOrder: Order = {
+        ...ord,
+        destStocked: false,
+        destDeductedAt: now,
+        status: 'OUT_FOR_DELIVERY',
+        b2b2cStage: 'LEG3_DRIVER_ACCEPTED_DELIVERING',
+        updatedAt: now,
+      };
+      commitState((prev) => ({
+        ...prev,
+        hubs: prev.hubs.map((h) =>
+          h.id === destHub.id
+            ? { ...h, stockCount: Math.max(0, (h.stockCount ?? 0) - 1) }
+            : h,
+        ),
+        shipmentLegs: prev.shipmentLegs.map((l) =>
+          l.id === leg3.id ? { ...l, status: 'IN_PROGRESS' } : l,
+        ),
+        orders: prev.orders.map((o) => (o.id === ord.id ? updatedOrder : o)),
+      }));
+      if (getAuthToken() && (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE !== 'test') {
+        void backendApi.b2b2cLastMilePickup(ord.waybillCode).catch(() => undefined);
+      }
+      return { ok: true, data: updatedOrder };
+    },
+    [commitState],
   );
 
   const saveAddress = useCallback(
@@ -3334,6 +3963,16 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
     addFailedCallNote,
     rescheduleFailedOrder,
     triggerReturnOrder,
+    approveB2b2cOriginOrder,
+    acceptB2b2cLeg,
+    pickupB2b2cFromShop,
+    inspectAndStockOriginHub,
+    dispatchB2b2cOriginToDest,
+    pickupB2b2cFromOriginHub,
+    dropoffB2b2cAtDestHub,
+    inspectAndStockDestHub,
+    publishB2b2cLastMile,
+    pickupB2b2cLastMileFromDestHub,
     saveAddress,
     deleteAddress,
     setDefaultAddress,

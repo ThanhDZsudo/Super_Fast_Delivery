@@ -21,6 +21,8 @@ import { KpiCard } from '../../components/ui/KpiCard';
 import { OrderStatusBadge, ToneBadge } from '../../components/ui/StatusBadge';
 import { Modal } from '../../components/ui/Modal';
 
+import { B2b2cDriverActionsCard } from '../../components/b2b2c/B2b2cDriverActionsCard';
+
 export function DriverTasksPage() {
   const {
     state,
@@ -396,6 +398,8 @@ export function DriverTasksPage() {
                     Bản đồ 4A →
                   </Link>
                 </div>
+
+                <B2b2cDriverActionsCard leg={selectedLeg} order={selectedOrder} />
 
                 {/* Upload / Sample e-POD Image */}
                 <div className="space-y-2">

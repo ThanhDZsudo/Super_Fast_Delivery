@@ -43,6 +43,8 @@ public class ShipmentLegEntity {
     private Double selectedDistanceKm;
     @Column(name = "selected_eta_minutes")
     private Integer selectedEtaMinutes;
+    @Column(name = "accepted_at", length = 48)
+    private String acceptedAt;
 
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
@@ -78,4 +80,6 @@ public class ShipmentLegEntity {
     public void setSelectedDistanceKm(Double selectedDistanceKm) { this.selectedDistanceKm = selectedDistanceKm; }
     public Integer getSelectedEtaMinutes() { return selectedEtaMinutes; }
     public void setSelectedEtaMinutes(Integer selectedEtaMinutes) { this.selectedEtaMinutes = selectedEtaMinutes; }
+    public String getAcceptedAt() { return acceptedAt; }
+    public void setAcceptedAt(String acceptedAt) { this.acceptedAt = acceptedAt; }
 }

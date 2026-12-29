@@ -46,6 +46,9 @@ public class HubEntity {
     @Column(nullable = false)
     private boolean active = true;
 
+    @Column(name = "stock_count", nullable = false)
+    private int stockCount = 0;
+
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
     public String getHubCode() { return hubCode; }
@@ -70,4 +73,6 @@ public class HubEntity {
     public void setWorkingHours(String workingHours) { this.workingHours = workingHours; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
+    public int getStockCount() { return stockCount; }
+    public void setStockCount(int stockCount) { this.stockCount = stockCount; }
 }

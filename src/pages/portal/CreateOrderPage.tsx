@@ -27,6 +27,10 @@ import {
   ZONE_LABELS,
 } from '../../domain/pricing';
 import { formatVnd } from '../../utils/format';
+import {
+  recommendDestHubCandidates,
+  recommendNearestOriginHub,
+} from '../../domain/b2b2c';
 import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
 import { Modal } from '../../components/ui/Modal';
 import { MoneyInput } from '../../components/ui/MoneyInput';
@@ -184,6 +188,28 @@ export function CreateOrderPage() {
     state.provinces.find((p) => p.id === originProvinceId) ?? state.provinces[0];
   const destProv =
     state.provinces.find((p) => p.id === destProvinceId) ?? state.provinces[1];
+
+  const nearestOriginHubMatch = useMemo(
+    () =>
+      recommendNearestOriginHub(
+        originProvinceId,
+        state.hubs,
+        state.provinces,
+      ),
+    [originProvinceId, state.hubs, state.provinces],
+  );
+  const suggestedDestHubMatch = useMemo(
+    () =>
+      recommendDestHubCandidates(
+        destProvinceId,
+        state.hubs,
+        state.provinces,
+        destProv.centerLat,
+        destProv.centerLng,
+        1,
+      )[0] ?? null,
+    [destProvinceId, state.hubs, state.provinces, destProv.centerLat, destProv.centerLng],
+  );
 
   const validateOrderForm = (overrides?: Partial<Record<string, unknown>>) => {
     const payload = {
@@ -530,6 +556,27 @@ export function CreateOrderPage() {
                   </div>
                 </div>
               </div>
+              {nearestOriginHubMatch && suggestedDestHubMatch && (
+                <div className="mt-4 grid grid-cols-1 gap-2 rounded-xl border border-[#DBEAFE] bg-[#EFF6FF]/70 p-3 text-xs sm:grid-cols-2 dark:border-slate-700 dark:bg-slate-800/70">
+                  <div>
+                    <span className="font-semibold text-[#0F4C81] dark:text-sky-400">
+                      Kho gốc gần Shop (Hệ thống tự chọn):
+                    </span>{' '}
+                    <strong className="text-[#0F172A] dark:text-slate-100">
+                      {nearestOriginHubMatch.hub.name} ({nearestOriginHubMatch.hub.hubCode})
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="font-semibold text-[#C2410C] dark:text-orange-400">
+                      Kho đích gợi ý gần Khách:
+                    </span>{' '}
+                    <strong className="text-[#0F172A] dark:text-slate-100">
+                      {suggestedDestHubMatch.hub.name} ({suggestedDestHubMatch.hub.hubCode}) •{' '}
+                      {suggestedDestHubMatch.distanceKm} km
+                    </strong>
+                  </div>
+                </div>
+              )}
             </section>
 
             {/* Card 2: Package Specs & COD */}

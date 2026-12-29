@@ -130,6 +130,12 @@ export interface BackendOrderDto {
   codSettlementId: string | null;
   etaLabel: string;
   estimatedDeliveryAt?: string | null;
+  originHubId?: string | null;
+  destHubId?: string | null;
+  b2b2cStage?: string | null;
+  stampCode?: string | null;
+  originStocked?: boolean;
+  destStocked?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -562,6 +568,108 @@ export const backendApi = {
     return apiFetch<PublicTrackingResponseDto>(
       `/api/public/tracking/${encodeURIComponent(waybillCode.trim().toUpperCase())}`,
       { headers },
+    );
+  },
+
+  recommendB2b2cHubs(params: {
+    originProvinceId: string;
+    destProvinceId: string;
+    senderLat?: number;
+    senderLng?: number;
+    receiverLat?: number;
+    receiverLng?: number;
+  }) {
+    const q = new URLSearchParams({
+      originProvinceId: params.originProvinceId,
+      destProvinceId: params.destProvinceId,
+    });
+    if (params.senderLat != null) q.set('senderLat', String(params.senderLat));
+    if (params.senderLng != null) q.set('senderLng', String(params.senderLng));
+    if (params.receiverLat != null) q.set('receiverLat', String(params.receiverLat));
+    if (params.receiverLng != null) q.set('receiverLng', String(params.receiverLng));
+    return apiFetch<{
+      originHub: Record<string, unknown> | null;
+      originDistanceKm: number;
+      destHubs: Array<{ hub: Record<string, unknown>; distanceKm: number }>;
+    }>(`/api/b2b2c/recommend-hubs?${q.toString()}`);
+  },
+
+  b2b2cOriginApprove(orderId: string, driver1Id?: string) {
+    return apiFetch<Record<string, unknown>>(
+      `/api/b2b2c/orders/${encodeURIComponent(orderId)}/origin-approve`,
+      { method: 'POST', body: JSON.stringify({ driver1Id }) },
+    );
+  },
+
+  b2b2cAcceptLeg(legId: string) {
+    return apiFetch<Record<string, unknown>>(
+      `/api/b2b2c/legs/${encodeURIComponent(legId)}/accept`,
+      { method: 'POST' },
+    );
+  },
+
+  b2b2cPickupFromShop(orderId: string) {
+    return apiFetch<Record<string, unknown>>(
+      `/api/b2b2c/orders/${encodeURIComponent(orderId)}/pickup-from-shop`,
+      { method: 'POST' },
+    );
+  },
+
+  b2b2cOriginInspectStock(
+    orderId: string,
+    payload: { passed: boolean; stampCode?: string; note?: string },
+  ) {
+    return apiFetch<Record<string, unknown>>(
+      `/api/b2b2c/orders/${encodeURIComponent(orderId)}/origin-inspect-stock`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  b2b2cOriginDispatchDest(
+    orderId: string,
+    payload: { destHubId: string; driver2Id?: string },
+  ) {
+    return apiFetch<Record<string, unknown>>(
+      `/api/b2b2c/orders/${encodeURIComponent(orderId)}/origin-dispatch-dest`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  b2b2cPickupOriginHub(orderId: string) {
+    return apiFetch<Record<string, unknown>>(
+      `/api/b2b2c/orders/${encodeURIComponent(orderId)}/pickup-origin-hub`,
+      { method: 'POST' },
+    );
+  },
+
+  b2b2cDropoffDestHub(orderId: string) {
+    return apiFetch<Record<string, unknown>>(
+      `/api/b2b2c/orders/${encodeURIComponent(orderId)}/dropoff-dest-hub`,
+      { method: 'POST' },
+    );
+  },
+
+  b2b2cDestInspectStock(
+    orderId: string,
+    payload: { scannedStampCode: string; conditionOk: boolean; note?: string },
+  ) {
+    return apiFetch<Record<string, unknown>>(
+      `/api/b2b2c/orders/${encodeURIComponent(orderId)}/dest-inspect-stock`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  b2b2cDestPublishLastMile(orderId: string, driver3Id?: string) {
+    return apiFetch<Record<string, unknown>>(
+      `/api/b2b2c/orders/${encodeURIComponent(orderId)}/dest-publish-lastmile`,
+      { method: 'POST', body: JSON.stringify({ driver3Id }) },
+    );
+  },
+
+  b2b2cLastMilePickup(orderId: string) {
+    return apiFetch<Record<string, unknown>>(
+      `/api/b2b2c/orders/${encodeURIComponent(orderId)}/lastmile-pickup`,
+      { method: 'POST' },
     );
   },
 

@@ -15,6 +15,8 @@ import { OrderStatusBadge, ToneBadge } from '../../components/ui/StatusBadge';
 import { VEHICLE_LABELS } from '../../domain/pricing';
 import { formatDateTimeVi } from '../../utils/format';
 
+import { B2b2cHubRelayPanel } from '../../components/b2b2c/B2b2cHubRelayPanel';
+
 export function HubScanPage() {
   const { state, scanHubOrder, createManifest, addOrderToManifest } =
     useOmniLogiXStore();
@@ -463,6 +465,8 @@ export function HubScanPage() {
             </div>
           </aside>
         </div>
+
+        <B2b2cHubRelayPanel />
       </div>
     </OperationsLayout>
   );

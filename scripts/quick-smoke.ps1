@@ -1,4 +1,4 @@
-﻿param(
+param(
   [string]$BaseUrl = "http://127.0.0.1:5173"
 )
 
@@ -61,5 +61,24 @@ $ai = Invoke-RestMethod -Uri "$BaseUrl/api/ai/chat" -Method Post -ContentType "a
   message = "Tra đơn SFD-2612-90124"
 } | ConvertTo-Json)
 Assert-True (-not ($ai.reply -match "1\.250\.000") -and -not ($ai.reply -match "86\.790")) "Guest AI response masks COD & fee"
+
+# 5. B2B2C hub recommendation guard & live route
+$b2b2cBlocked = $false
+try {
+  Invoke-RestMethod -Uri "$BaseUrl/api/b2b2c/recommend-hubs?originProvinceId=prov-hn&destProvinceId=prov-dn" -Method Get | Out-Null
+} catch {
+  $st = [int]$_.Exception.Response.StatusCode.value__
+  if ($st -eq 401 -or $st -eq 403) { $b2b2cBlocked = $true }
+}
+Assert-True $b2b2cBlocked "Unauthenticated /api/b2b2c/recommend-hubs blocked (HTTP 401/403)"
+
+$shopLogin = Invoke-RestMethod -Uri "$BaseUrl/api/auth/login" -Method Post -ContentType "application/json" -Body (@{
+  identifier = "khachhang01@superfast.vn"
+  password = "SfdCustomer@2026!"
+} | ConvertTo-Json)
+$b2b2cRec = Invoke-RestMethod -Uri "$BaseUrl/api/b2b2c/recommend-hubs?originProvinceId=prov-hn&destProvinceId=prov-dn&receiverLat=16.0678&receiverLng=108.2208" -Method Get -Headers @{
+  Authorization = "Bearer $($shopLogin.token)"
+}
+Assert-True ($null -ne $b2b2cRec.originHub -and $b2b2cRec.destHubs.Count -ge 1) "Authenticated B2B2C hub recommendation returns nearest origin ($($b2b2cRec.originHub.hubCode)) & $($b2b2cRec.destHubs.Count) dest hubs"
 
 Write-Host "All live smoke checks passed!" -ForegroundColor Cyan

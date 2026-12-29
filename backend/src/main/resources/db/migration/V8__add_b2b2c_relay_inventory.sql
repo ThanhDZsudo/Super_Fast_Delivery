@@ -1,0 +1,28 @@
+-- V8: B2B2C 3-Leg Hub Relay, Label Stamping & Hub Inventory Stock Tracking
+
+ALTER TABLE hubs
+    ADD COLUMN IF NOT EXISTS stock_count INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE orders
+    ADD COLUMN IF NOT EXISTS origin_hub_id VARCHAR(64);
+ALTER TABLE orders
+    ADD COLUMN IF NOT EXISTS dest_hub_id VARCHAR(64);
+ALTER TABLE orders
+    ADD COLUMN IF NOT EXISTS b2b2c_stage VARCHAR(40);
+ALTER TABLE orders
+    ADD COLUMN IF NOT EXISTS stamp_code VARCHAR(48);
+ALTER TABLE orders
+    ADD COLUMN IF NOT EXISTS origin_stocked BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE orders
+    ADD COLUMN IF NOT EXISTS origin_inspected_at VARCHAR(48);
+ALTER TABLE orders
+    ADD COLUMN IF NOT EXISTS origin_deducted_at VARCHAR(48);
+ALTER TABLE orders
+    ADD COLUMN IF NOT EXISTS dest_stocked BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE orders
+    ADD COLUMN IF NOT EXISTS dest_inspected_at VARCHAR(48);
+ALTER TABLE orders
+    ADD COLUMN IF NOT EXISTS dest_deducted_at VARCHAR(48);
+
+ALTER TABLE shipment_legs
+    ADD COLUMN IF NOT EXISTS accepted_at VARCHAR(48);
