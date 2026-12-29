@@ -8,6 +8,9 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:fast": "vitest run",
+    "test:flows": "vitest run src/flows/__tests__/e2eBusinessFlows.test.tsx",
+    "test:smoke": "powershell -ExecutionPolicy Bypass -File scripts/quick-smoke.ps1",
     "test:watch": "vitest"
   },
   "dependencies": {
