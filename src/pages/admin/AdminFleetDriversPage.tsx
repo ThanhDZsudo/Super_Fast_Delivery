@@ -27,7 +27,12 @@ import type {
   User,
 } from '../../types/domain';
 import { VEHICLE_LABELS } from '../../domain/pricing';
-import { formatVnd } from '../../utils/format';
+import {
+  formatVnd,
+  maskBankAccount,
+  maskLicenseNumber,
+  maskTaxCode,
+} from '../../utils/format';
 import { ToneBadge } from '../../components/ui/StatusBadge';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { FieldError } from '../../components/ui/FieldError';
@@ -700,7 +705,7 @@ export function AdminFleetDriversPage() {
                         <div className="text-[#64748B]">Biển số &amp; GPLX</div>
                         <div className="font-mono font-bold text-[#0F172A]">
                           {selectedDriverItem.drv.plateNumber} •{' '}
-                          {selectedDriverItem.drv.licenseNumber}
+                          {maskLicenseNumber(selectedDriverItem.drv.licenseNumber)}
                         </div>
                       </div>
                       <div>
@@ -1095,14 +1100,18 @@ export function AdminFleetDriversPage() {
                     <div>
                       <div className="text-[#64748B]">Mã số thuế / Công ty</div>
                       <div className="font-semibold text-[#0F172A]">
-                        {selectedCustomerItem.profile?.taxCode || 'Cá nhân / Hộ KD'}
+                        {selectedCustomerItem.profile?.taxCode
+                          ? maskTaxCode(selectedCustomerItem.profile.taxCode)
+                          : 'Cá nhân / Hộ KD'}
                       </div>
                     </div>
                     <div>
                       <div className="text-[#64748B]">Ngân hàng đối soát COD</div>
                       <div className="font-semibold text-[#0F172A]">
                         {selectedCustomerItem.profile?.bankName || 'Vietcombank'} •{' '}
-                        {selectedCustomerItem.profile?.bankAccountNumber || '—'}
+                        {selectedCustomerItem.profile?.bankAccountNumber
+                          ? maskBankAccount(selectedCustomerItem.profile.bankAccountNumber)
+                          : '—'}
                       </div>
                     </div>
                     <div>

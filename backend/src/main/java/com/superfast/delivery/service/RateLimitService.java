@@ -21,6 +21,8 @@ public class RateLimitService {
     private final int registerPerMin;
     private final int forgotPasswordPerMin;
     private final int aiChatPerMin;
+    private final int captchaIssuePerMin;
+    private final int trackingLookupPerMin;
 
     private final Map<String, Deque<Long>> memoryBuckets = new ConcurrentHashMap<>();
 
@@ -30,13 +32,17 @@ public class RateLimitService {
             @Value("${app.rate-limit.bulk-import-per-min:2}") int bulkImportPerMin,
             @Value("${app.rate-limit.register-per-min:10}") int registerPerMin,
             @Value("${app.rate-limit.forgot-password-per-min:5}") int forgotPasswordPerMin,
-            @Value("${app.rate-limit.ai-chat-per-min:60}") int aiChatPerMin) {
+            @Value("${app.rate-limit.ai-chat-per-min:60}") int aiChatPerMin,
+            @Value("${app.rate-limit.captcha-issue-per-min:40}") int captchaIssuePerMin,
+            @Value("${app.rate-limit.tracking-lookup-per-min:20}") int trackingLookupPerMin) {
         this.redisTemplate = redisTemplate;
         this.singleOrderPerMin = singleOrderPerMin;
         this.bulkImportPerMin = bulkImportPerMin;
         this.registerPerMin = registerPerMin;
         this.forgotPasswordPerMin = forgotPasswordPerMin;
         this.aiChatPerMin = aiChatPerMin;
+        this.captchaIssuePerMin = captchaIssuePerMin;
+        this.trackingLookupPerMin = trackingLookupPerMin;
     }
 
     public void checkSingleOrderLimit(String customerId) {
@@ -76,6 +82,22 @@ public class RateLimitService {
                 "rl:ai:chat:" + (key == null || key.isBlank() ? "unknown" : key),
                 aiChatPerMin,
                 "Bạn đang nhắn tin với Trợ lý AI quá nhanh. Vui lòng thử lại sau giây lát."
+        );
+    }
+
+    public void checkCaptchaIssueLimit(String clientIp) {
+        consumeOrThrow(
+                "rl:pub:captcha:" + (clientIp == null || clientIp.isBlank() ? "unknown" : clientIp),
+                captchaIssuePerMin,
+                "Bạn đã yêu cầu tạo mã CAPTCHA quá nhanh. Vui lòng chờ giây lát."
+        );
+    }
+
+    public void checkTrackingLookupLimit(String clientIp) {
+        consumeOrThrow(
+                "rl:pub:track:" + (clientIp == null || clientIp.isBlank() ? "unknown" : clientIp),
+                trackingLookupPerMin,
+                "Bạn đang tra cứu vận đơn quá nhanh từ IP này. Vui lòng thử lại sau 1 phút."
         );
     }
 

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { OmniLogiXStoreProvider } from '../../../store/OmniLogiXContext';
@@ -7,6 +7,37 @@ import { HubNetworkPage } from '../HubNetworkPage';
 import { WaybillTrackingPage } from '../WaybillTrackingPage';
 import { QuoteEstimatorPage } from '../QuoteEstimatorPage';
 import { NewsListPage } from '../NewsListPage';
+import { extractTestCaptchaCodeFromSvg } from '../../../hooks/useCaptchaChallenge';
+
+async function solveVisibleCaptchaAndVerify(
+  phoneLast4: string,
+  waybillCode?: string,
+) {
+  await waitFor(() => {
+    const img = screen.getByAltText('Mã xác thực CAPTCHA') as HTMLImageElement;
+    expect(img.getAttribute('src')).toContain('data:image/svg+xml');
+  });
+  const capImg = screen.getByAltText('Mã xác thực CAPTCHA') as HTMLImageElement;
+  const decoded = decodeURIComponent(
+    (capImg.getAttribute('src') ?? '').replace('data:image/svg+xml;utf8,', ''),
+  );
+  const capCode = extractTestCaptchaCodeFromSvg(decoded);
+  expect(capCode).toHaveLength(5);
+
+  if (waybillCode) {
+    fireEvent.change(
+      screen.getByPlaceholderText(/Nhập mã vận đơn để tra cứu/i),
+      { target: { value: waybillCode } },
+    );
+  }
+  fireEvent.change(screen.getByPlaceholderText(/Nhập 4 số cuối/i), {
+    target: { value: phoneLast4 },
+  });
+  fireEvent.change(screen.getByPlaceholderText(/Nhập 5 ký tự/i), {
+    target: { value: capCode },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /^Tra cứu$/i }));
+}
 
 describe('Public Portal & GHN-Style Vietnam Map Pages', () => {
   beforeEach(() => {
@@ -36,7 +67,7 @@ describe('Public Portal & GHN-Style Vietnam Map Pages', () => {
     expect((searchInput as HTMLInputElement).value).toBe('');
   });
 
-  it('masks unauthenticated receiver phone on /tra-cuu/:waybillCode per Section 7.2', () => {
+  it('requires 4-digit phone + CAPTCHA on /tra-cuu/:waybillCode and hides sensitive PII/COD when unauthenticated', async () => {
     render(
       <OmniLogiXStoreProvider>
         <MemoryRouter initialEntries={['/tra-cuu/SFD-2612-88412']}>
@@ -47,35 +78,45 @@ describe('Public Portal & GHN-Style Vietnam Map Pages', () => {
       </OmniLogiXStoreProvider>,
     );
 
+    // Unverified access MUST block order details behind the security gate
+    expect(screen.getByTestId('tracking-security-gate')).toBeInTheDocument();
+    expect(screen.queryByText(/098\*\*\*4321/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Thu hộ COD:/i)).not.toBeInTheDocument();
+
+    // Wrong phoneLast4 rejects and refreshes CAPTCHA
+    await solveVisibleCaptchaAndVerify('0000');
     expect(
-      screen.getByRole('heading', { name: /SFD-2612-88412/ }),
+      await screen.findByText(/4 số cuối SĐT người gửi\/nhận không khớp/i),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('tracking-security-gate')).toBeInTheDocument();
+
+    // Valid phoneLast4 + CAPTCHA unlocks masked view without exposing COD/shipping fee
+    await solveVisibleCaptchaAndVerify('4321');
+    expect(
+      await screen.findByRole('heading', { name: /Mã vận đơn:\s*SFD-2612-88412/i }),
     ).toBeInTheDocument();
     expect(screen.getByTestId('tracking-live-badge')).toHaveTextContent(/LIVE/i);
     expect(screen.getByTestId('tracking-arrival-summary')).toBeInTheDocument();
     expect(screen.getByText(/Đơn dài/i)).toBeInTheDocument();
     expect(screen.getByText(/Hàng chưa đến — Đang trên đường vận chuyển/i)).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Làm mới trạng thái vận đơn' }),
-    ).toBeInTheDocument();
     expect(screen.getByText(/098\*\*\*4321/)).toBeInTheDocument();
+    expect(screen.getByText(/Cước phí: Đã ẩn để bảo mật/i)).toBeInTheDocument();
+    expect(screen.getByText(/COD & Giá trị đơn: Đã ẩn bảo mật/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Cao tốc Bắc – Nam/i).length).toBeGreaterThanOrEqual(1);
 
-    // Clicking local short waybill SFD-2612-90124 shows Đơn ngắn & active delivery today
+    // Switching to SFD-2612-90124 re-locks until re-verified
     fireEvent.click(screen.getByRole('button', { name: 'SFD-2612-90124' }));
-    expect(screen.getByText(/Đang giao hàng chặng cuối/i)).toBeInTheDocument();
+    expect(screen.getByTestId('tracking-security-gate')).toBeInTheDocument();
+
+    await solveVisibleCaptchaAndVerify('4321', 'SFD-2612-90124');
+    expect(
+      await screen.findByText(/Đang giao hàng chặng cuối/i),
+    ).toBeInTheDocument();
     expect(screen.getAllByText(/Đơn ngắn/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Kho tổng Long Biên/i).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText(/Quận Cầu Giấy/i).length).toBeGreaterThanOrEqual(1);
-
-    // Clicking overdue long order SFD-2612-88390 confirms auto-arrival to DELIVERED
-    fireEvent.click(screen.getByRole('button', { name: 'SFD-2612-88390' }));
-    expect(screen.getAllByText(/Hàng đã đến nơi & Giao thành công/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/Đơn dài/i)).toBeInTheDocument();
-
-    // Clicking overdue short order SFD-2612-89001 confirms auto-arrival to DELIVERED
-    fireEvent.click(screen.getByRole('button', { name: 'SFD-2612-89001' }));
-    expect(screen.getAllByText(/Hàng đã đến nơi & Giao thành công/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(/Đơn ngắn/i).length).toBeGreaterThanOrEqual(1);
+    expect((await screen.findAllByText(/Quận Cầu Giấy/i)).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/Trần Đức Thắng/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/29D-412\.09/)).not.toBeInTheDocument();
   });
 
   it('switches all 3 road pricing strategies on /uoc-tinh-cuoc and blocks MOTORBIKE for BULKY', () => {

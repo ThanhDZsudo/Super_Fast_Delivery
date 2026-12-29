@@ -7,7 +7,7 @@ import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import { FieldError } from '../../components/ui/FieldError';
 import { VN_PHONE_REGEX, VN_PHONE_MESSAGE, errorInputClass } from '../../validation/schemas';
 import { canEditOrCancelOrder } from '../../domain/stateMachine';
-import { formatVnd } from '../../utils/format';
+import { formatVnd, matchesPhoneLast4, matchesSearchWithPhoneLast4 } from '../../utils/format';
 import { OrderStatusBadge, ToneBadge } from '../../components/ui/StatusBadge';
 import { computeOrderArrivalAssessment } from '../../domain/trackingTelemetry';
 import { WaybillLabelCard } from '../../components/portal/WaybillLabelCard';
@@ -24,6 +24,7 @@ export function OrdersManagePage() {
   }, [state.orders, currentUser]);
 
   const [query, setQuery] = useState('');
+  const [phoneLast4Filter, setPhoneLast4Filter] = useState('');
   const [statusFilter, setStatusFilter] = useState<OrderStatus | 'ALL'>('ALL');
   const [selectedOrderId, setSelectedOrderId] = useState<string>(
     routeOrderId || '',
@@ -45,17 +46,26 @@ export function OrdersManagePage() {
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const filteredOrders = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const last4 = phoneLast4Filter.trim();
     return scopedOrders.filter((o) => {
       if (statusFilter !== 'ALL' && o.status !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        o.waybillCode.toLowerCase().includes(q) ||
-        o.receiverName.toLowerCase().includes(q) ||
-        o.receiverPhone.includes(q)
+      if (last4.length > 0) {
+        if (/^\d{4}$/.test(last4)) {
+          if (!matchesPhoneLast4(last4, o.receiverPhone, o.senderPhone)) return false;
+        } else if (
+          !o.receiverPhone.endsWith(last4) &&
+          !o.senderPhone.endsWith(last4)
+        ) {
+          return false;
+        }
+      }
+      return matchesSearchWithPhoneLast4(
+        query,
+        [o.receiverPhone, o.senderPhone],
+        [o.waybillCode, o.receiverName, o.senderName],
       );
     });
-  }, [scopedOrders, query, statusFilter]);
+  }, [scopedOrders, query, phoneLast4Filter, statusFilter]);
 
   const activeOrder =
     scopedOrders.find((o) => o.id === selectedOrderId) ??
@@ -134,16 +144,32 @@ export function OrdersManagePage() {
             <h1 className="text-xl font-extrabold text-[#0F172A]">
               Quản lý vận đơn Đường bộ
             </h1>
-            <div className="flex items-center gap-2.5">
-              <div className="relative w-72">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative w-64">
                 <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-[#64748B]" />
                 <input
+                  id="portal-orders-query"
+                  name="query"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Tìm mã vận đơn, SĐT, người nhận..."
                   className="h-9 w-full rounded-xl border border-[#CBD5E1] pr-3 pl-9 text-xs"
                 />
               </div>
+              <input
+                id="portal-orders-phone-last4"
+                name="phoneLast4"
+                type="text"
+                inputMode="numeric"
+                maxLength={4}
+                value={phoneLast4Filter}
+                onChange={(e) =>
+                  setPhoneLast4Filter(e.target.value.replace(/\D/g, '').slice(0, 4))
+                }
+                placeholder="4 số cuối SĐT"
+                aria-label="Lọc theo 4 số cuối số điện thoại"
+                className="h-9 w-32 rounded-xl border border-[#CBD5E1] px-3 text-center text-xs font-bold tracking-widest placeholder:tracking-normal placeholder:font-normal"
+              />
               <Link
                 to="/portal/orders/create"
                 className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#F97316] px-4 text-xs font-bold text-white hover:bg-[#EA580C]"

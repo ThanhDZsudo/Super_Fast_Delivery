@@ -139,4 +139,32 @@ describe('Customer Portal Workflows (Orders, A5/A6 Label, FR-09 Lock & Excel Imp
     expect(screen.getByText(/Danh sách địa chỉ đã lưu \(0\)/i)).toBeInTheDocument();
     expect(screen.queryByText(/Shop Minh Anh/i)).not.toBeInTheDocument();
   });
+
+  it('filters customer orders by 4 last phone digits and masks bank account number on COD wallet', () => {
+    render(
+      <OmniLogiXStoreProvider>
+        <CustomerAuthWrapper>
+          <MemoryRouter initialEntries={['/portal/orders']}>
+            <Routes>
+              <Route path="/portal/orders" element={<OrdersManagePage />} />
+              <Route path="/portal/cod-settlements" element={<CustomerCodPage />} />
+            </Routes>
+          </MemoryRouter>
+        </CustomerAuthWrapper>
+      </OmniLogiXStoreProvider>,
+    );
+
+    const last4Input = screen.getByLabelText(/Lọc theo 4 số cuối số điện thoại/i);
+    fireEvent.change(last4Input, { target: { value: '4321' } });
+    expect(screen.getAllByText('SFD-2612-88412').length).toBeGreaterThanOrEqual(1);
+
+    fireEvent.change(last4Input, { target: { value: '9999' } });
+    expect(
+      screen.getByText(/Không tìm thấy vận đơn khớp bộ lọc hiện tại/i),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('link', { name: /Ví COD & Đối soát/i }));
+    expect(screen.getByText(/\*\*\*\*7890/)).toBeInTheDocument();
+    expect(screen.queryByText(/0011004567890/)).not.toBeInTheDocument();
+  });
 });

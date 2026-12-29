@@ -13,7 +13,7 @@ import { errorInputClass } from '../../validation/schemas';
 import { canRescheduleFailedOrder } from '../../domain/stateMachine';
 import { SAMPLE_FAILED_PHOTO_SVG } from '../../data/seed';
 import { OrderStatusBadge, ToneBadge } from '../../components/ui/StatusBadge';
-import { formatVnd } from '../../utils/format';
+import { formatVnd, maskPhone } from '../../utils/format';
 
 export function FailedOrdersPage() {
   const {
@@ -164,7 +164,7 @@ export function FailedOrdersPage() {
                         </ToneBadge>
                       </div>
                       <div className="mt-1 text-xs font-semibold text-[#0F172A]">
-                        {o.receiverName} • {o.receiverPhone}
+                        {o.receiverName} • {maskPhone(o.receiverPhone)}
                       </div>
                       <div className="mt-0.5 text-[11px] text-[#64748B]">
                         Lý do: {o.failedReason || 'Không liên hệ được'}

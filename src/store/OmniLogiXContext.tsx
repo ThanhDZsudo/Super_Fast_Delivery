@@ -3009,7 +3009,13 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
         grossCodAmount: grossCod,
         totalFeeDeducted,
         netPayoutAmount: netPayout,
-        bankAccount: `${profile?.bankName ?? 'Vietcombank'} • ${profile?.bankAccountNumber ?? '0011004567890'}`,
+        bankAccount: `${profile?.bankName ?? 'Vietcombank'} • ${
+          profile?.bankAccountNumber && profile.bankAccountNumber !== '—'
+            ? (profile.bankAccountNumber.startsWith('****')
+                ? profile.bankAccountNumber
+                : `****${profile.bankAccountNumber.slice(-4)}`)
+            : '****7890'
+        }`,
         bankRef: bankRef.trim(),
         status: 'PAID',
         settledBy: actor?.fullName ?? 'Admin',

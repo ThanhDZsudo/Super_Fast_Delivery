@@ -1,17 +1,21 @@
 import { memo, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import {
   ArrowLeftRight,
   ArrowRight,
   CheckCircle2,
   Clock,
   LocateFixed,
+  Lock,
   MapPin,
   Navigation,
   PackageSearch,
   Phone,
   QrCode,
   Search,
+  ShieldCheck,
   Truck,
   X,
 } from 'lucide-react';
@@ -26,11 +30,27 @@ import {
   VEHICLE_LABELS,
   ZONE_LABELS,
 } from '../../domain/pricing';
-import { formatDateTimeVi, formatVnd, maskPhone } from '../../utils/format';
+import {
+  formatDateTimeVi,
+  formatVnd,
+  maskName,
+  maskPhone,
+  maskPublicText,
+  matchesPhoneLast4,
+} from '../../utils/format';
 import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
 import { VietnamHubMap } from '../../components/maps/VietnamHubMap';
 import { buildVietnamCorridorPolyline } from '../../data/vietnamMapGeo';
 import { useRealRoadPolyline } from '../../hooks/useRealRoadRoutes';
+import { useCaptchaChallenge } from '../../hooks/useCaptchaChallenge';
+import { CaptchaChallengeBox } from '../../components/ui/CaptchaChallengeBox';
+import { FieldError } from '../../components/ui/FieldError';
+import {
+  errorInputClass,
+  trackingVerifySchema,
+  type TrackingVerifyFormValues,
+} from '../../validation/schemas';
+import { backendApi, type PublicTrackingResponseDto } from '../../services/apiClient';
 import { computeLiveTrackingTelemetry, computeOrderArrivalAssessment } from '../../domain/trackingTelemetry';
 import {
   extractDistrictsForProvince,
@@ -122,18 +142,49 @@ export function HomePage() {
 
   // Waybill lookup bar inside hero (starts empty so users type freely)
   const [waybillQuery, setWaybillQuery] = useState('');
+  const [phoneLast4Query, setPhoneLast4Query] = useState('');
   const [trackError, setTrackError] = useState<string | null>(null);
 
   // Quick Lookup section tabs (Image 2: Tìm bưu cục | Ước tính cước phí | Theo dõi hành trình)
   const [lookupTab, setLookupTab] = useState<'HUBS' | 'QUOTE' | 'TRACKING'>('HUBS');
   const [liveNowMs, setLiveNowMs] = useState(() => Date.now());
+  const [tabTrackError, setTabTrackError] = useState<string | null>(null);
+  const [tabVerifying, setTabVerifying] = useState(false);
+  const [verifiedTabRemote, setVerifiedTabRemote] = useState<PublicTrackingResponseDto | null>(null);
+  const [verifiedTabTestCode, setVerifiedTabTestCode] = useState<string | null>(null);
+
+  const {
+    isTest: isTabTest,
+    captchaId: tabCaptchaId,
+    imageSvg: tabCaptchaSvg,
+    captchaLoading: tabCaptchaLoading,
+    captchaLoadError: tabCaptchaError,
+    loadCaptcha: loadTabCaptcha,
+    verifyTestCaptcha: verifyTabTestCaptcha,
+  } = useCaptchaChallenge();
+
+  const tabVerifyForm = useForm<TrackingVerifyFormValues>({
+    resolver: zodResolver(trackingVerifySchema),
+    mode: 'onBlur',
+    defaultValues: { waybillCode: '', phoneLast4: '', captchaCode: '' },
+  });
+
+  useEffect(() => {
+    if (lookupTab === 'TRACKING' && !tabCaptchaId) {
+      void loadTabCaptcha();
+    }
+  }, [lookupTab, tabCaptchaId, loadTabCaptcha]);
+
+  const homeTrackingUnlocked = Boolean(
+    verifiedTabRemote || (isTabTest && verifiedTabTestCode),
+  );
 
   useEffect(() => {
     const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
-    if (mode === 'test' || lookupTab !== 'TRACKING') return;
+    if (mode === 'test' || lookupTab !== 'TRACKING' || !homeTrackingUnlocked) return;
     const timer = window.setInterval(() => setLiveNowMs(Date.now()), 1500);
     return () => window.clearInterval(timer);
-  }, [lookupTab]);
+  }, [lookupTab, homeTrackingUnlocked]);
 
   // Embedded GHN-style Hub Network state
   const [hubQuery, setHubQuery] = useState('');
@@ -278,12 +329,30 @@ export function HomePage() {
   );
 
   const trackedOrder = useMemo(() => {
-    const clean = waybillQuery.trim().toUpperCase();
+    if (verifiedTabRemote) {
+      const base = state.orders[0];
+      return {
+        ...base,
+        waybillCode: verifiedTabRemote.waybillCode,
+        status: verifiedTabRemote.status as typeof base.status,
+        originProvinceId: verifiedTabRemote.originProvinceId ?? base.originProvinceId,
+        destProvinceId: verifiedTabRemote.destProvinceId ?? base.destProvinceId,
+        senderName: verifiedTabRemote.senderName,
+        senderPhone: verifiedTabRemote.senderPhone,
+        receiverName: verifiedTabRemote.receiverName,
+        receiverPhone: verifiedTabRemote.receiverPhone,
+        etaLabel: verifiedTabRemote.etaLabel,
+        createdAt: verifiedTabRemote.createdAt ?? base.createdAt,
+        estimatedDeliveryAt: verifiedTabRemote.estimatedDeliveryAt ?? base.estimatedDeliveryAt,
+        updatedAt: verifiedTabRemote.updatedAt ?? base.updatedAt,
+      };
+    }
+    const clean = (verifiedTabTestCode ?? waybillQuery).trim().toUpperCase();
     return (
       state.orders.find((o) => o.waybillCode.toUpperCase() === clean) ??
       state.orders[0]
     );
-  }, [waybillQuery, state.orders]);
+  }, [verifiedTabRemote, verifiedTabTestCode, waybillQuery, state.orders]);
 
   const trackedOrigin = useMemo(
     () =>
@@ -306,8 +375,18 @@ export function HomePage() {
     [trackedDest.centerLng, trackedDest.centerLat],
   );
   const trackedLegs = useMemo(
-    () => state.shipmentLegs.filter((l) => l.orderId === trackedOrder.id),
-    [state.shipmentLegs, trackedOrder.id],
+    () =>
+      verifiedTabRemote?.legs?.length
+        ? verifiedTabRemote.legs.map((l) => ({
+            ...l,
+            district: l.district ?? undefined,
+            selectedRouteName: l.selectedRouteName ?? undefined,
+            selectedDistanceKm: l.selectedDistanceKm ?? undefined,
+            selectedEtaMinutes: l.selectedEtaMinutes ?? undefined,
+            selectedPolyline: state.shipmentLegs.find((x) => x.id === l.id)?.selectedPolyline,
+          }))
+        : state.shipmentLegs.filter((l) => l.orderId === trackedOrder.id),
+    [verifiedTabRemote, state.shipmentLegs, trackedOrder.id],
   );
   const driverChosenLeg = useMemo(
     () => trackedLegs.find((l) => l.selectedPolyline?.length),
@@ -315,10 +394,11 @@ export function HomePage() {
   );
   const trackedHistory = useMemo(
     () =>
-      state.statusHistories
-        .filter((h) => h.orderId === trackedOrder.id)
-        .slice(0, 4),
-    [state.statusHistories, trackedOrder.id],
+      (verifiedTabRemote?.histories?.length
+        ? verifiedTabRemote.histories
+        : state.statusHistories.filter((h) => h.orderId === trackedOrder.id)
+      ).slice(0, 4),
+    [verifiedTabRemote, state.statusHistories, trackedOrder.id],
   );
   const baseTrackedPolyline = useMemo(
     () =>
@@ -331,7 +411,7 @@ export function HomePage() {
     trackedDestPoint,
     baseTrackedPolyline,
     'CT01',
-    lookupTab === 'TRACKING',
+    lookupTab === 'TRACKING' && homeTrackingUnlocked,
   );
   const trackedTelemetry = useMemo(
     () => computeLiveTrackingTelemetry(trackedOrder, trackedPolyline, liveNowMs),
@@ -359,15 +439,85 @@ export function HomePage() {
 
   const handleTrackSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = waybillQuery.trim();
+    const cleaned = waybillQuery.trim().toUpperCase();
+    const cleanedLast4 = phoneLast4Query.trim();
     if (cleaned.length < 3) {
       setTrackError('Vui lòng nhập mã vận đơn tối thiểu 3 ký tự.');
       document.getElementById('home-waybill-query')?.focus();
       return;
     }
+    if (!/^\d{4}$/.test(cleanedLast4)) {
+      setTrackError('Vui lòng nhập đúng 4 số cuối SĐT người gửi hoặc người nhận.');
+      document.getElementById('home-phone-last4')?.focus();
+      return;
+    }
     setTrackError(null);
-    navigate(`/tra-cuu/${encodeURIComponent(cleaned)}`);
+    navigate(`/tra-cuu/${encodeURIComponent(cleaned)}?phoneLast4=${encodeURIComponent(cleanedLast4)}`);
   };
+
+  const handleTabVerifySubmit = tabVerifyForm.handleSubmit(
+    async (values) => {
+      const cleanCode = values.waybillCode.trim().toUpperCase();
+      const last4 = values.phoneLast4.trim();
+      const capCode = values.captchaCode.trim().toUpperCase();
+      setTabTrackError(null);
+      setTabVerifying(true);
+      try {
+        if (isTabTest) {
+          if (!verifyTabTestCaptcha(capCode)) {
+            setTabTrackError('Mã CAPTCHA không chính xác. Vui lòng thử lại.');
+            tabVerifyForm.setValue('captchaCode', '');
+            void loadTabCaptcha();
+            return;
+          }
+          const matched = state.orders.find(
+            (o) =>
+              o.waybillCode.toUpperCase() === cleanCode &&
+              matchesPhoneLast4(last4, o.senderPhone, o.receiverPhone),
+          );
+          if (!matched) {
+            setTabTrackError('Mã vận đơn hoặc 4 số cuối SĐT không khớp.');
+            tabVerifyForm.setValue('captchaCode', '');
+            void loadTabCaptcha();
+            return;
+          }
+          setVerifiedTabTestCode(cleanCode);
+          tabVerifyForm.setValue('captchaCode', '');
+          return;
+        }
+        const res = await backendApi.verifyTracking({
+          waybillCode: cleanCode,
+          phoneLast4: last4,
+          captchaId: tabCaptchaId,
+          captchaCode: capCode,
+        });
+        try {
+          window.sessionStorage.setItem(
+            `sfd_track_token_${res.waybillCode}`,
+            res.trackingToken,
+          );
+        } catch {
+          // ignore
+        }
+        setVerifiedTabRemote(res.tracking);
+        tabVerifyForm.setValue('captchaCode', '');
+        void loadTabCaptcha();
+      } catch (err) {
+        setTabTrackError(
+          err instanceof Error ? err.message : 'Xác thực tra cứu thất bại.',
+        );
+        tabVerifyForm.setValue('captchaCode', '');
+        void loadTabCaptcha();
+      } finally {
+        setTabVerifying(false);
+      }
+    },
+    (formErrs) => {
+      if (formErrs.waybillCode) tabVerifyForm.setFocus('waybillCode');
+      else if (formErrs.phoneLast4) tabVerifyForm.setFocus('phoneLast4');
+      else if (formErrs.captchaCode) tabVerifyForm.setFocus('captchaCode');
+    },
+  );
 
   const handleHubUseLocation = async () => {
     setHubLocating(true);
@@ -394,44 +544,62 @@ export function HomePage() {
         <form
           noValidate
           onSubmit={handleTrackSubmit}
-          className={`flex items-center gap-2 rounded-xl border-2 bg-white/95 p-1.5 shadow-xl backdrop-blur-xs ${
+          className={`flex flex-col gap-2 rounded-xl border-2 bg-white/95 p-1.5 shadow-xl backdrop-blur-xs sm:flex-row sm:items-center ${
             trackError ? 'border-[#DC2626]' : 'border-white/70'
           }`}
         >
-          <Search className="ml-3 h-4 w-4 shrink-0 text-[#64748B]" />
-          <input
-            id="home-waybill-query"
-            type="text"
-            value={waybillQuery}
-            onChange={(e) => {
-              setWaybillQuery(e.target.value);
-              if (e.target.value.trim().length >= 3) setTrackError(null);
-            }}
-            onBlur={() => {
-              if (waybillQuery.trim().length > 0 && waybillQuery.trim().length < 3) {
-                setTrackError('Vui lòng nhập mã vận đơn tối thiểu 3 ký tự.');
-              }
-            }}
-            placeholder="Nhập mã vận đơn để tra cứu hành trình..."
-            className="h-9 flex-1 bg-transparent px-2 text-sm text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-hidden"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              setWaybillQuery('SFD-2612-88412');
-              setTrackError(null);
-            }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs font-semibold text-[#475569] hover:bg-slate-50"
-          >
-            <QrCode className="h-4 w-4 text-[#0F4C81]" />
-            QR Mẫu
-          </button>
-          <button
-            type="submit"
-            className="h-9 rounded-lg bg-[#F97316] px-5 text-xs font-bold text-white hover:bg-[#EA580C]"
-          >
-            Tra cứu ngay
-          </button>
+          <div className="flex flex-1 items-center gap-2">
+            <Search className="ml-2.5 h-4 w-4 shrink-0 text-[#64748B]" />
+            <input
+              id="home-waybill-query"
+              name="waybillQuery"
+              type="text"
+              value={waybillQuery}
+              onChange={(e) => {
+                setWaybillQuery(e.target.value);
+                if (e.target.value.trim().length >= 3) setTrackError(null);
+              }}
+              onBlur={() => {
+                if (waybillQuery.trim().length > 0 && waybillQuery.trim().length < 3) {
+                  setTrackError('Vui lòng nhập mã vận đơn tối thiểu 3 ký tự.');
+                }
+              }}
+              placeholder="Nhập mã vận đơn để tra cứu hành trình..."
+              className="h-9 flex-1 bg-transparent px-1 text-sm text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-hidden"
+            />
+          </div>
+          <div className="flex items-center gap-1.5 border-t border-slate-200 pt-1.5 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-2">
+            <input
+              id="home-phone-last4"
+              name="phoneLast4"
+              type="text"
+              inputMode="numeric"
+              maxLength={4}
+              value={phoneLast4Query}
+              onChange={(e) => {
+                const v = e.target.value.replace(/\D/g, '').slice(0, 4);
+                setPhoneLast4Query(v);
+                if (/^\d{4}$/.test(v)) setTrackError(null);
+              }}
+              placeholder="4 số cuối SĐT"
+              aria-label="4 số cuối số điện thoại"
+              className="h-9 w-28 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-center text-xs font-bold tracking-widest text-[#0F172A] placeholder:tracking-normal placeholder:font-normal placeholder:text-[#94A3B8] focus:border-[#0F4C81] focus:outline-hidden"
+            />
+            <button
+              type="button"
+              onClick={() => navigate('/tra-cuu')}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-semibold text-[#475569] hover:bg-slate-50"
+            >
+              <QrCode className="h-4 w-4 text-[#0F4C81]" />
+              Tra cứu Captcha
+            </button>
+            <button
+              type="submit"
+              className="h-9 rounded-lg bg-[#F97316] px-4 text-xs font-bold text-white hover:bg-[#EA580C]"
+            >
+              Tra cứu ngay
+            </button>
+          </div>
         </form>
         {trackError && (
           <p role="alert" className="mt-1.5 text-center text-xs font-semibold text-red-200">
@@ -872,9 +1040,109 @@ export function HomePage() {
           </div>
         )}
 
-        {/* TAB 3: Embedded Waybill Corridor Tracker */}
+        {/* TAB 3: Embedded Waybill Corridor Tracker (Protected by Phone Last 4 + CAPTCHA) */}
         {lookupTab === 'TRACKING' && (
-          <div className="mt-5 rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs">
+          <div className="mt-5 rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs dark:border-slate-700 dark:bg-slate-900">
+            {!homeTrackingUnlocked ? (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="flex items-center gap-2 text-lg font-bold text-[#0F172A] dark:text-slate-100">
+                      <Lock className="h-4 w-4 text-[#F97316]" />
+                      Xác thực tra cứu hành trình vận đơn
+                    </h3>
+                    <p className="mt-1 text-xs text-[#475569] dark:text-slate-400">
+                      Nhập mã vận đơn, 4 số cuối SĐT người gửi/nhận và mã CAPTCHA để xem lộ trình đã bảo mật.
+                    </p>
+                  </div>
+                  <Link
+                    to="/tra-cuu"
+                    className="text-xs font-bold text-[#0F4C81] hover:underline dark:text-sky-400"
+                  >
+                    Mở trang tra cứu đầy đủ →
+                  </Link>
+                </div>
+
+                <form
+                  noValidate
+                  onSubmit={handleTabVerifySubmit}
+                  className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 lg:grid-cols-12 lg:items-start dark:border-slate-700 dark:bg-slate-800/60"
+                >
+                  <div className="lg:col-span-4">
+                    <label
+                      htmlFor="home-tab-waybill"
+                      className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                    >
+                      Mã vận đơn
+                    </label>
+                    <input
+                      id="home-tab-waybill"
+                      type="text"
+                      {...tabVerifyForm.register('waybillCode')}
+                      placeholder="VD: SFD-2612-88412"
+                      className={`h-[50px] w-full rounded-lg border px-3 text-sm font-semibold uppercase ${
+                        tabVerifyForm.formState.errors.waybillCode
+                          ? errorInputClass
+                          : 'border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-950'
+                      }`}
+                    />
+                    <FieldError message={tabVerifyForm.formState.errors.waybillCode?.message} />
+                  </div>
+                  <div className="lg:col-span-3">
+                    <label
+                      htmlFor="home-tab-phone4"
+                      className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                    >
+                      4 số cuối SĐT
+                    </label>
+                    <input
+                      id="home-tab-phone4"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={4}
+                      {...tabVerifyForm.register('phoneLast4')}
+                      placeholder="4 số cuối..."
+                      className={`h-[50px] w-full rounded-lg border px-3 text-sm font-bold tracking-[0.2em] ${
+                        tabVerifyForm.formState.errors.phoneLast4
+                          ? errorInputClass
+                          : 'border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-950'
+                      }`}
+                    />
+                    <FieldError message={tabVerifyForm.formState.errors.phoneLast4?.message} />
+                  </div>
+                  <div className="lg:col-span-3">
+                    <CaptchaChallengeBox
+                      inputId="home-tab-captcha-input"
+                      imageSvg={tabCaptchaSvg}
+                      captchaCode={tabVerifyForm.watch('captchaCode')}
+                      onCaptchaCodeChange={(v) =>
+                        tabVerifyForm.setValue('captchaCode', v, { shouldValidate: true })
+                      }
+                      onRefresh={() => void loadTabCaptcha()}
+                      loading={tabCaptchaLoading}
+                      error={tabVerifyForm.formState.errors.captchaCode?.message ?? tabCaptchaError}
+                      compact
+                    />
+                  </div>
+                  <div className="pt-5 lg:col-span-2">
+                    <button
+                      type="submit"
+                      disabled={tabVerifying}
+                      className="inline-flex h-[50px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#F97316] px-4 text-xs font-bold text-white hover:bg-[#EA580C] disabled:opacity-60"
+                    >
+                      <ShieldCheck className="h-4 w-4" />
+                      {tabVerifying ? 'Đang kiểm tra...' : 'Xác thực'}
+                    </button>
+                  </div>
+                </form>
+                {tabTrackError && (
+                  <p role="alert" className="text-xs font-semibold text-[#DC2626]">
+                    {tabTrackError}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-lg font-bold text-[#0F172A]">
                 Theo dõi hành trình thực tế — Mã: {trackedOrder.waybillCode}
@@ -893,19 +1161,31 @@ export function HomePage() {
               <span>
                 Người nhận:{' '}
                 <strong>
-                  {trackedOrder.receiverName} •{' '}
-                  {currentUser
-                    ? trackedOrder.receiverPhone
-                    : maskPhone(trackedOrder.receiverPhone)}
+                  {currentUser && !verifiedTabRemote?.financialsRedacted
+                    ? trackedOrder.receiverName
+                    : maskName(trackedOrder.receiverName)}{' '}
+                  • {maskPhone(trackedOrder.receiverPhone)}
                 </strong>{' '}
                 • {trackedArrival.arrived ? trackedArrival.remainingLabel : `Dự kiến đến: ${trackedArrival.estimatedDeliveryFormatted}`}
               </span>
-              <Link
-                to={`/tra-cuu/${trackedOrder.waybillCode}`}
-                className="font-bold text-[#C2410C] hover:underline"
-              >
-                Xem chi tiết hành trình 3 chặng →
-              </Link>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVerifiedTabRemote(null);
+                    setVerifiedTabTestCode(null);
+                  }}
+                  className="font-semibold text-[#64748B] hover:underline"
+                >
+                  Tra đơn khác
+                </button>
+                <Link
+                  to={`/tra-cuu/${trackedOrder.waybillCode}`}
+                  className="font-bold text-[#C2410C] hover:underline"
+                >
+                  Xem chi tiết hành trình 3 chặng →
+                </Link>
+              </div>
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -948,7 +1228,7 @@ export function HomePage() {
                         <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                       )}
                       <span className="font-semibold text-[#0F172A]">
-                        {ev.title}
+                        {maskPublicText(ev.title)}
                       </span>
                     </div>
                     <span className="shrink-0 text-[#64748B] tabular-nums">
@@ -958,6 +1238,8 @@ export function HomePage() {
                 ))}
               </div>
             </div>
+              </>
+            )}
           </div>
         )}
       </section>

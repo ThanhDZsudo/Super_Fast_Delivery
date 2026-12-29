@@ -2,7 +2,7 @@ import { Fragment, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, CreditCard, ShieldCheck, Wallet } from 'lucide-react';
 import { CustomerLayout } from '../../layouts/CustomerLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
-import { formatVnd } from '../../utils/format';
+import { formatVnd, maskBankAccount } from '../../utils/format';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { ToneBadge } from '../../components/ui/StatusBadge';
 import { Modal } from '../../components/ui/Modal';
@@ -80,7 +80,7 @@ export function CustomerCodPage() {
               Tài khoản nhận COD:{' '}
               <strong>
                 {b2bProfile?.bankAccountNumber && b2bProfile.bankAccountNumber !== '—'
-                  ? `${b2bProfile.bankName} • ${b2bProfile.bankAccountNumber}`
+                  ? `${b2bProfile.bankName} • ${maskBankAccount(b2bProfile.bankAccountNumber)}`
                   : 'Chưa liên kết ngân hàng'}
               </strong>
             </span>

@@ -84,7 +84,13 @@ public class DynamicRedisCacheService {
 
     public void evictTracking(String waybillCode) {
         if (waybillCode != null && !waybillCode.isBlank()) {
-            evict("tracking:" + waybillCode.trim().toUpperCase());
+            String code = waybillCode.trim().toUpperCase();
+            evict("tracking:" + code);
+            evict("tracking:pub:" + code);
+            evict("tracking:priv:" + code);
+            evict("tracking:ai:" + code);
+            evict("tracking:ai:pub:" + code);
+            evict("tracking:ai:priv:" + code);
         }
     }
 

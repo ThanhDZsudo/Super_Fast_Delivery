@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { AdminLayout } from '../../layouts/AdminLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
-import { formatVnd } from '../../utils/format';
+import { formatVnd, maskBankAccount } from '../../utils/format';
 import { ToneBadge } from '../../components/ui/StatusBadge';
 
 export function AdminCodSettlementsPage() {
@@ -40,7 +40,7 @@ export function AdminCodSettlementsPage() {
       const cur = byCustomer.get(o.customerId) ?? {
         customerId: o.customerId,
         customerName: cust?.fullName ?? o.senderName,
-        bankAccount: `${prof?.bankName ?? 'Vietcombank'} • ${prof?.bankAccountNumber ?? '0011004567890'}`,
+        bankAccount: `${prof?.bankName ?? 'Vietcombank'} • ${maskBankAccount(prof?.bankAccountNumber ?? '0011004567890')}`,
         orders: [],
         grossCod: 0,
         feeDeducted: 0,

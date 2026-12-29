@@ -357,12 +357,12 @@ public class AdminGovernanceService {
                                     u.getRejectionReason(),
                                     cp != null ? cp.getTier() : "INDIVIDUAL",
                                     cp != null ? cp.getCompanyName() : u.getFullName(),
-                                    cp != null ? cp.getTaxCode() : null,
+                                    cp != null ? SensitiveDataMasker.maskTaxCode(cp.getTaxCode()) : null,
                                     cp != null ? cp.getDiscountRate() : 0.0,
                                     cp != null ? cp.getCreditLimit() : BigDecimal.ZERO,
                                     cp != null ? cp.getCurrentDebt() : BigDecimal.ZERO,
                                     cp != null ? cp.getBankName() : "",
-                                    cp != null ? cp.getBankAccountNumber() : "",
+                                    cp != null ? SensitiveDataMasker.maskBankAccount(cp.getBankAccountNumber()) : "",
                                     orderCount
                             );
                         })

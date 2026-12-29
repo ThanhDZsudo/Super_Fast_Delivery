@@ -7,6 +7,7 @@ import com.superfast.delivery.entity.OrderStatusHistoryEntity;
 import com.superfast.delivery.entity.ProvinceEntity;
 import com.superfast.delivery.entity.ShipmentLegEntity;
 import com.superfast.delivery.exception.ApiExceptions;
+import com.superfast.delivery.repository.DriverProfileRepository;
 import com.superfast.delivery.repository.OrderRepository;
 import com.superfast.delivery.repository.OrderStatusHistoryRepository;
 import com.superfast.delivery.repository.ShipmentLegRepository;
@@ -18,8 +19,10 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -29,6 +32,7 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final ShipmentLegRepository legRepository;
     private final OrderStatusHistoryRepository historyRepository;
+    private final DriverProfileRepository driverProfileRepository;
     private final ReferenceCatalogService referenceCatalogService;
     private final DynamicRedisCacheService dynamicRedisCacheService;
     private final RateLimitService rateLimitService;
@@ -38,6 +42,7 @@ public class OrderService {
             OrderRepository orderRepository,
             ShipmentLegRepository legRepository,
             OrderStatusHistoryRepository historyRepository,
+            DriverProfileRepository driverProfileRepository,
             ReferenceCatalogService referenceCatalogService,
             DynamicRedisCacheService dynamicRedisCacheService,
             RateLimitService rateLimitService,
@@ -45,6 +50,7 @@ public class OrderService {
         this.orderRepository = orderRepository;
         this.legRepository = legRepository;
         this.historyRepository = historyRepository;
+        this.driverProfileRepository = driverProfileRepository;
         this.referenceCatalogService = referenceCatalogService;
         this.dynamicRedisCacheService = dynamicRedisCacheService;
         this.rateLimitService = rateLimitService;
@@ -86,6 +92,24 @@ public class OrderService {
                     new TypeReference<>() {},
                     () -> orderRepository.findAllByCustomerIdOrderByCreatedAtDesc(principal.getId())
             );
+        }
+        if ("DRIVER".equals(principal.getRole())) {
+            orderLifecycleService.reconcileAllActiveOrders();
+            Set<String> assignedOrderIds = new LinkedHashSet<>();
+            for (ShipmentLegEntity leg : legRepository.findAllByDriverId(principal.getId())) {
+                assignedOrderIds.add(leg.getOrderId());
+            }
+            driverProfileRepository.findByUserId(principal.getId()).ifPresent(drv -> {
+                for (ShipmentLegEntity leg : legRepository.findAllByDriverId(drv.getId())) {
+                    assignedOrderIds.add(leg.getOrderId());
+                }
+            });
+            if (assignedOrderIds.isEmpty()) {
+                return List.of();
+            }
+            return orderRepository.findAllById(assignedOrderIds).stream()
+                    .sorted((a, b) -> String.valueOf(b.getCreatedAt()).compareTo(String.valueOf(a.getCreatedAt())))
+                    .toList();
         }
         orderLifecycleService.reconcileAllActiveOrders();
         return orderRepository.findAll();

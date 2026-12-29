@@ -6,4 +6,5 @@ import java.util.List;
 
 public interface ShipmentLegRepository extends JpaRepository<ShipmentLegEntity, String> {
     List<ShipmentLegEntity> findAllByOrderIdOrderByLegSequenceAsc(String orderId);
+    List<ShipmentLegEntity> findAllByDriverId(String driverId);
 }

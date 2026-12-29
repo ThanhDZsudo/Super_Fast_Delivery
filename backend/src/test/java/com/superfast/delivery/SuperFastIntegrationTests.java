@@ -311,7 +311,8 @@ class SuperFastIntegrationTests {
         mockMvc.perform(get("/api/public/bootstrap"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.provinces.length()").value(63));
-        mockMvc.perform(get("/api/public/tracking/SFD-2612-80005"))
+        mockMvc.perform(get("/api/public/tracking/SFD-2612-80005")
+                        .header("Authorization", "Bearer " + superToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.waybillCode").value("SFD-2612-80005"));
 
@@ -671,8 +672,10 @@ class SuperFastIntegrationTests {
     @Test
     @Order(9)
     void slaLifecycleAutoAdvancesShortAndLongOrdersAcrossElapsedDays() throws Exception {
+        String adminToken = loginAndGetToken("thanhadmink6@gmail.com", "Thanh29062@6");
         // Long overdue order SFD-2612-88390 (created 4 days ago) must be auto-promoted to DELIVERED
-        mockMvc.perform(get("/api/public/tracking/SFD-2612-88390"))
+        mockMvc.perform(get("/api/public/tracking/SFD-2612-88390")
+                        .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DELIVERED"))
                 .andExpect(jsonPath("$.arrived").value(true))
@@ -681,7 +684,8 @@ class SuperFastIntegrationTests {
                 .andExpect(jsonPath("$.histories.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(5)));
 
         // Short overdue order SFD-2612-89001 (created 3 days ago) must be auto-promoted to DELIVERED
-        mockMvc.perform(get("/api/public/tracking/SFD-2612-89001"))
+        mockMvc.perform(get("/api/public/tracking/SFD-2612-89001")
+                        .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DELIVERED"))
                 .andExpect(jsonPath("$.arrived").value(true))
@@ -689,14 +693,16 @@ class SuperFastIntegrationTests {
                 .andExpect(jsonPath("$.totalSlaHours").value(18));
 
         // Active long order SFD-2612-88412 remains in transit until tomorrow
-        mockMvc.perform(get("/api/public/tracking/SFD-2612-88412"))
+        mockMvc.perform(get("/api/public/tracking/SFD-2612-88412")
+                        .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("LINEHAUL_IN_TRANSIT"))
                 .andExpect(jsonPath("$.arrived").value(false))
                 .andExpect(jsonPath("$.routeTier").value("LONG"));
 
         // Active short order SFD-2612-90124 stays in OUT_FOR_DELIVERY within its 6h intra-province SLA
-        mockMvc.perform(get("/api/public/tracking/SFD-2612-90124"))
+        mockMvc.perform(get("/api/public/tracking/SFD-2612-90124")
+                        .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("OUT_FOR_DELIVERY"))
                 .andExpect(jsonPath("$.arrived").value(false))
@@ -704,7 +710,8 @@ class SuperFastIntegrationTests {
                 .andExpect(jsonPath("$.totalSlaHours").value(6));
 
         // Exception DELIVERY_FAILED order SFD-2612-85210 must NOT auto-promote to DELIVERED
-        mockMvc.perform(get("/api/public/tracking/SFD-2612-85210"))
+        mockMvc.perform(get("/api/public/tracking/SFD-2612-85210")
+                        .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DELIVERY_FAILED"))
                 .andExpect(jsonPath("$.arrived").value(false));
@@ -884,6 +891,157 @@ class SuperFastIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.l1Ram.caches.road_routes_ram.entries")
                         .value(org.hamcrest.Matchers.greaterThanOrEqualTo(4)));
+    }
+
+    @Test
+    @Order(12)
+    void publicTrackingRequiresPhoneLast4AndCaptchaAndMasksSensitiveData() throws Exception {
+        // 1. Unauthenticated access without verification MUST be blocked (403)
+        mockMvc.perform(get("/api/public/tracking/SFD-2612-90124"))
+                .andExpect(status().isForbidden());
+
+        // 2. Wrong CAPTCHA is rejected (400)
+        Map<String, String> capBad = fetchAndSolveCaptchaSvg();
+        mockMvc.perform(post("/api/public/tracking/verify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "waybillCode", "SFD-2612-90124",
+                                "phoneLast4", "4321",
+                                "captchaId", capBad.get("captchaId"),
+                                "captchaCode", "ZZZZZ"
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        // 3. Valid CAPTCHA + wrong phoneLast4 is rejected (400) and consumes the CAPTCHA (single-use)
+        Map<String, String> capWrongPhone = fetchAndSolveCaptchaSvg();
+        mockMvc.perform(post("/api/public/tracking/verify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "waybillCode", "SFD-2612-90124",
+                                "phoneLast4", "0000",
+                                "captchaId", capWrongPhone.get("captchaId"),
+                                "captchaCode", capWrongPhone.get("code")
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        // Replaying the consumed CAPTCHA even with the right phoneLast4 MUST fail
+        mockMvc.perform(post("/api/public/tracking/verify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "waybillCode", "SFD-2612-90124",
+                                "phoneLast4", "4321",
+                                "captchaId", capWrongPhone.get("captchaId"),
+                                "captchaCode", capWrongPhone.get("code")
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        // 4. Valid CAPTCHA + matching receiver phoneLast4 (4321) succeeds and masks PII/financials/driver info
+        Map<String, String> capOk = fetchAndSolveCaptchaSvg();
+        MvcResult verifyRes = mockMvc.perform(post("/api/public/tracking/verify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "waybillCode", "SFD-2612-90124",
+                                "phoneLast4", "4321",
+                                "captchaId", capOk.get("captchaId"),
+                                "captchaCode", capOk.get("code")
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(true))
+                .andExpect(jsonPath("$.trackingToken").isNotEmpty())
+                .andExpect(jsonPath("$.tracking.waybillCode").value("SFD-2612-90124"))
+                .andExpect(jsonPath("$.tracking.financialsRedacted").value(true))
+                .andExpect(jsonPath("$.tracking.codAmount").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.tracking.totalShippingFee").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.tracking.receiverPhone").value("098***4321"))
+                .andExpect(jsonPath("$.tracking.senderPhone").value("091***5678"))
+                .andReturn();
+
+        String verifyJson = verifyRes.getResponse().getContentAsString();
+        assertThat(verifyJson).doesNotContain("Trần Đức Thắng");
+        assertThat(verifyJson).doesNotContain("29D-412.09");
+        assertThat(verifyJson).doesNotContain("144 Xuân Thủy");
+        assertThat(verifyJson).doesNotContain("\"driverId\"");
+        assertThat(verifyJson).doesNotContain("\"hubId\"");
+
+        Map<?, ?> parsed = objectMapper.readValue(verifyJson, Map.class);
+        String trackingToken = String.valueOf(parsed.get("trackingToken"));
+
+        // 5. Token works for polling the verified waybill, but MUST be rejected (403) on any other waybill
+        mockMvc.perform(get("/api/public/tracking/SFD-2612-90124")
+                        .header("X-Tracking-Token", trackingToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.waybillCode").value("SFD-2612-90124"));
+
+        mockMvc.perform(get("/api/public/tracking/SFD-2612-88412")
+                        .header("X-Tracking-Token", trackingToken))
+                .andExpect(status().isForbidden());
+
+        // 6. Sender phoneLast4 (5678) is also accepted
+        Map<String, String> capSender = fetchAndSolveCaptchaSvg();
+        mockMvc.perform(post("/api/public/tracking/verify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "waybillCode", "SFD-2612-90124",
+                                "phoneLast4", "5678",
+                                "captchaId", capSender.get("captchaId"),
+                                "captchaCode", capSender.get("code")
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(true));
+
+        // 7. Admin customer summary masks bankAccountNumber & taxCode
+        String superToken = loginAndGetToken("thanhadmink6@gmail.com", "Thanh29062@6");
+        MvcResult custRes = mockMvc.perform(get("/api/admin/customers")
+                        .header("Authorization", "Bearer " + superToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        List<?> custList = objectMapper.readValue(custRes.getResponse().getContentAsString(), List.class);
+        boolean checkedBankMask = false;
+        for (Object item : custList) {
+            if (item instanceof Map<?, ?> row && row.get("bankAccountNumber") instanceof String acct && !acct.isBlank()) {
+                assertThat(acct).startsWith("****");
+                checkedBankMask = true;
+            }
+        }
+        assertThat(checkedBankMask).isTrue();
+
+        // 8. Guest AI track_waybill redacts fee & COD amounts
+        MvcResult aiTrackRes = mockMvc.perform(post("/api/ai/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "sessionId", "test-ai-redact",
+                                "message", "Tra đơn SFD-2612-90124"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String aiBody = aiTrackRes.getResponse().getContentAsString();
+        assertThat(aiBody).doesNotContain("1.250.000");
+        assertThat(aiBody).doesNotContain("86.790");
+
+        // 9. Driver role /api/orders returns only assigned orders (0 unrelated customer orders)
+        String driverToken = loginAndGetToken("taixe01@superfast.vn", "SfdDriver@2026!");
+        mockMvc.perform(get("/api/orders")
+                        .header("Authorization", "Bearer " + driverToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    private Map<String, String> fetchAndSolveCaptchaSvg() throws Exception {
+        MvcResult res = mockMvc.perform(get("/api/public/captcha"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.captchaId").isNotEmpty())
+                .andExpect(jsonPath("$.imageSvg").isNotEmpty())
+                .andReturn();
+        Map<?, ?> body = objectMapper.readValue(res.getResponse().getContentAsString(), Map.class);
+        String captchaId = String.valueOf(body.get("captchaId"));
+        String svg = String.valueOf(body.get("imageSvg"));
+        Matcher m = Pattern.compile(">([23456789A-Z])</text>").matcher(svg);
+        StringBuilder code = new StringBuilder();
+        while (m.find()) {
+            code.append(m.group(1));
+        }
+        assertThat(code).hasSize(5);
+        return Map.of("captchaId", captchaId, "code", code.toString());
     }
 
     private String extractPlainOrHtmlText(Part part) throws Exception {

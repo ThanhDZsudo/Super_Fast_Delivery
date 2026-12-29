@@ -128,11 +128,11 @@ public class AiChatbotService {
                 || norm.contains("hang loat") || norm.contains("hotline") || norm.contains("lien he")
                 || norm.contains("doi soat") || norm.contains("phi cod") || norm.contains("han muc cod");
 
-        // 1. Waybill Tracking tool (Redis L2)
+        // 1. Waybill Tracking tool (Redis L2 — scoped by caller privilege)
         Matcher wm = WAYBILL_PATTERN.matcher(effectiveMessage);
         if (wm.find()) {
             toolsInvoked.add("Tra vận đơn");
-            trackRes = toolService.trackWaybill(wm.group());
+            trackRes = toolService.trackWaybill(wm.group(), caller);
             contextBlock.append("KẾT QUẢ TRA CỨU VẬN ĐƠN: ").append(toJsonSafe(trackRes)).append("\n");
         }
 
@@ -667,13 +667,18 @@ public class AiChatbotService {
         if (trackRes != null) {
             boolean found = Boolean.TRUE.equals(trackRes.get("found"));
             if (found) {
+                boolean redacted = Boolean.TRUE.equals(trackRes.get("redacted"));
                 sb.append("📦 Vận đơn ").append(trackRes.get("waybillCode")).append(":\n")
                         .append("• Tuyến: ").append(trackRes.get("route")).append(" | Xe: ").append(trackRes.get("vehicleType"))
                         .append(" | Tốc độ: ").append(trackRes.get("serviceSpeed")).append("\n")
-                        .append("• Trạng thái: ").append(trackRes.get("status")).append(" | ETA: ").append(trackRes.get("etaLabel")).append("\n")
-                        .append("• Phí vận chuyển: ").append(formatVndNumber(trackRes.get("totalShippingFeeVnd")))
-                        .append(" | Thu hộ COD: ").append(formatVndNumber(trackRes.get("codAmountVnd"))).append("\n")
-                        .append("• Sự kiện mới nhất: ").append(trackRes.get("latestEvent")).append("\n\n");
+                        .append("• Trạng thái: ").append(trackRes.get("status")).append(" | ETA: ").append(trackRes.get("etaLabel")).append("\n");
+                if (!redacted && trackRes.get("totalShippingFeeVnd") != null) {
+                    sb.append("• Phí vận chuyển: ").append(formatVndNumber(trackRes.get("totalShippingFeeVnd")))
+                            .append(" | Thu hộ COD: ").append(formatVndNumber(trackRes.get("codAmountVnd"))).append("\n");
+                } else {
+                    sb.append("• Thông tin tài chính & PII: Được ẩn để bảo mật (xác thực 4 số cuối SĐT + CAPTCHA tại /tra-cuu để mở khóa).\n");
+                }
+                sb.append("• Sự kiện mới nhất: ").append(trackRes.get("latestEvent")).append("\n\n");
             } else {
                 sb.append("📦 ").append(trackRes.getOrDefault("message", "Không tìm thấy vận đơn."))
                         .append(" Gợi ý thử mã SFD-2612-80005.\n\n");

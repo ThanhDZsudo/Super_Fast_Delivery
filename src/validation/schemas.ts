@@ -475,6 +475,25 @@ export const newsArticleFormSchema = z.object({
 export type NewsArticleFormValues = z.infer<typeof newsArticleFormSchema>;
 
 export const OTP_CODE_REGEX = /^\d{6}$/;
+export const PHONE_LAST4_REGEX = /^\d{4}$/;
+
+export const trackingVerifySchema = z.object({
+  waybillCode: z
+    .string()
+    .trim()
+    .min(3, 'Vui lòng nhập mã vận đơn tối thiểu 3 ký tự')
+    .max(32, 'Mã vận đơn tối đa 32 ký tự'),
+  phoneLast4: z
+    .string()
+    .trim()
+    .regex(PHONE_LAST4_REGEX, 'Vui lòng nhập đúng 4 số cuối SĐT người gửi hoặc người nhận'),
+  captchaCode: z
+    .string()
+    .trim()
+    .min(4, 'Vui lòng nhập đầy đủ mã xác thực CAPTCHA')
+    .max(8, 'Mã CAPTCHA tối đa 8 ký tự'),
+});
+export type TrackingVerifyFormValues = z.infer<typeof trackingVerifySchema>;
 
 export const forgotPasswordSchema = z.object({
   email: z

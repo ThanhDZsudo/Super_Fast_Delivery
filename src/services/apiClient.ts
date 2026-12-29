@@ -141,15 +141,18 @@ export interface PublicTrackingResponseDto {
   destProvinceId?: string;
   senderName: string;
   senderPhone: string;
+  senderAddress?: string;
   receiverName: string;
   receiverPhone: string;
+  receiverAddress?: string;
   cargoType?: string;
   serviceSpeed?: string;
   vehicleType?: string;
   standardDistanceKm?: number;
   chargeableWeightKg?: number;
-  codAmount?: number;
-  totalShippingFee?: number;
+  codAmount?: number | null;
+  totalShippingFee?: number | null;
+  financialsRedacted?: boolean;
   etaLabel: string;
   createdAt?: string;
   estimatedDeliveryAt?: string;
@@ -525,9 +528,40 @@ export const backendApi = {
     return apiFetch<NewsArticle>(`/api/public/news/${encodeURIComponent(slug)}`);
   },
 
-  trackWaybill(waybillCode: string) {
+  getCaptcha() {
+    return apiFetch<{
+      captchaId: string;
+      imageSvg: string;
+      expiresInSeconds: number;
+    }>('/api/public/captcha');
+  },
+
+  verifyTracking(payload: {
+    waybillCode: string;
+    phoneLast4: string;
+    captchaId: string;
+    captchaCode: string;
+  }) {
+    return apiFetch<{
+      verified: boolean;
+      waybillCode: string;
+      trackingToken: string;
+      expiresInSeconds: number;
+      tracking: PublicTrackingResponseDto;
+    }>('/api/public/tracking/verify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  trackWaybill(waybillCode: string, trackingToken?: string | null) {
+    const headers: Record<string, string> = {};
+    if (trackingToken) {
+      headers['X-Tracking-Token'] = trackingToken;
+    }
     return apiFetch<PublicTrackingResponseDto>(
       `/api/public/tracking/${encodeURIComponent(waybillCode.trim().toUpperCase())}`,
+      { headers },
     );
   },
 

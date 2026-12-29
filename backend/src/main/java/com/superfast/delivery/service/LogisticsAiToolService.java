@@ -161,7 +161,7 @@ public class LogisticsAiToolService {
 
     public Map<String, Object> executeTool(String toolName, Map<String, Object> args, UserPrincipal caller) {
         return switch (toolName) {
-            case "track_waybill" -> trackWaybill(String.valueOf(args.getOrDefault("waybillCode", "")));
+            case "track_waybill" -> trackWaybill(String.valueOf(args.getOrDefault("waybillCode", "")), caller);
             case "estimate_shipping_fee" -> estimateShippingFee(
                     String.valueOf(args.getOrDefault("originProvince", "Hà Nội")),
                     String.valueOf(args.getOrDefault("destProvince", "Đà Nẵng")),
@@ -186,42 +186,63 @@ public class LogisticsAiToolService {
     }
 
     public Map<String, Object> trackWaybill(String rawCode) {
+        return trackWaybill(rawCode, null);
+    }
+
+    public Map<String, Object> trackWaybill(String rawCode, UserPrincipal caller) {
         Matcher m = WAYBILL_PATTERN.matcher(rawCode == null ? "" : rawCode);
         String code = m.find() ? m.group().toUpperCase() : (rawCode == null ? "" : rawCode.trim().toUpperCase());
         if (code.isBlank()) {
             return Map.of("found", false, "message", "Vui lòng cung cấp mã vận đơn hợp lệ (VD: SFD-2612-80005).");
         }
+        OrderEntity ord = orderRepository.findByWaybillCodeIgnoreCase(code).orElse(null);
+        if (ord == null) {
+            return Map.of(
+                    "found", false,
+                    "waybillCode", code,
+                    "message", "Không tìm thấy vận đơn mã " + code + " trên hệ thống."
+            );
+        }
+
+        boolean privileged = caller != null && (
+                "ADMIN".equals(caller.getRole())
+                        || "OPERATIONS_STAFF".equals(caller.getRole())
+                        || ("CUSTOMER".equals(caller.getRole()) && ord.getCustomerId().equals(caller.getId()))
+        );
+        String cacheKey = (privileged ? "tracking:ai:priv:" : "tracking:ai:pub:") + code;
         return dynamicRedisCacheService.getOrLoad(
-                "tracking:ai:" + code,
+                cacheKey,
                 Duration.ofSeconds(120),
                 new TypeReference<>() {},
-                () -> orderRepository.findByWaybillCodeIgnoreCase(code)
-                        .<Map<String, Object>>map(ord -> {
-                            String orig = referenceCatalogService.findProvinceInRam(ord.getOriginProvinceId())
-                                    .map(ProvinceEntity::getName).orElse(ord.getOriginProvinceId());
-                            String dest = referenceCatalogService.findProvinceInRam(ord.getDestProvinceId())
-                                    .map(ProvinceEntity::getName).orElse(ord.getDestProvinceId());
-                            var legs = legRepository.findAllByOrderIdOrderByLegSequenceAsc(ord.getId());
-                            var hist = historyRepository.findAllByOrderIdOrderByCreatedAtDesc(ord.getId());
-                            Map<String, Object> out = new LinkedHashMap<>();
-                            out.put("found", true);
-                            out.put("waybillCode", ord.getWaybillCode());
-                            out.put("status", ord.getStatus());
-                            out.put("route", orig + " → " + dest);
-                            out.put("vehicleType", ord.getVehicleType());
-                            out.put("serviceSpeed", ord.getServiceSpeed());
-                            out.put("totalShippingFeeVnd", ord.getTotalShippingFee());
-                            out.put("codAmountVnd", ord.getCodAmount());
-                            out.put("etaLabel", ord.getEtaLabel());
-                            out.put("legCount", legs.size());
-                            out.put("latestEvent", hist.isEmpty() ? "Đang xử lý" : hist.get(0).getTitle());
-                            return out;
-                        })
-                        .orElseGet(() -> Map.of(
-                                "found", false,
-                                "waybillCode", code,
-                                "message", "Không tìm thấy vận đơn mã " + code + " trên hệ thống."
-                        ))
+                () -> {
+                    String orig = referenceCatalogService.findProvinceInRam(ord.getOriginProvinceId())
+                            .map(ProvinceEntity::getName).orElse(ord.getOriginProvinceId());
+                    String dest = referenceCatalogService.findProvinceInRam(ord.getDestProvinceId())
+                            .map(ProvinceEntity::getName).orElse(ord.getDestProvinceId());
+                    var legs = legRepository.findAllByOrderIdOrderByLegSequenceAsc(ord.getId());
+                    var hist = historyRepository.findAllByOrderIdOrderByCreatedAtDesc(ord.getId());
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("found", true);
+                    out.put("waybillCode", ord.getWaybillCode());
+                    out.put("status", ord.getStatus());
+                    out.put("route", orig + " → " + dest);
+                    out.put("vehicleType", ord.getVehicleType());
+                    out.put("serviceSpeed", ord.getServiceSpeed());
+                    out.put("etaLabel", ord.getEtaLabel());
+                    out.put("legCount", legs.size());
+                    String rawLatest = hist.isEmpty() ? "Đang xử lý" : hist.get(0).getTitle();
+                    if (privileged) {
+                        out.put("redacted", false);
+                        out.put("totalShippingFeeVnd", ord.getTotalShippingFee());
+                        out.put("codAmountVnd", ord.getCodAmount());
+                        out.put("latestEvent", rawLatest);
+                    } else {
+                        out.put("redacted", true);
+                        out.put("latestEvent", SensitiveDataMasker.sanitizePublicText(rawLatest));
+                        out.put("privacyNotice", "Thông tin phí cước, COD và người gửi/nhận được ẩn để bảo mật. Vui lòng đăng nhập hoặc tra cứu tại /tra-cuu kèm 4 số cuối SĐT & CAPTCHA.");
+                    }
+                    return out;
+                }
         );
     }
 

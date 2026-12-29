@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import {
   CalendarClock,
   CheckCircle2,
@@ -9,6 +11,7 @@ import {
   QrCode,
   RefreshCw,
   Search,
+  ShieldCheck,
   Truck,
 } from 'lucide-react';
 import type {
@@ -23,7 +26,10 @@ import {
   formatDateTimeVi,
   formatVnd,
   maskAddress,
+  maskName,
   maskPhone,
+  maskPublicText,
+  matchesPhoneLast4,
 } from '../../utils/format';
 import { CARGO_LABELS, SPEED_LABELS } from '../../domain/pricing';
 import {
@@ -36,21 +42,63 @@ import { buildVietnamCorridorPolyline } from '../../data/vietnamMapGeo';
 import { OrderStatusBadge, ToneBadge } from '../../components/ui/StatusBadge';
 import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
 import { useRealRoadPolyline } from '../../hooks/useRealRoadRoutes';
+import { useCaptchaChallenge } from '../../hooks/useCaptchaChallenge';
+import { CaptchaChallengeBox } from '../../components/ui/CaptchaChallengeBox';
+import { FieldError } from '../../components/ui/FieldError';
 import {
+  errorInputClass,
+  trackingVerifySchema,
+  type TrackingVerifyFormValues,
+} from '../../validation/schemas';
+import {
+  ApiRequestError,
   backendApi,
+  getAuthToken,
   type PublicTrackingResponseDto,
 } from '../../services/apiClient';
 
 export function WaybillTrackingPage() {
   const { waybillCode } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { state, currentUser } = useOmniLogiXStore();
 
-  const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
-  const isTest = mode === 'test';
+  const initialWaybill = (waybillCode ?? '').trim().toUpperCase();
+  const initialPhoneLast4 = (searchParams.get('phoneLast4') ?? '')
+    .replace(/\D/g, '')
+    .slice(0, 4);
 
-  const [searchInput, setSearchInput] = useState(waybillCode ?? '');
-  const [searchError, setSearchError] = useState<string | null>(null);
+  const {
+    isTest,
+    captchaId,
+    imageSvg,
+    captchaLoading,
+    captchaLoadError,
+    loadCaptcha,
+    verifyTestCaptcha,
+  } = useCaptchaChallenge();
+
+  const {
+    register,
+    handleSubmit,
+    setValue,
+    setFocus,
+    watch,
+    formState: { errors },
+  } = useForm<TrackingVerifyFormValues>({
+    resolver: zodResolver(trackingVerifySchema),
+    mode: 'onBlur',
+    defaultValues: {
+      waybillCode: initialWaybill,
+      phoneLast4: initialPhoneLast4,
+      captchaCode: '',
+    },
+  });
+
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [verifiedTokens, setVerifiedTokens] = useState<Record<string, string>>({});
+  const [testVerifiedCode, setTestVerifiedCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [lastSyncedMs, setLastSyncedMs] = useState(() => Date.now());
@@ -60,44 +108,79 @@ export function WaybillTrackingPage() {
   const backendMissingCodeRef = useRef<string | null>(null);
 
   useEffect(() => {
-    setSearchInput(waybillCode ?? '');
-  }, [waybillCode]);
+    void loadCaptcha();
+  }, [loadCaptcha]);
+
+  useEffect(() => {
+    setValue('waybillCode', (waybillCode ?? '').trim().toUpperCase());
+    setVerifyError(null);
+  }, [waybillCode, setValue]);
+
+  const queriedCode = (waybillCode ?? '').trim().toUpperCase();
 
   const localOrder = useMemo(() => {
-    const target = (waybillCode || 'SFD-2612-88412').trim().toUpperCase();
-    return (
-      state.orders.find((o) => o.waybillCode.toUpperCase() === target) ??
-      state.orders[0]
-    );
-  }, [waybillCode, state.orders]);
+    if (!queriedCode) return undefined;
+    return state.orders.find((o) => o.waybillCode.toUpperCase() === queriedCode);
+  }, [queriedCode, state.orders]);
 
-  const queriedCode = (waybillCode || localOrder.waybillCode).trim().toUpperCase();
+  const activeTrackingToken = useMemo(() => {
+    if (!queriedCode) return '';
+    if (verifiedTokens[queriedCode]) return verifiedTokens[queriedCode];
+    try {
+      return window.sessionStorage.getItem(`sfd_track_token_${queriedCode}`) ?? '';
+    } catch {
+      return '';
+    }
+  }, [queriedCode, verifiedTokens]);
+
+  const hasAuthToken = Boolean(getAuthToken());
+  const canAutoUnlockAsUser = Boolean(
+    currentUser &&
+      hasAuthToken &&
+      (currentUser.role === 'ADMIN' ||
+        currentUser.role === 'OPERATIONS_STAFF' ||
+        (currentUser.role === 'CUSTOMER' &&
+          (!localOrder || localOrder.customerId === currentUser.id))),
+  );
+
+  const canAttemptAutoFetch = Boolean(
+    queriedCode && (activeTrackingToken || canAutoUnlockAsUser),
+  );
 
   const syncFromBackend = useCallback(
     async (manual = false) => {
-      if (isTest) return;
+      if (isTest || !queriedCode || !canAttemptAutoFetch) return;
       if (!manual && backendMissingCodeRef.current === queriedCode) return;
       if (manual) setIsSyncingRemote(true);
       try {
-        const res = await backendApi.trackWaybill(queriedCode);
+        const res = await backendApi.trackWaybill(queriedCode, activeTrackingToken || null);
         backendMissingCodeRef.current = null;
         setRemotePayload(res);
         setSyncSource('BACKEND');
         setLastSyncedMs(Date.now());
-      } catch {
-        backendMissingCodeRef.current = queriedCode;
-        setRemotePayload((prev) =>
-          prev?.waybillCode.toUpperCase() === queriedCode ? prev : null,
-        );
-        setSyncSource('LOCAL');
-        if (manual) {
-          setLastSyncedMs(Date.now());
+      } catch (err) {
+        if (err instanceof ApiRequestError && err.status === 403) {
+          try {
+            window.sessionStorage.removeItem(`sfd_track_token_${queriedCode}`);
+          } catch {
+            // ignore
+          }
+          setVerifiedTokens((prev) => {
+            if (!prev[queriedCode]) return prev;
+            const next = { ...prev };
+            delete next[queriedCode];
+            return next;
+          });
+          setRemotePayload(null);
         }
+        backendMissingCodeRef.current = queriedCode;
+        setSyncSource('LOCAL');
+        if (manual) setLastSyncedMs(Date.now());
       } finally {
         if (manual) setIsSyncingRemote(false);
       }
     },
-    [isTest, queriedCode],
+    [isTest, queriedCode, canAttemptAutoFetch, activeTrackingToken],
   );
 
   // Real-time 1s wall clock & SLA status progression ticker
@@ -109,49 +192,77 @@ export function WaybillTrackingPage() {
     return () => window.clearInterval(tickTimer);
   }, [isTest]);
 
-  // Poll live backend tracking endpoint every 8s when running outside Vitest
+  // Poll live backend tracking endpoint every 8s when unlocked outside Vitest
   useEffect(() => {
-    if (isTest) return;
+    if (isTest || !canAttemptAutoFetch) return;
     void syncFromBackend(false);
     const pollTimer = window.setInterval(() => {
       void syncFromBackend(false);
     }, 8000);
     return () => window.clearInterval(pollTimer);
-  }, [isTest, syncFromBackend]);
-
-  // Update sync timestamp instantaneously whenever cross-tab local state mutates
-  useEffect(() => {
-    setLastSyncedMs(Date.now());
-  }, [localOrder.updatedAt, localOrder.status, state.statusHistories.length]);
+  }, [isTest, canAttemptAutoFetch, syncFromBackend]);
 
   const matchingRemote =
     remotePayload && remotePayload.waybillCode.toUpperCase() === queriedCode
       ? remotePayload
       : null;
 
+  const isPrivilegedLocalUser = Boolean(
+    currentUser &&
+      localOrder &&
+      (currentUser.role === 'ADMIN' ||
+        currentUser.role === 'OPERATIONS_STAFF' ||
+        (currentUser.role === 'CUSTOMER' && localOrder.customerId === currentUser.id)),
+  );
+
+  const isUnlocked = Boolean(
+    queriedCode &&
+      (matchingRemote ||
+        (isTest && (testVerifiedCode === queriedCode || isPrivilegedLocalUser))),
+  );
+
   const activeOrder = useMemo(() => {
-    if (!matchingRemote) return localOrder;
+    const base = localOrder ?? state.orders[0];
+    if (!matchingRemote) return base;
     return {
-      ...localOrder,
+      ...base,
       waybillCode: matchingRemote.waybillCode,
       status: matchingRemote.status as OrderStatus,
-      originProvinceId: matchingRemote.originProvinceId ?? localOrder.originProvinceId,
-      destProvinceId: matchingRemote.destProvinceId ?? localOrder.destProvinceId,
+      originProvinceId: matchingRemote.originProvinceId ?? base.originProvinceId,
+      destProvinceId: matchingRemote.destProvinceId ?? base.destProvinceId,
       senderName: matchingRemote.senderName,
+      senderPhone: matchingRemote.senderPhone,
+      senderAddress: matchingRemote.senderAddress ?? base.senderAddress,
       receiverName: matchingRemote.receiverName,
-      cargoType: (matchingRemote.cargoType as CargoType) ?? localOrder.cargoType,
-      serviceSpeed: (matchingRemote.serviceSpeed as ServiceSpeed) ?? localOrder.serviceSpeed,
-      vehicleType: (matchingRemote.vehicleType as RoadVehicleType) ?? localOrder.vehicleType,
-      standardDistanceKm: matchingRemote.standardDistanceKm ?? localOrder.standardDistanceKm,
-      chargeableWeightKg: matchingRemote.chargeableWeightKg ?? localOrder.chargeableWeightKg,
-      codAmount: matchingRemote.codAmount ?? localOrder.codAmount,
-      totalShippingFee: matchingRemote.totalShippingFee ?? localOrder.totalShippingFee,
+      receiverPhone: matchingRemote.receiverPhone,
+      receiverAddress: matchingRemote.receiverAddress ?? base.receiverAddress,
+      cargoType: (matchingRemote.cargoType as CargoType) ?? base.cargoType,
+      serviceSpeed: (matchingRemote.serviceSpeed as ServiceSpeed) ?? base.serviceSpeed,
+      vehicleType: (matchingRemote.vehicleType as RoadVehicleType) ?? base.vehicleType,
+      standardDistanceKm: matchingRemote.standardDistanceKm ?? base.standardDistanceKm,
+      chargeableWeightKg: matchingRemote.chargeableWeightKg ?? base.chargeableWeightKg,
+      codAmount:
+        matchingRemote.financialsRedacted || matchingRemote.codAmount == null
+          ? 0
+          : matchingRemote.codAmount,
+      totalShippingFee:
+        matchingRemote.financialsRedacted || matchingRemote.totalShippingFee == null
+          ? 0
+          : matchingRemote.totalShippingFee,
       etaLabel: matchingRemote.etaLabel,
-      createdAt: matchingRemote.createdAt ?? localOrder.createdAt,
-      estimatedDeliveryAt: matchingRemote.estimatedDeliveryAt ?? localOrder.estimatedDeliveryAt,
-      updatedAt: matchingRemote.updatedAt ?? localOrder.updatedAt,
+      createdAt: matchingRemote.createdAt ?? base.createdAt,
+      estimatedDeliveryAt: matchingRemote.estimatedDeliveryAt ?? base.estimatedDeliveryAt,
+      updatedAt: matchingRemote.updatedAt ?? base.updatedAt,
     };
-  }, [localOrder, matchingRemote]);
+  }, [localOrder, state.orders, matchingRemote]);
+
+  const canSeeConfidential = Boolean(
+    currentUser &&
+      !matchingRemote?.financialsRedacted &&
+      (currentUser.role === 'ADMIN' ||
+        currentUser.role === 'OPERATIONS_STAFF' ||
+        (currentUser.role === 'CUSTOMER' && activeOrder.customerId === currentUser.id)),
+  );
 
   const originProv =
     state.provinces.find((p) => p.id === activeOrder.originProvinceId) ??
@@ -276,106 +387,259 @@ export function WaybillTrackingPage() {
     ];
   }, [matchingRemote, state.statusHistories, activeOrder, originProv.name, destProv.name]);
 
-  const canViewPrivate = Boolean(currentUser);
+  const onVerifySubmit = handleSubmit(
+    async (values) => {
+      const cleanCode = values.waybillCode.trim().toUpperCase();
+      const last4 = values.phoneLast4.trim();
+      const codeInput = values.captchaCode.trim().toUpperCase();
+      setVerifyError(null);
+      setIsVerifying(true);
 
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = searchInput.trim().toUpperCase();
-    if (clean.length < 3) {
-      setSearchError('Vui lòng nhập mã vận đơn tối thiểu 3 ký tự (VD: SFD-2612-88412).');
-      document.getElementById('tracking-search-input')?.focus();
-      return;
-    }
-    setSearchError(null);
-    navigate(`/tra-cuu/${encodeURIComponent(clean)}`);
-  };
+      try {
+        if (isTest) {
+          if (!verifyTestCaptcha(codeInput)) {
+            setVerifyError('Mã CAPTCHA không chính xác. Vui lòng thử lại.');
+            setValue('captchaCode', '');
+            void loadCaptcha();
+            return;
+          }
+          const matchedOrder = state.orders.find(
+            (o) =>
+              o.waybillCode.toUpperCase() === cleanCode &&
+              matchesPhoneLast4(last4, o.senderPhone, o.receiverPhone),
+          );
+          if (!matchedOrder) {
+            setVerifyError(
+              'Mã vận đơn hoặc 4 số cuối SĐT người gửi/nhận không khớp.',
+            );
+            setValue('captchaCode', '');
+            void loadCaptcha();
+            return;
+          }
+          setTestVerifiedCode(cleanCode);
+          setValue('captchaCode', '');
+          if (cleanCode !== queriedCode) {
+            navigate(`/tra-cuu/${encodeURIComponent(cleanCode)}?phoneLast4=${encodeURIComponent(last4)}`);
+          }
+          return;
+        }
+
+        const res = await backendApi.verifyTracking({
+          waybillCode: cleanCode,
+          phoneLast4: last4,
+          captchaId,
+          captchaCode: codeInput,
+        });
+        try {
+          window.sessionStorage.setItem(
+            `sfd_track_token_${res.waybillCode}`,
+            res.trackingToken,
+          );
+        } catch {
+          // ignore storage limits
+        }
+        setVerifiedTokens((prev) => ({
+          ...prev,
+          [res.waybillCode]: res.trackingToken,
+        }));
+        setRemotePayload(res.tracking);
+        setSyncSource('BACKEND');
+        setLastSyncedMs(Date.now());
+        setValue('captchaCode', '');
+        void loadCaptcha();
+        if (res.waybillCode !== queriedCode) {
+          navigate(`/tra-cuu/${encodeURIComponent(res.waybillCode)}`);
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Không thể xác thực tra cứu. Vui lòng thử lại.';
+        setVerifyError(msg);
+        setValue('captchaCode', '');
+        void loadCaptcha();
+      } finally {
+        setIsVerifying(false);
+      }
+    },
+    (formErrs) => {
+      if (formErrs.waybillCode) setFocus('waybillCode');
+      else if (formErrs.phoneLast4) setFocus('phoneLast4');
+      else if (formErrs.captchaCode) setFocus('captchaCode');
+    },
+  );
 
   return (
     <PublicLayout>
-      {/* Top Search Strip */}
-      <div className="border-b border-[#DBEAFE] bg-[#EFF6FF] px-6 py-4">
-        <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-3">
-          <div className="flex-1 max-w-2xl">
-            <form noValidate onSubmit={handleSearch} className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-[#64748B]" />
+      {/* Top Security Tracking Form Strip */}
+      <div className="border-b border-[#DBEAFE] bg-[#EFF6FF] px-6 py-5 dark:border-slate-800 dark:bg-slate-900/70">
+        <div className="mx-auto max-w-[1320px] space-y-4">
+          <form
+            noValidate
+            onSubmit={onVerifySubmit}
+            className="grid grid-cols-1 gap-3 rounded-2xl border border-[#CBD5E1] bg-white p-4 shadow-xs lg:grid-cols-12 lg:items-start dark:border-slate-700 dark:bg-slate-900"
+          >
+            <div className="lg:col-span-4">
+              <label
+                htmlFor="tracking-search-input"
+                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+              >
+                Mã vận đơn
+              </label>
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4 text-[#64748B]" />
                 <input
                   id="tracking-search-input"
                   type="text"
-                  value={searchInput}
-                  onChange={(e) => {
-                    setSearchInput(e.target.value);
-                    if (e.target.value.trim().length >= 3) setSearchError(null);
-                  }}
-                  onBlur={() => {
-                    if (searchInput.trim().length > 0 && searchInput.trim().length < 3) {
-                      setSearchError('Vui lòng nhập mã vận đơn tối thiểu 3 ký tự (VD: SFD-2612-88412).');
-                    }
-                  }}
+                  {...register('waybillCode')}
                   placeholder="Nhập mã vận đơn để tra cứu..."
-                  className={`h-10 w-full rounded-xl border bg-white pr-3 pl-10 text-sm font-semibold text-[#0F172A] focus:outline-hidden ${
-                    searchError ? 'border-[#DC2626]' : 'border-[#CBD5E1]'
+                  aria-invalid={Boolean(errors.waybillCode)}
+                  className={`h-[50px] w-full rounded-xl border pr-3 pl-10 text-sm font-semibold uppercase focus:outline-hidden ${
+                    errors.waybillCode
+                      ? errorInputClass
+                      : 'border-[#CBD5E1] bg-white text-[#0F172A] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100'
                   }`}
                 />
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchInput('SFD-2612-88412');
-                  setSearchError(null);
-                  navigate('/tra-cuu/SFD-2612-88412');
-                }}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3.5 text-xs font-semibold text-[#334155]"
+              <FieldError message={errors.waybillCode?.message} />
+            </div>
+
+            <div className="lg:col-span-3">
+              <label
+                htmlFor="tracking-phone-last4"
+                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
               >
-                <QrCode className="h-4 w-4 text-[#0F4C81]" />
-                Quét mã QR
-              </button>
+                4 số cuối SĐT (Người gửi hoặc Nhận)
+              </label>
+              <input
+                id="tracking-phone-last4"
+                type="text"
+                inputMode="numeric"
+                maxLength={4}
+                {...register('phoneLast4')}
+                placeholder="Nhập 4 số cuối..."
+                aria-invalid={Boolean(errors.phoneLast4)}
+                className={`h-[50px] w-full rounded-xl border px-3 text-sm font-bold tracking-[0.22em] focus:outline-hidden ${
+                  errors.phoneLast4
+                    ? errorInputClass
+                    : 'border-[#CBD5E1] bg-white text-[#0F172A] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100'
+                }`}
+              />
+              <FieldError message={errors.phoneLast4?.message} />
+            </div>
+
+            <div className="lg:col-span-3">
+              <CaptchaChallengeBox
+                imageSvg={imageSvg}
+                captchaCode={watch('captchaCode')}
+                onCaptchaCodeChange={(v) => setValue('captchaCode', v, { shouldValidate: true })}
+                onRefresh={() => void loadCaptcha()}
+                loading={captchaLoading}
+                error={errors.captchaCode?.message ?? captchaLoadError}
+                compact
+              />
+            </div>
+
+            <div className="flex flex-col gap-2 pt-5 lg:col-span-2">
               <button
                 type="submit"
-                className="h-10 rounded-xl bg-[#F97316] px-5 text-sm font-bold text-white hover:bg-[#EA580C]"
+                disabled={isVerifying}
+                className="inline-flex h-[50px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#F97316] px-4 text-sm font-bold text-white transition-colors hover:bg-[#EA580C] disabled:opacity-60"
               >
-                Tra cứu
+                <ShieldCheck className="h-4 w-4" />
+                {isVerifying ? 'Đang xác thực...' : 'Tra cứu'}
               </button>
-            </form>
-            {searchError && (
-              <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
-                {searchError}
-              </p>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-[#475569]">Mã mẫu:</span>
-            {[
-              { code: 'SFD-2612-88412', hint: 'Đơn dài đang chạy' },
-              { code: 'SFD-2612-90124', hint: 'Đơn ngắn hôm nay' },
-              { code: 'SFD-2612-88390', hint: 'Đơn dài đã đến' },
-              { code: 'SFD-2612-89001', hint: 'Đơn ngắn đã đến' },
-              { code: 'SFD-2612-85210', hint: 'Giao thất bại' },
-            ].map(({ code, hint }) => (
               <button
-                key={code}
                 type="button"
-                title={hint}
                 onClick={() => {
-                  setSearchInput(code);
-                  navigate(`/tra-cuu/${code}`);
+                  setValue('waybillCode', 'SFD-2612-88412');
+                  setFocus('phoneLast4');
                 }}
-                className={`rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold ${
-                  activeOrder.waybillCode === code
-                    ? 'bg-[#0F4C81] text-white'
-                    : 'bg-white text-[#0F4C81] hover:bg-slate-100'
-                }`}
+                className="inline-flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-[#CBD5E1] bg-slate-50 px-2 text-[11px] font-semibold text-[#334155] hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
-                {code}
+                <QrCode className="h-3.5 w-3.5 text-[#0F4C81] dark:text-sky-400" />
+                Điền nhanh mã mẫu
               </button>
-            ))}
+            </div>
+          </form>
+
+          {verifyError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-[#DC2626] dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300"
+            >
+              {verifyError}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[#475569] dark:text-slate-400">Mã vận đơn gợi ý:</span>
+              {[
+                { code: 'SFD-2612-88412', hint: 'Đơn dài đang chạy' },
+                { code: 'SFD-2612-90124', hint: 'Đơn ngắn hôm nay' },
+                { code: 'SFD-2612-88390', hint: 'Đơn dài đã đến' },
+                { code: 'SFD-2612-89001', hint: 'Đơn ngắn đã đến' },
+                { code: 'SFD-2612-85210', hint: 'Giao thất bại' },
+              ].map(({ code, hint }) => (
+                <button
+                  key={code}
+                  type="button"
+                  title={hint}
+                  onClick={() => {
+                    setValue('waybillCode', code);
+                    setVerifyError(null);
+                    navigate(`/tra-cuu/${code}`);
+                  }}
+                  className={`rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold ${
+                    queriedCode === code
+                      ? 'bg-[#0F4C81] text-white'
+                      : 'bg-white text-[#0F4C81] hover:bg-slate-100 dark:bg-slate-800 dark:text-sky-300'
+                  }`}
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
+            <span className="text-[11px] text-[#64748B] dark:text-slate-400">
+              Bảo mật 2 lớp: Xác thực 4 số cuối SĐT + CAPTCHA trước khi hiển thị hành trình
+            </span>
           </div>
         </div>
       </div>
 
       <main className="mx-auto max-w-[1320px] space-y-5 px-6 py-5">
-        {/* Status Summary Header Card (Stitch 1C) */}
+        {!isUnlocked ? (
+          <section
+            data-testid="tracking-security-gate"
+            className="mx-auto max-w-2xl rounded-2xl border border-[#CBD5E1] bg-white p-8 text-center shadow-xs dark:border-slate-700 dark:bg-slate-900"
+          >
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EFF6FF] text-[#0F4C81] dark:bg-slate-800 dark:text-sky-400">
+              <Lock className="h-7 w-7" />
+            </div>
+            <h1 className="mt-4 text-xl font-extrabold text-[#0F172A] dark:text-slate-100">
+              {queriedCode
+                ? `Xác thực tra cứu vận đơn ${queriedCode}`
+                : 'Tra cứu hành trình vận đơn an toàn'}
+            </h1>
+            <p className="mt-2 text-sm text-[#475569] dark:text-slate-400">
+              Để bảo vệ thông tin riêng tư của người gửi và người nhận, hệ thống ẩn toàn bộ hành
+              trình, tên, địa chỉ và chi phí cho đến khi bạn xác thực đúng{' '}
+              <strong>4 số cuối SĐT (người gửi hoặc người nhận)</strong> kèm{' '}
+              <strong>mã CAPTCHA</strong> ở biểu mẫu phía trên.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-xs text-[#64748B] dark:text-slate-400">
+              <span className="rounded-full bg-slate-100 px-3 py-1 font-medium dark:bg-slate-800">
+                Ẩn thông tin COD &amp; Cước khi tra cứu công khai
+              </span>
+              <span className="rounded-full bg-slate-100 px-3 py-1 font-medium dark:bg-slate-800">
+                Tự động che tên, SĐT &amp; biển số tài xế
+              </span>
+            </div>
+          </section>
+        ) : (
+          <>
+        {/* Status Summary Header Card */}
         <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
@@ -417,7 +681,16 @@ export function WaybillTrackingPage() {
                   : `Dự kiến giao (ETA): ${arrivalAssessment.estimatedDeliveryFormatted}`}
               </div>
               <div className="text-[#64748B]">
-                Cước đã chốt: <strong className="text-[#0F172A]">{formatVnd(activeOrder.totalShippingFee)}</strong>
+                {canSeeConfidential ? (
+                  <>
+                    Cước đã chốt: <strong className="text-[#0F172A]">{formatVnd(activeOrder.totalShippingFee)}</strong>
+                  </>
+                ) : (
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#64748B]">
+                    <Lock className="h-3 w-3 text-[#F97316]" />
+                    Cước phí: Đã ẩn để bảo mật
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -484,29 +757,29 @@ export function WaybillTrackingPage() {
             <div>
               <div className="text-[#64748B]">Người gửi</div>
               <div className="mt-1 font-bold text-[#0F172A]">
-                {activeOrder.senderName} •{' '}
-                {canViewPrivate
+                {canSeeConfidential ? activeOrder.senderName : maskName(activeOrder.senderName)} •{' '}
+                {canSeeConfidential
                   ? activeOrder.senderPhone
                   : maskPhone(activeOrder.senderPhone)}
               </div>
               <div className="text-[#475569]">
-                {canViewPrivate
+                {canSeeConfidential
                   ? activeOrder.senderAddress
                   : maskAddress(activeOrder.senderAddress)}
               </div>
             </div>
             <div>
               <div className="flex items-center gap-1 text-[#64748B]">
-                Người nhận {!canViewPrivate && <Lock className="h-3 w-3 text-[#F97316]" />}
+                Người nhận {!canSeeConfidential && <Lock className="h-3 w-3 text-[#F97316]" />}
               </div>
               <div className="mt-1 font-bold text-[#0F172A]">
-                {activeOrder.receiverName} •{' '}
-                {canViewPrivate
+                {canSeeConfidential ? activeOrder.receiverName : maskName(activeOrder.receiverName)} •{' '}
+                {canSeeConfidential
                   ? activeOrder.receiverPhone
                   : maskPhone(activeOrder.receiverPhone)}
               </div>
               <div className="text-[#475569]">
-                {canViewPrivate
+                {canSeeConfidential
                   ? activeOrder.receiverAddress
                   : maskAddress(activeOrder.receiverAddress)}
               </div>
@@ -517,7 +790,9 @@ export function WaybillTrackingPage() {
                 {activeOrder.chargeableWeightKg} kg • {CARGO_LABELS[activeOrder.cargoType]}
               </div>
               <div className="font-semibold text-[#C2410C]">
-                Thu hộ COD: {formatVnd(activeOrder.codAmount)}
+                {canSeeConfidential
+                  ? `Thu hộ COD: ${formatVnd(activeOrder.codAmount)}`
+                  : 'COD & Giá trị đơn: Đã ẩn bảo mật'}
               </div>
             </div>
           </div>
@@ -683,14 +958,16 @@ export function WaybillTrackingPage() {
                         {formatDateTimeVi(h.createdAt)}
                       </span>
                     </div>
-                    <p className="mt-1 text-[#475569]">{h.description}</p>
+                    <p className="mt-1 text-[#475569]">
+                      {canSeeConfidential ? h.description : maskPublicText(h.description)}
+                    </p>
                   </div>
                 ))}
               </div>
             </div>
 
             <div className="mt-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs">
-              {canViewPrivate && epodLeg?.podImageUrl ? (
+              {canSeeConfidential && epodLeg?.podImageUrl ? (
                 <div className="flex items-center gap-3">
                   <img
                     src={epodLeg.podImageUrl}
@@ -709,9 +986,9 @@ export function WaybillTrackingPage() {
               ) : (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[#475569]">
-                    Bạn là chủ đơn hàng? Đăng nhập để xem ảnh chứng từ e-POD đầy đủ.
+                    Bạn là chủ đơn hàng? Đăng nhập để xem ảnh chứng từ e-POD, cước phí và COD đầy đủ.
                   </span>
-                  {!canViewPrivate && (
+                  {!currentUser && (
                     <Link
                       to="/login"
                       className="shrink-0 font-bold text-[#0F4C81] hover:underline"
@@ -724,6 +1001,8 @@ export function WaybillTrackingPage() {
             </div>
           </div>
         </section>
+          </>
+        )}
       </main>
     </PublicLayout>
   );
