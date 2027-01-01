@@ -24,7 +24,7 @@ export function WaybillLabelCard({
     <div className="space-y-3">
       <div
         id="printable-area"
-        className="rounded-md border-2 border-[#0F172A] bg-white p-3.5 text-[#0F172A]"
+        className="dark-preserve rounded-md border-2 border-[#0F172A] bg-white p-3.5 text-[#0F172A]"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b-2 border-[#0F172A] pb-2">
@@ -82,10 +82,11 @@ export function WaybillLabelCard({
 
           <div className="flex flex-col items-center">
             <svg
-              viewBox={`0 0 ${qr.length} ${qr.length}`}
-              className="h-14 w-14 border border-[#CBD5E1] p-0.5"
+              viewBox={`-4 -4 ${qr.length + 8} ${qr.length + 8}`}
+              className="h-16 w-16 rounded-xs border border-[#CBD5E1] bg-white p-1"
               aria-label={`QR ${order.waybillCode}`}
             >
+              <rect x={-4} y={-4} width={qr.length + 8} height={qr.length + 8} fill="#FFFFFF" />
               {qr.map((row, r) =>
                 row.map(
                   (cell, c) =>

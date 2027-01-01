@@ -8,6 +8,8 @@ export default defineConfig({
     environment: 'jsdom',
     pool: 'vmThreads',
     globals: true,
+    include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    exclude: ['**/node_modules/**', '**/dist/**', 'mobile/**'],
     setupFiles: ['./src/test/setup.ts'],
     css: false,
     testTimeout: 15000,

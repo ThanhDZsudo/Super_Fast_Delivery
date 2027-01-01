@@ -1,0 +1,51 @@
+{
+  "expo": {
+    "name": "Super Fast Delivery",
+    "slug": "super-fast-delivery",
+    "scheme": "superfastdelivery",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Cấp quyền Camera để quét mã vạch/QR vận đơn và chụp ảnh chứng từ giao hàng e-POD.",
+        "NSLocationWhenInUseUsageDescription": "Cấp quyền Vị trí để tìm bưu cục gần bạn và ghi nhận tọa độ giao hàng."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0F4C81",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "CAMERA",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Cấp quyền Camera để quét mã QR/tem kho và chụp chứng từ e-POD."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Cấp quyền Vị trí để định vị bưu cục gần bạn và tọa độ giao hàng."
+        }
+      ]
+    ]
+  }
+}
