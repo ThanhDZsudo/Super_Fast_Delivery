@@ -19,10 +19,13 @@ import type {
 import { CustomerLayout } from '../../layouts/CustomerLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import { FieldError } from '../../components/ui/FieldError';
+import { RequiredMark } from '../../components/ui/FormLabel';
 import { createOrderSchema, errorInputClass } from '../../validation/schemas';
 import {
   calculatePricingQuote,
   CARGO_LABELS,
+  isSpeedAllowedForVehicle,
+  MOTORBIKE_MAX_DISTANCE_KM,
   SPEED_LABELS,
   ZONE_LABELS,
 } from '../../domain/pricing';
@@ -38,12 +41,13 @@ import { WaybillLabelCard } from '../../components/portal/WaybillLabelCard';
 import { ToneBadge } from '../../components/ui/StatusBadge';
 import { backendApi } from '../../services/apiClient';
 import { parseOrderFromTextLocal } from '../../utils/aiLocalParser';
+import { ProvinceWardSlashInput } from '../../components/shared/ProvinceWardSlashInput';
 
 const RECEIVER_PLACES_HINTS = [
-  { label: '123 Lê Duẩn, Hải Châu, Đà Nẵng', provinceId: 'prov-dn', lat: 16.0714, lng: 108.2194 },
-  { label: '120 Lê Lợi, Bến Thành, Quận 1, TP. Hồ Chí Minh', provinceId: 'prov-hcm', lat: 10.7729, lng: 106.6989 },
-  { label: '88 Lạch Tray, Ngô Quyền, Hải Phòng', provinceId: 'prov-hp', lat: 20.8484, lng: 106.6929 },
-  { label: '15 Hòa Bình, Ninh Kiều, Cần Thơ', provinceId: 'prov-ct', lat: 10.0342, lng: 105.7864 },
+  { label: '123 Lê Duẩn, Phường Hải Châu, Đà Nẵng', provinceId: 'prov-dn', lat: 16.0714, lng: 108.2194 },
+  { label: '120 Lê Lợi, Phường Bến Thành, TP. Hồ Chí Minh', provinceId: 'prov-hcm', lat: 10.7729, lng: 106.6989 },
+  { label: '88 Lạch Tray, Phường Gia Viên, Hải Phòng', provinceId: 'prov-hp', lat: 20.8484, lng: 106.6929 },
+  { label: '15 Hòa Bình, Phường Ninh Kiều, Cần Thơ', provinceId: 'prov-ct', lat: 10.0342, lng: 105.7864 },
 ];
 
 export function CreateOrderPage() {
@@ -81,6 +85,8 @@ export function CreateOrderPage() {
   const [receiverAddress, setReceiverAddress] = useState(
     searchParams.get('receiverAddress') || '',
   );
+  const [senderLocationQuery, setSenderLocationQuery] = useState('');
+  const [receiverLocationQuery, setReceiverLocationQuery] = useState('');
   const [showPlaceDropdown, setShowPlaceDropdown] = useState(false);
 
   const [lengthCm, setLengthCm] = useState(20);
@@ -105,7 +111,9 @@ export function CreateOrderPage() {
   const [vehicleType, setVehicleType] = useState<RoadVehicleType>(
     (searchParams.get('vehicle') as RoadVehicleType) || 'TRUCK_2T',
   );
-  const [pricingModel] = useState<PricingModel>('ZONE_WEIGHT');
+  const [pricingModel, setPricingModel] = useState<PricingModel>('ZONE_WEIGHT');
+  const [deliveryDistanceKm, setDeliveryDistanceKm] = useState<number>(12);
+  const isSameProvince = originProvinceId === destProvinceId;
 
   // Re-sync form values if AI Chatbot button navigates to /portal/orders/create while already mounted
   useEffect(() => {
@@ -159,6 +167,7 @@ export function CreateOrderPage() {
           customerTier,
           declaredValue,
           codAmount,
+          deliveryDistanceKm: isSameProvince ? deliveryDistanceKm : undefined,
         },
         state.provinces,
         state.pricingRules,
@@ -178,6 +187,8 @@ export function CreateOrderPage() {
       customerTier,
       declaredValue,
       codAmount,
+      isSameProvince,
+      deliveryDistanceKm,
       state.provinces,
       state.pricingRules,
       state.surchargeConfigs,
@@ -287,6 +298,7 @@ export function CreateOrderPage() {
       pricingModel,
       declaredValue,
       codAmount,
+      deliveryDistanceKm: isSameProvince ? deliveryDistanceKm : undefined,
     });
     if (!res.ok || !res.data) {
       setErrorMsg(res.error ?? 'Lỗi tạo vận đơn.');
@@ -318,6 +330,7 @@ export function CreateOrderPage() {
       if (typeof parsed.actualWeightKg === 'number') setActualWeightKg(parsed.actualWeightKg);
       if (parsed.cargoType) setCargoType(String(parsed.cargoType) as CargoType);
       if (parsed.serviceSpeed) setServiceSpeed(String(parsed.serviceSpeed) as ServiceSpeed);
+      if (parsed.vehicleType) setVehicleType(String(parsed.vehicleType) as RoadVehicleType);
       if (typeof parsed.codAmount === 'number') setCodAmount(parsed.codAmount);
       setAiNote('AI đã tự động bóc tách và điền vào form bên dưới!');
     } finally {
@@ -422,7 +435,28 @@ export function CreateOrderPage() {
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                      Tìm nhanh Tỉnh/TP / Phường/Xã gửi
+                    </label>
+                    <ProvinceWardSlashInput
+                      provinces={state.provinces}
+                      hubs={state.hubs}
+                      value={senderLocationQuery}
+                      onChange={setSenderLocationQuery}
+                      onSelectSuggestion={(sug) => {
+                        setOriginProvinceId(sug.provinceId);
+                        if (sug.ward && !senderAddress.trim()) {
+                          setSenderAddress(`${sug.ward}, ${sug.provinceName}`);
+                        }
+                      }}
+                      placeholder="Gõ Tỉnh/TP / Phường/Xã (VD: Hà Nội / Gia Thụy)..."
+                      ariaLabel="Tìm nhanh Tỉnh/TP và Phường/Xã điểm gửi"
+                      inputClassName="h-9"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                       Mốc Tỉnh/TP đi
+                      <RequiredMark />
                     </label>
                     <select
                       value={originProvinceId}
@@ -439,6 +473,7 @@ export function CreateOrderPage() {
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                       Địa chỉ chi tiết (Google Places)
+                      <RequiredMark />
                     </label>
                     <input
                       id="order-senderAddress"
@@ -461,6 +496,7 @@ export function CreateOrderPage() {
                     <div>
                       <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                         Tên người nhận
+                        <RequiredMark />
                       </label>
                       <input
                         id="order-receiverName"
@@ -478,6 +514,7 @@ export function CreateOrderPage() {
                     <div>
                       <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                         Số điện thoại
+                        <RequiredMark />
                       </label>
                       <input
                         id="order-receiverPhone"
@@ -495,7 +532,28 @@ export function CreateOrderPage() {
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                      Tìm nhanh Tỉnh/TP / Phường/Xã nhận
+                    </label>
+                    <ProvinceWardSlashInput
+                      provinces={state.provinces}
+                      hubs={state.hubs}
+                      value={receiverLocationQuery}
+                      onChange={setReceiverLocationQuery}
+                      onSelectSuggestion={(sug) => {
+                        setDestProvinceId(sug.provinceId);
+                        if (sug.ward && !receiverAddress.trim()) {
+                          setReceiverAddress(`${sug.ward}, ${sug.provinceName}`);
+                        }
+                      }}
+                      placeholder="Gõ Tỉnh/TP / Phường/Xã (VD: Lâm Đồng / Phan Thiết)..."
+                      ariaLabel="Tìm nhanh Tỉnh/TP và Phường/Xã điểm nhận"
+                      inputClassName="h-9"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                       Mốc Tỉnh/TP đến
+                      <RequiredMark />
                     </label>
                     <select
                       value={destProvinceId}
@@ -513,6 +571,7 @@ export function CreateOrderPage() {
                     <div className="mb-1 flex items-center justify-between text-[11px]">
                       <span className="font-medium text-[#475569]">
                         Địa chỉ chi tiết (Google Places)
+                        <RequiredMark />
                       </span>
                       <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                         <CheckCircle2 className="h-3 w-3" />
@@ -585,9 +644,16 @@ export function CreateOrderPage() {
                 <h2 className="text-sm font-bold text-[#0F172A]">
                   2. Thông số kiện hàng &amp; Thu hộ COD
                 </h2>
-                <span className="rounded-full border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-1 text-[11px] font-semibold text-[#0F4C81]">
-                  Khối lượng quy đổi: {quote.volumetricWeightKg} kg (D×R×C / 4000)
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {quote.parcelTierLabel && (
+                    <ToneBadge tone={quote.parcelTier === 'LIGHT' ? 'green' : 'orange'}>
+                      {quote.parcelTierLabel}
+                    </ToneBadge>
+                  )}
+                  <span className="rounded-full border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-1 text-[11px] font-semibold text-[#0F4C81]">
+                    Khối lượng quy đổi: {quote.volumetricWeightKg} kg (D×R×C / {quote.volumetricDivisor ?? 5000})
+                  </span>
+                </div>
               </div>
 
               <div className="mt-3 grid grid-cols-4 gap-3">
@@ -600,6 +666,7 @@ export function CreateOrderPage() {
                   <div key={x.label}>
                     <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                       {x.label}
+                      <RequiredMark />
                     </label>
                     <input
                       type="number"
@@ -617,6 +684,7 @@ export function CreateOrderPage() {
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                     Loại hàng hóa
+                    <RequiredMark />
                   </label>
                   <select
                     value={cargoType}
@@ -633,6 +701,7 @@ export function CreateOrderPage() {
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                     Giá trị khai báo (VNĐ)
+                    {cargoType === 'HIGH_VALUE' && <RequiredMark />}
                   </label>
                   <MoneyInput
                     aria-label="Giá trị khai báo (VNĐ)"
@@ -641,7 +710,7 @@ export function CreateOrderPage() {
                     className="h-10 w-full rounded-lg border border-[#CBD5E1] px-2.5 text-sm font-semibold tabular-nums focus:outline-hidden"
                   />
                   <span className="text-[10px] text-[#0F4C81]">
-                    Bắt buộc bảo hiểm khi &gt; 3.000.000 ₫
+                    Miễn phí ≤ 1.000.000 ₫ • Bắt buộc bảo hiểm khi &gt; 1.000.000 ₫
                   </span>
                 </div>
                 <div>
@@ -694,29 +763,36 @@ export function CreateOrderPage() {
               <div className="mt-3 grid grid-cols-4 gap-2.5">
                 {(['EXPRESS', 'FAST', 'STANDARD', 'ECONOMY'] as ServiceSpeed[]).map(
                   (sp) => {
-                    const active = serviceSpeed === sp;
+                    const spCheck = isSpeedAllowedForVehicle(vehicleType, sp);
+                    const active = serviceSpeed === sp && spCheck.allowed;
                     return (
                       <button
                         key={sp}
                         type="button"
+                        disabled={!spCheck.allowed}
+                        title={spCheck.reason}
                         onClick={() => setServiceSpeed(sp)}
                         className={`rounded-xl border p-3 text-left ${
-                          active
-                            ? 'border-[#F97316] bg-[#FFF7ED]'
-                            : 'border-[#E2E8F0] bg-white'
+                          !spCheck.allowed
+                            ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-60'
+                            : active
+                              ? 'border-[#F97316] bg-[#FFF7ED]'
+                              : 'border-[#E2E8F0] bg-white'
                         }`}
                       >
                         <div className="text-xs font-bold text-[#0F172A]">
                           {SPEED_LABELS[sp].split(' ')[0]}
                         </div>
                         <div className="mt-0.5 text-[11px] text-[#64748B]">
-                          {sp === 'EXPRESS'
-                            ? '18–24h'
-                            : sp === 'FAST'
-                              ? '24–36h'
-                              : sp === 'STANDARD'
-                                ? '2–3 ngày'
-                                : '3–4 ngày'}
+                          {!spCheck.allowed
+                            ? 'Không hỗ trợ xe máy'
+                            : sp === 'EXPRESS'
+                              ? '18–24h'
+                              : sp === 'FAST'
+                                ? '24–36h'
+                                : sp === 'STANDARD'
+                                  ? '2–3 ngày'
+                                  : '3–4 ngày'}
                         </div>
                       </button>
                     );
@@ -725,36 +801,103 @@ export function CreateOrderPage() {
               </div>
 
               <div className="mt-3">
-                <div className="mb-1.5 text-[11px] font-medium text-[#475569]">
-                  Phương tiện vận chuyển (5 loại xe đường bộ)
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-[#475569]">
+                  <span>Phương tiện vận chuyển (5 loại xe đường bộ)</span>
+                  <div className="flex items-center gap-1.5">
+                    {(
+                      [
+                        ['ZONE_WEIGHT', 'Bưu kiện / Ghép'],
+                        ['DISTANCE_TIER', 'Theo km (≤300km)'],
+                        ['TRUCK_CHARTER', 'Nguyên chuyến cố định'],
+                      ] as const
+                    ).map(([m, lbl]) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => {
+                          setPricingModel(m);
+                          if (m === 'TRUCK_CHARTER' && vehicleType === 'MOTORBIKE') {
+                            setVehicleType('TRUCK_2T');
+                          }
+                        }}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                          pricingModel === m
+                            ? 'bg-[#0F4C81] text-white'
+                            : 'bg-slate-100 text-[#475569]'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                   {(
                     [
-                      { type: 'MOTORBIKE', label: 'Xe máy (≤50kg)' },
+                      { type: 'MOTORBIKE', label: `Xe máy (≤50kg • ≤${MOTORBIKE_MAX_DISTANCE_KM}km)` },
                       { type: 'VAN', label: 'Xe Van (≤800kg)' },
                       { type: 'TRUCK_2T', label: 'Xe tải 2T' },
                       { type: 'TRUCK_5T', label: 'Xe tải 5T' },
                       { type: 'TRUCK_CONTAINER', label: 'Container 28T' },
                     ] as { type: RoadVehicleType; label: string }[]
                   ).map((v) => {
-                    const active = vehicleType === v.type;
+                    const lockedByCharter =
+                      v.type === 'MOTORBIKE' && pricingModel === 'TRUCK_CHARTER';
+                    const active = vehicleType === v.type && !lockedByCharter;
                     return (
                       <button
                         key={v.type}
                         type="button"
-                        onClick={() => setVehicleType(v.type)}
+                        disabled={lockedByCharter}
+                        title={
+                          lockedByCharter
+                            ? 'Xe máy không hỗ trợ gói thuê xe tải nguyên chuyến (TRUCK_CHARTER)'
+                            : undefined
+                        }
+                        onClick={() => {
+                          setVehicleType(v.type);
+                          if (v.type === 'MOTORBIKE' && serviceSpeed === 'ECONOMY') {
+                            setServiceSpeed('STANDARD');
+                          }
+                        }}
                         className={`rounded-lg border px-2.5 py-2 text-[11px] font-semibold transition ${
-                          active
-                            ? 'border-[#0F4C81] bg-[#EFF6FF] text-[#0F4C81]'
-                            : 'border-[#CBD5E1] bg-white text-[#334155] hover:bg-slate-50'
+                          lockedByCharter
+                            ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
+                            : active
+                              ? 'border-[#0F4C81] bg-[#EFF6FF] text-[#0F4C81]'
+                              : 'border-[#CBD5E1] bg-white text-[#334155] hover:bg-slate-50'
                         }`}
                       >
                         {v.label}
+                        {lockedByCharter && (
+                          <span className="mt-0.5 flex items-center justify-center gap-0.5 text-[10px] font-bold text-red-600">
+                            <Lock className="h-2.5 w-2.5" />
+                            Chặn
+                          </span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
+                {isSameProvince && (
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-orange-200 bg-[#FFF7ED] px-3 py-2 text-[11px]">
+                    <label htmlFor="order-delivery-distance" className="font-semibold text-[#9A3412]">
+                      Khoảng cách lấy → giao / bưu cục nội tỉnh (km) — Xe máy áp dụng ≤ {MOTORBIKE_MAX_DISTANCE_KM} km:
+                    </label>
+                    <input
+                      id="order-delivery-distance"
+                      type="number"
+                      min="1"
+                      max="100"
+                      step="0.5"
+                      value={deliveryDistanceKm}
+                      onChange={(e) =>
+                        setDeliveryDistanceKm(Math.max(1, Number(e.target.value) || 1))
+                      }
+                      className="h-8 w-20 rounded-md border border-orange-300 bg-white px-2 text-xs font-bold tabular-nums"
+                    />
+                  </div>
+                )}
                 {!quote.vehicleCheck.allowed && (
                   <FieldError message={quote.vehicleCheck.reason} />
                 )}
@@ -822,7 +965,9 @@ export function CreateOrderPage() {
                 heightClass="h-40"
               />
               <p className="text-center text-[11px] text-[#64748B]">
-                Cước khóa cố định theo quãng đường chuẩn cặp Tỉnh
+                {pricingModel === 'TRUCK_CHARTER'
+                  ? 'Cước cố định tuyến liên tỉnh — Tài xế tự chọn đường đi'
+                  : 'Cước khóa cố định theo cặp Tỉnh • Tài xế tự chọn tuyến phù hợp'}
               </p>
 
               <dl className="space-y-1.5 border-t border-[#F1F5F9] pt-3 text-xs">

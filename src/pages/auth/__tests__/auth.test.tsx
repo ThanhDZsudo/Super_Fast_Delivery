@@ -272,4 +272,33 @@ describe('Auth, No-Demo Login, Zod Validation & RBAC Workflows', () => {
       (screen.getByLabelText(/Email hoặc Số điện thoại/i) as HTMLInputElement).value,
     ).toBe('cust01@superfast.vn');
   });
+
+  it('ignores incompatible cross-role ?redirect query param on login and routes OPERATIONS_STAFF to /ops/hub-scan', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline test'));
+
+    render(
+      <OmniLogiXStoreProvider>
+        <MemoryRouter initialEntries={['/login?redirect=%2Fportal%2Faddresses']}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/ops/hub-scan" element={<div>OPS_HUB_LANDED</div>} />
+            <Route path="/portal/addresses" element={<div>CUSTOMER_ADDRESSES</div>} />
+          </Routes>
+        </MemoryRouter>
+      </OmniLogiXStoreProvider>,
+    );
+
+    fireEvent.change(screen.getByLabelText(/Email hoặc Số điện thoại/i), {
+      target: { value: 'tuan.ops@superfast.vn' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Mật khẩu$/i), {
+      target: { value: 'SfdStaff@2026!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Đăng nhập$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('OPS_HUB_LANDED')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('CUSTOMER_ADDRESSES')).toBeNull();
+  });
 });

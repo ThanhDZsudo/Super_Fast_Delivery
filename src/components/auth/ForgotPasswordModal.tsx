@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { CheckCircle2, Eye, EyeOff, KeyRound, Lock, Mail, RefreshCw } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { FieldError } from '../ui/FieldError';
+import { RequiredMark } from '../ui/FormLabel';
 import {
   ApiRequestError,
   applyBackendFieldErrors,
@@ -201,6 +202,7 @@ export function ForgotPasswordModal({
                 className="mb-1.5 block text-xs font-semibold text-[#0F172A]"
               >
                 Email tài khoản
+                <RequiredMark />
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4 text-[#64748B]" />
@@ -274,6 +276,7 @@ export function ForgotPasswordModal({
                   className="text-xs font-semibold text-[#0F172A]"
                 >
                   Mã xác thực OTP (6 chữ số)
+                  <RequiredMark />
                 </label>
                 <button
                   type="button"
@@ -308,6 +311,7 @@ export function ForgotPasswordModal({
                 className="mb-1.5 block text-xs font-semibold text-[#0F172A]"
               >
                 Mật khẩu mới
+                <RequiredMark />
               </label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4 text-[#64748B]" />
@@ -336,6 +340,7 @@ export function ForgotPasswordModal({
                 className="mb-1.5 block text-xs font-semibold text-[#0F172A]"
               >
                 Xác nhận mật khẩu mới
+                <RequiredMark />
               </label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4 text-[#64748B]" />

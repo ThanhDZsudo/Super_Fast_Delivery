@@ -19,7 +19,7 @@ export function BrandLogo({ variant = 'light', badgeText }: BrandLogoProps) {
       <div className="flex items-center gap-2">
           <span
             className={`text-xl font-extrabold tracking-tight ${
-              isDarkBg ? 'text-white' : 'text-[#0F4C81]'
+              isDarkBg ? 'text-white' : 'text-[#0F4C81] dark:text-slate-100'
             }`}
           >
             Super Fast <span className="text-[#F97316]">Delivery</span>

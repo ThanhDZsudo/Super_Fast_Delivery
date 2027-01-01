@@ -1,8 +1,10 @@
 import { Link } from 'react-router-dom';
-import { Facebook, Mail, MapPin, Phone, Youtube } from 'lucide-react';
+import { Cookie, Facebook, Mail, MapPin, Phone, Youtube } from 'lucide-react';
 import { BrandLogo } from '../ui/BrandLogo';
+import { useCookieConsent } from '../../store/CookieConsentContext';
 
 export function SiteFooter() {
+  const { openPreferencesModal } = useCookieConsent();
   return (
     <footer className="border-t border-[#E2E8F0] bg-[#F1F5F9] text-[#334155]">
       <div className="mx-auto max-w-[1320px] px-6 py-12">
@@ -23,7 +25,7 @@ export function SiteFooter() {
                   to="/mang-luoi-buu-cuc"
                   className="hover:text-[#0F4C81] hover:underline"
                 >
-                  Hệ thống bưu cục 63 Tỉnh/TP
+                  Hệ thống bưu cục 34 Tỉnh/TP
                 </Link>
               </li>
               <li>
@@ -71,7 +73,7 @@ export function SiteFooter() {
                   to="/portal/orders/create"
                   className="hover:text-[#0F4C81] hover:underline"
                 >
-                  Giao nhận bưu kiện 63 Tỉnh
+                  Giao nhận bưu kiện 34 Tỉnh/TP
                 </Link>
               </li>
               <li>
@@ -129,6 +131,24 @@ export function SiteFooter() {
                 >
                   Đăng ký mở tài khoản ngay
                 </Link>
+              </li>
+              <li>
+                <Link
+                  to="/chinh-sach-cookie"
+                  className="hover:text-[#0F4C81] hover:underline"
+                >
+                  Chính sách Cookie &amp; Quyền riêng tư
+                </Link>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={openPreferencesModal}
+                  className="inline-flex items-center gap-1 font-semibold text-[#0F4C81] hover:underline dark:text-sky-400"
+                >
+                  <Cookie className="h-3.5 w-3.5" />
+                  Cài đặt Cookie
+                </button>
               </li>
             </ul>
           </div>
@@ -245,8 +265,8 @@ export function SiteFooter() {
               <strong>Super Fast Delivery</strong> là nền tảng giao nhận và vận tải
               đường bộ toàn quốc được phát triển với sứ mệnh phục vụ nhu cầu vận
               chuyển chuyên nghiệp, tốc độ cao và minh bạch từng chặng tuyến cho
-              cá nhân, các Shop Thương mại điện tử và đối tác Doanh nghiệp trên 63
-              Tỉnh/Thành phố.
+              cá nhân, các Shop Thương mại điện tử và đối tác Doanh nghiệp trên 34
+              đơn vị Tỉnh/Thành phố (25 Tỉnh, 9 Thành phố trực thuộc Trung ương).
             </p>
             <p>
               Hệ thống tích hợp đồng bộ 3 chiến lược tính cước đường bộ, mạng lưới

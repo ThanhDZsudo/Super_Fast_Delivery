@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PROVINCES_63 } from '../../data/provinces63';
+import { PROVINCES_34 } from '../../data/provinces34';
 import {
   parseOrderFromTextLocal,
   runOfflineAiChatFallback,
@@ -10,7 +10,7 @@ describe('AI Vietnamese Logistics NLP Parser & Offline Grounding', () => {
   it('extracts provinces, phone, weight, COD amount, speed, and cargoType from natural Vietnamese text', () => {
     const parsed = parseOrderFromTextLocal(
       'Giao gấp 3.5kg hàng dễ vỡ từ Hà Nội vào 123 Lê Duẩn Đà Nẵng cho anh Nam 0987654321 thu hộ 1tr2',
-      PROVINCES_63,
+      PROVINCES_34,
     );
     expect(parsed.originProvinceId).toBe('prov-hn');
     expect(parsed.destProvinceId).toBe('prov-dn');
@@ -20,7 +20,23 @@ describe('AI Vietnamese Logistics NLP Parser & Offline Grounding', () => {
     expect(parsed.actualWeightKg).toBe(3.5);
     expect(parsed.cargoType).toBe('FRAGILE');
     expect(parsed.serviceSpeed).toBe('EXPRESS');
+    expect(parsed.vehicleType).toBe('VAN');
     expect(parsed.codAmount).toBe(1_200_000);
+
+    const intraMoto = parseOrderFromTextLocal(
+      'Giao nhanh 3kg nội thành Hà Nội tới 15 Xuân Thủy Cầu Giấy cho chị Hoa 0912345678',
+      PROVINCES_34,
+    );
+    expect(intraMoto.originProvinceId).toBe('prov-hn');
+    expect(intraMoto.destProvinceId).toBe('prov-hn');
+    expect(intraMoto.vehicleType).toBe('MOTORBIKE');
+
+    const intraEco = parseOrderFromTextLocal(
+      'Giao tiết kiệm 3kg nội thành Hà Nội tới 15 Xuân Thủy Cầu Giấy cho chị Hoa 0912345678',
+      PROVINCES_34,
+    );
+    expect(intraEco.serviceSpeed).toBe('ECONOMY');
+    expect(intraEco.vehicleType).toBe('VAN');
   });
 
   it('tracks seeded SFD waybill accurately in offline chatbot fallback', () => {
@@ -87,10 +103,10 @@ describe('AI Vietnamese Logistics NLP Parser & Offline Grounding', () => {
       'cọc trước 2 triệu',
     ].join('\n');
 
-    const parsed = parseOrderFromTextLocal(prompt, PROVINCES_63);
+    const parsed = parseOrderFromTextLocal(prompt, PROVINCES_34);
     expect(parsed.originProvinceId).toBe('prov-hn');
-    expect(parsed.destProvinceId).toBe('prov-bth');
-    expect(parsed.destProvinceName).toBe('Bình Thuận');
+    expect(parsed.destProvinceId).toBe('prov-ld');
+    expect(parsed.destProvinceName).toBe('Lâm Đồng');
     expect(parsed.receiverPhone).toBe('0827523505');
     expect(parsed.receiverAddress).toContain('Trung tâm bưu cục của Phan Thiết');
     expect(parsed.actualWeightKg).toBe(200);
@@ -107,12 +123,12 @@ describe('AI Vietnamese Logistics NLP Parser & Offline Grounding', () => {
     });
     expect(chatRes.toolsInvoked).toContain('Bóc tách tạo đơn');
     expect(chatRes.extractedOrder).not.toBeNull();
-    expect(chatRes.reply).toContain('Bình Thuận');
+    expect(chatRes.reply).toContain('Lâm Đồng');
     expect(chatRes.reply).not.toContain('HIGH_VALUE');
     expect(chatRes.reply).not.toContain('0 điểm phù hợp');
   });
 
-  it('handles multi-turn correction ("Phan thiết cơ mà") and 63-province cities without false Vinh Long -> Nghe An collision', () => {
+  it('handles multi-turn correction ("Phan thiết cơ mà") and 34-province legacy aliases (63 -> 34) cleanly', () => {
     const seed = createInitialSeedState();
     const corrected = runOfflineAiChatFallback('Phan thiết cơ mà', {
       provinces: seed.provinces,
@@ -131,16 +147,20 @@ describe('AI Vietnamese Logistics NLP Parser & Offline Grounding', () => {
     });
     expect(corrected.toolsInvoked).toContain('Bóc tách tạo đơn');
     expect(corrected.extractedOrder?.originProvinceId).toBe('prov-hn');
-    expect(corrected.extractedOrder?.destProvinceId).toBe('prov-bth');
+    expect(corrected.extractedOrder?.destProvinceId).toBe('prov-ld');
     expect(corrected.extractedOrder?.actualWeightKg).toBe(200);
 
-    expect(parseOrderFromTextLocal('từ Đà Lạt đi Nha Trang 5kg', PROVINCES_63)).toMatchObject({
+    expect(parseOrderFromTextLocal('từ Đà Lạt đi Nha Trang 5kg', PROVINCES_34)).toMatchObject({
       originProvinceId: 'prov-ld',
       destProvinceId: 'prov-kh',
     });
-    expect(parseOrderFromTextLocal('gửi hàng từ Vĩnh Long ra Phú Quốc 10kg', PROVINCES_63)).toMatchObject({
+    expect(parseOrderFromTextLocal('gửi hàng từ Vĩnh Long ra Phú Quốc 10kg', PROVINCES_34)).toMatchObject({
       originProvinceId: 'prov-vl',
-      destProvinceId: 'prov-kg',
+      destProvinceId: 'prov-ag',
+    });
+    expect(parseOrderFromTextLocal('từ Bình Dương đi Hội An 3kg', PROVINCES_34)).toMatchObject({
+      originProvinceId: 'prov-hcm',
+      destProvinceId: 'prov-dn',
     });
   });
 });

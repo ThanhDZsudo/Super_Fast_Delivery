@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
 export const PASSWORD_REGEX =
-  /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,72}$/;
+  /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9\s])\S{8,72}$/;
 export const PASSWORD_MESSAGE =
-  'Mật khẩu phải dài 8–72 ký tự, gồm chữ in hoa, chữ thường, chữ số và ký tự đặc biệt';
+  'Mật khẩu phải dài 8–72 ký tự, không chứa khoảng trắng, gồm chữ in hoa, chữ thường, chữ số và ký tự đặc biệt';
 
 export const VN_PHONE_REGEX = /^0\d{9}$/;
 export const VN_PHONE_MESSAGE =
@@ -324,7 +324,7 @@ export const savedAddressSchema = z.object({
   districtWard: z
     .string()
     .trim()
-    .min(2, 'Vui lòng nhập Quận/Huyện, Phường/Xã'),
+    .min(2, 'Vui lòng nhập Phường/Xã / Đặc khu'),
   streetAddress: z
     .string()
     .trim()

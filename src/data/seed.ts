@@ -19,7 +19,7 @@ import type {
   User,
 } from '../types/domain';
 import { INITIAL_HUBS } from './hubs';
-import { PROVINCES_63 } from './provinces63';
+import { PROVINCES_34 } from './provinces34';
 import { INITIAL_HERO_BANNERS, INITIAL_NEWS_ARTICLES } from './seedCms';
 import { buildVietnamCorridorPolyline } from './vietnamMapGeo';
 import {
@@ -178,7 +178,7 @@ export function createInitialSeedState(): OmniLogiXState {
     },
     {
       id: 'user-super-admin',
-      email: 'thanhadmink6@gmail.com',
+      email: 'admin@superfast.vn',
       phone: '0909000001',
       fullName: 'Admin Tổng Super Fast Delivery',
       passwordHash: '__BACKEND_MANAGED__',
@@ -419,22 +419,34 @@ export function createInitialSeedState(): OmniLogiXState {
   ];
 
   const pricingRules: PricingRule[] = [
-    // ZONE_WEIGHT
-    { id: 'pr-01', code: 'PR-01', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTRA_PROVINCE', vehicleType: 'MOTORBIKE', minUnit: 0, maxUnit: 2, basePrice: 18000, stepUnit: 0.5, stepPrice: 3000, volumetricDivisor: 4000, active: true },
-    { id: 'pr-02', code: 'PR-02', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTRA_PROVINCE', vehicleType: 'VAN', minUnit: 0, maxUnit: 50, basePrice: 45000, stepUnit: 1, stepPrice: 4500, volumetricDivisor: 4000, active: true },
-    { id: 'pr-03', code: 'PR-03', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTRA_REGION', vehicleType: 'TRUCK_2T', minUnit: 0, maxUnit: 5, basePrice: 42000, stepUnit: 1, stepPrice: 6000, volumetricDivisor: 4000, active: true },
-    { id: 'pr-04', code: 'PR-04', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTER_REGION', vehicleType: 'TRUCK_2T', minUnit: 0, maxUnit: 5, basePrice: 65000, stepUnit: 1, stepPrice: 8500, volumetricDivisor: 4000, active: true },
-    { id: 'pr-05', code: 'PR-05', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTER_REGION', vehicleType: 'TRUCK_5T', minUnit: 0, maxUnit: 5, basePrice: 75000, stepUnit: 1, stepPrice: 9500, volumetricDivisor: 4000, active: true },
-    { id: 'pr-06', code: 'PR-06', pricingModel: 'ZONE_WEIGHT', zoneType: 'REMOTE', vehicleType: 'TRUCK_5T', minUnit: 0, maxUnit: 5, basePrice: 85000, stepUnit: 1, stepPrice: 11000, volumetricDivisor: 4000, active: true },
-    { id: 'pr-07', code: 'PR-07', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTER_REGION', vehicleType: 'VAN', minUnit: 0, maxUnit: 5, basePrice: 55000, stepUnit: 1, stepPrice: 7500, volumetricDivisor: 4000, active: true },
-    // DISTANCE_TIER
-    { id: 'pr-08', code: 'PR-08', pricingModel: 'DISTANCE_TIER', zoneType: 'INTRA_PROVINCE', vehicleType: 'VAN', minUnit: 0, maxUnit: 100, basePrice: 85000, stepUnit: 1, stepPrice: 9000, volumetricDivisor: 4000, stopFee: 25000, tollFee: 0, active: true },
-    { id: 'pr-09', code: 'PR-09', pricingModel: 'DISTANCE_TIER', zoneType: 'INTRA_REGION', vehicleType: 'VAN', minUnit: 0, maxUnit: 400, basePrice: 140000, stepUnit: 1, stepPrice: 11500, volumetricDivisor: 4000, stopFee: 35000, tollFee: 80000, active: true },
-    { id: 'pr-10', code: 'PR-10', pricingModel: 'DISTANCE_TIER', zoneType: 'INTER_REGION', vehicleType: 'TRUCK_2T', minUnit: 0, maxUnit: 2000, basePrice: 220000, stepUnit: 1, stepPrice: 13500, volumetricDivisor: 4000, stopFee: 50000, tollFee: 250000, active: true },
-    // TRUCK_CHARTER (FTL)
-    { id: 'pr-11', code: 'PR-11', pricingModel: 'TRUCK_CHARTER', zoneType: 'INTRA_REGION', vehicleType: 'TRUCK_2T', minUnit: 0, maxUnit: 500, basePrice: 450000, stepUnit: 1, stepPrice: 14500, volumetricDivisor: 4000, twoEndHandlingFee: 250000, active: true },
-    { id: 'pr-12', code: 'PR-12', pricingModel: 'TRUCK_CHARTER', zoneType: 'INTER_REGION', vehicleType: 'TRUCK_5T', minUnit: 0, maxUnit: 2000, basePrice: 680000, stepUnit: 1, stepPrice: 18500, volumetricDivisor: 4000, twoEndHandlingFee: 450000, active: true },
-    { id: 'pr-13', code: 'PR-13', pricingModel: 'TRUCK_CHARTER', zoneType: 'INTER_REGION', vehicleType: 'TRUCK_CONTAINER', minUnit: 0, maxUnit: 2000, basePrice: 1200000, stepUnit: 1, stepPrice: 26000, volumetricDivisor: 4000, twoEndHandlingFee: 800000, active: true },
+    // ZONE_WEIGHT — GHN Hàng nhẹ (< 20 kg, đồng giá theo vùng từ 15.500 ₫, quy đổi / 5.000)
+    { id: 'pr-01', code: 'PR-01', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTRA_PROVINCE', vehicleType: 'MOTORBIKE', minUnit: 0, maxUnit: 20, basePrice: 15500, stepUnit: 1, stepPrice: 0, volumetricDivisor: 5000, active: true },
+    { id: 'pr-02', code: 'PR-02', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTRA_PROVINCE', vehicleType: 'VAN', minUnit: 0, maxUnit: 20, basePrice: 15500, stepUnit: 1, stepPrice: 0, volumetricDivisor: 5000, active: true },
+    { id: 'pr-03', code: 'PR-03', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTRA_REGION', vehicleType: 'TRUCK_2T', minUnit: 0, maxUnit: 20, basePrice: 22000, stepUnit: 1, stepPrice: 0, volumetricDivisor: 5000, active: true },
+    { id: 'pr-04', code: 'PR-04', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTER_REGION', vehicleType: 'TRUCK_2T', minUnit: 0, maxUnit: 20, basePrice: 29000, stepUnit: 1, stepPrice: 0, volumetricDivisor: 5000, active: true },
+    { id: 'pr-05', code: 'PR-05', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTER_REGION', vehicleType: 'TRUCK_5T', minUnit: 0, maxUnit: 20, basePrice: 35000, stepUnit: 1, stepPrice: 0, volumetricDivisor: 5000, active: true },
+    { id: 'pr-06', code: 'PR-06', pricingModel: 'ZONE_WEIGHT', zoneType: 'REMOTE', vehicleType: 'TRUCK_5T', minUnit: 0, maxUnit: 20, basePrice: 39000, stepUnit: 1, stepPrice: 0, volumetricDivisor: 5000, active: true },
+    { id: 'pr-07', code: 'PR-07', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTER_REGION', vehicleType: 'VAN', minUnit: 0, maxUnit: 20, basePrice: 26000, stepUnit: 1, stepPrice: 0, volumetricDivisor: 5000, active: true },
+    // ZONE_WEIGHT — GHN Hàng nặng (≥ 20 kg: 4.000 ₫/kg cho 20 kg đầu = 80.000 ₫, +3.500 ₫/kg từ kg 21)
+    { id: 'pr-18', code: 'PR-18', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTRA_PROVINCE', vehicleType: 'MOTORBIKE', minUnit: 20, maxUnit: 50, basePrice: 80000, stepUnit: 1, stepPrice: 3500, volumetricDivisor: 5000, active: true },
+    { id: 'pr-19', code: 'PR-19', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTRA_PROVINCE', vehicleType: 'VAN', minUnit: 20, maxUnit: 800, basePrice: 80000, stepUnit: 1, stepPrice: 3500, volumetricDivisor: 5000, active: true },
+    { id: 'pr-20', code: 'PR-20', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTRA_REGION', vehicleType: 'TRUCK_2T', minUnit: 20, maxUnit: 2000, basePrice: 80000, stepUnit: 1, stepPrice: 3500, volumetricDivisor: 5000, active: true },
+    { id: 'pr-21', code: 'PR-21', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTER_REGION', vehicleType: 'VAN', minUnit: 20, maxUnit: 800, basePrice: 80000, stepUnit: 1, stepPrice: 3500, volumetricDivisor: 5000, active: true },
+    { id: 'pr-22', code: 'PR-22', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTER_REGION', vehicleType: 'TRUCK_2T', minUnit: 20, maxUnit: 2000, basePrice: 80000, stepUnit: 1, stepPrice: 3500, volumetricDivisor: 5000, active: true },
+    { id: 'pr-23', code: 'PR-23', pricingModel: 'ZONE_WEIGHT', zoneType: 'INTER_REGION', vehicleType: 'TRUCK_5T', minUnit: 20, maxUnit: 10000, basePrice: 80000, stepUnit: 1, stepPrice: 3500, volumetricDivisor: 5000, active: true },
+    { id: 'pr-24', code: 'PR-24', pricingModel: 'ZONE_WEIGHT', zoneType: 'REMOTE', vehicleType: 'TRUCK_5T', minUnit: 20, maxUnit: 10000, basePrice: 95000, stepUnit: 1, stepPrice: 4000, volumetricDivisor: 5000, active: true },
+    // DISTANCE_TIER (Cự ly ngắn & liên tỉnh tham chiếu Vận Tải Lưu Lê)
+    { id: 'pr-08', code: 'PR-08', pricingModel: 'DISTANCE_TIER', zoneType: 'INTRA_PROVINCE', vehicleType: 'VAN', minUnit: 0, maxUnit: 100, basePrice: 200000, stepUnit: 1, stepPrice: 17000, volumetricDivisor: 4000, stopFee: 25000, tollFee: 0, active: true },
+    { id: 'pr-09', code: 'PR-09', pricingModel: 'DISTANCE_TIER', zoneType: 'INTRA_REGION', vehicleType: 'VAN', minUnit: 0, maxUnit: 400, basePrice: 200000, stepUnit: 1, stepPrice: 11000, volumetricDivisor: 4000, stopFee: 35000, tollFee: 80000, active: true },
+    { id: 'pr-10', code: 'PR-10', pricingModel: 'DISTANCE_TIER', zoneType: 'INTER_REGION', vehicleType: 'TRUCK_2T', minUnit: 0, maxUnit: 2000, basePrice: 250000, stepUnit: 1, stepPrice: 8000, volumetricDivisor: 4000, stopFee: 50000, tollFee: 250000, active: true },
+    { id: 'pr-14', code: 'PR-14', pricingModel: 'DISTANCE_TIER', zoneType: 'INTER_REGION', vehicleType: 'TRUCK_5T', minUnit: 0, maxUnit: 2000, basePrice: 500000, stepUnit: 1, stepPrice: 9000, volumetricDivisor: 4000, stopFee: 60000, tollFee: 350000, active: true },
+    { id: 'pr-15', code: 'PR-15', pricingModel: 'DISTANCE_TIER', zoneType: 'INTER_REGION', vehicleType: 'TRUCK_CONTAINER', minUnit: 0, maxUnit: 2000, basePrice: 1000000, stepUnit: 1, stepPrice: 13500, volumetricDivisor: 4000, stopFee: 100000, tollFee: 550000, active: true },
+    // TRUCK_CHARTER (FTL cố định tuyến liên tỉnh tham chiếu Vận Tải Lưu Lê: basePrice = Bắc→Nam, stepPrice = chênh lệch Nam→Bắc)
+    { id: 'pr-11', code: 'PR-11', pricingModel: 'TRUCK_CHARTER', zoneType: 'INTRA_REGION', vehicleType: 'TRUCK_2T', minUnit: 0, maxUnit: 500, basePrice: 3500000, stepUnit: 1, stepPrice: 0, volumetricDivisor: 4000, twoEndHandlingFee: 0, active: true },
+    { id: 'pr-12', code: 'PR-12', pricingModel: 'TRUCK_CHARTER', zoneType: 'INTER_REGION', vehicleType: 'TRUCK_5T', minUnit: 0, maxUnit: 2000, basePrice: 14000000, stepUnit: 1, stepPrice: 2000000, volumetricDivisor: 4000, twoEndHandlingFee: 0, active: true },
+    { id: 'pr-13', code: 'PR-13', pricingModel: 'TRUCK_CHARTER', zoneType: 'INTER_REGION', vehicleType: 'TRUCK_CONTAINER', minUnit: 0, maxUnit: 2000, basePrice: 30000000, stepUnit: 1, stepPrice: 6000000, volumetricDivisor: 4000, twoEndHandlingFee: 0, active: true },
+    { id: 'pr-16', code: 'PR-16', pricingModel: 'TRUCK_CHARTER', zoneType: 'INTER_REGION', vehicleType: 'TRUCK_2T', minUnit: 0, maxUnit: 2000, basePrice: 11000000, stepUnit: 1, stepPrice: 4000000, volumetricDivisor: 4000, twoEndHandlingFee: 0, active: true },
+    { id: 'pr-17', code: 'PR-17', pricingModel: 'TRUCK_CHARTER', zoneType: 'INTER_REGION', vehicleType: 'VAN', minUnit: 0, maxUnit: 2000, basePrice: 10000000, stepUnit: 1, stepPrice: 4000000, volumetricDivisor: 4000, twoEndHandlingFee: 0, active: true },
   ];
 
   const surchargeConfigs: SurchargeConfig[] = [
@@ -448,7 +460,7 @@ export function createInitialSeedState(): OmniLogiXState {
     { id: 'sc-8', key: 'FUEL_PCT', label: 'Phụ phí nhiên liệu xăng/dầu', category: 'FUEL', value: 5, unit: 'PERCENT' },
     { id: 'sc-9', key: 'DISCOUNT_SHOP', label: 'Chiết khấu Hạng Chủ Shop', category: 'DISCOUNT', value: 8, unit: 'PERCENT' },
     { id: 'sc-10', key: 'DISCOUNT_ENTERPRISE', label: 'Chiết khấu Doanh nghiệp B2B', category: 'DISCOUNT', value: 15, unit: 'PERCENT' },
-    { id: 'sc-11', key: 'INSURANCE_PCT', label: 'Tỷ lệ Bảo hiểm khai giá (>3tr)', category: 'INSURANCE', value: 0.5, minFee: 15000, unit: 'PERCENT' },
+    { id: 'sc-11', key: 'INSURANCE_PCT', label: 'Tỷ lệ Bảo hiểm khai giá (>1tr)', category: 'INSURANCE', value: 0.5, minFee: 15000, unit: 'PERCENT' },
     { id: 'sc-12', key: 'COD_PCT', label: 'Tỷ lệ Phí thu hộ COD', category: 'COD', value: 1.0, minFee: 10000, unit: 'PERCENT' },
   ];
 
@@ -574,7 +586,7 @@ export function createInitialSeedState(): OmniLogiXState {
       senderAddress: '144 Xuân Thủy, Cầu Giấy, Hà Nội',
       receiverName: 'Trần Thị Mai',
       receiverPhone: '0938112233',
-      receiverAddress: '120 Lê Lợi, Bến Thành, Quận 1, TP. Hồ Chí Minh',
+      receiverAddress: '120 Lê Lợi, Phường Bến Thành, TP. Hồ Chí Minh',
       receiverLat: 10.7729,
       receiverLng: 106.6989,
       lengthCm: 50,
@@ -1038,8 +1050,8 @@ export function createInitialSeedState(): OmniLogiXState {
       fromProvinceId: 'prov-dn',
       toProvinceId: 'prov-dn',
       fromLabel: 'Kho tổng Đà Nẵng — Hải Châu',
-      toLabel: '123 Lê Duẩn, Hải Châu, Đà Nẵng',
-      district: 'Quận Hải Châu',
+      toLabel: '123 Lê Duẩn, Phường Hải Châu, Đà Nẵng',
+      district: 'Phường Hải Châu',
       hubId: 'hub-dn-01',
       status: 'PENDING',
     },
@@ -1053,8 +1065,8 @@ export function createInitialSeedState(): OmniLogiXState {
       fromProvinceId: 'prov-hn',
       toProvinceId: 'prov-hn',
       fromLabel: 'Kho tổng Long Biên — Hà Nội',
-      toLabel: '144 Xuân Thủy, Dịch Vọng Hậu, Cầu Giấy, Hà Nội',
-      district: 'Quận Cầu Giấy',
+      toLabel: '144 Xuân Thủy, Phường Dịch Vọng Hậu, Hà Nội',
+      district: 'Phường Dịch Vọng Hậu',
       hubId: 'hub-hn-01',
       driverId: 'drv-2',
       status: 'IN_PROGRESS',
@@ -1073,8 +1085,8 @@ export function createInitialSeedState(): OmniLogiXState {
       fromProvinceId: 'prov-hcm',
       toProvinceId: 'prov-hcm',
       fromLabel: 'Kho tổng Tân Bình — TP. Hồ Chí Minh',
-      toLabel: '120 Lê Lợi, Bến Thành, Quận 1, TP. Hồ Chí Minh',
-      district: 'Quận 1',
+      toLabel: '120 Lê Lợi, Phường Bến Thành, TP. Hồ Chí Minh',
+      district: 'Phường Bến Thành',
       hubId: 'hub-hcm-01',
       driverId: 'drv-2',
       status: 'COMPLETED',
@@ -1096,9 +1108,9 @@ export function createInitialSeedState(): OmniLogiXState {
       legType: 'FIRST_MILE',
       fromProvinceId: 'prov-hn',
       toProvinceId: 'prov-hn',
-      fromLabel: '144 Xuân Thủy, Cầu Giấy, Hà Nội',
+      fromLabel: '144 Xuân Thủy, Phường Dịch Vọng Hậu, Hà Nội',
       toLabel: 'Kho tổng Long Biên — Hà Nội',
-      district: 'Quận Cầu Giấy',
+      district: 'Phường Dịch Vọng Hậu',
       hubId: 'hub-hn-01',
       status: 'PENDING',
     },
@@ -1112,7 +1124,7 @@ export function createInitialSeedState(): OmniLogiXState {
       toProvinceId: 'prov-dn',
       fromLabel: 'Kho tổng Long Biên — Hà Nội',
       toLabel: 'Kho tổng Đà Nẵng — Hải Châu',
-      district: 'Quận Đống Đa',
+      district: 'Phường Đống Đa',
       hubId: 'hub-hn-01',
       status: 'PENDING',
     },
@@ -1126,7 +1138,7 @@ export function createInitialSeedState(): OmniLogiXState {
       toProvinceId: 'prov-hp',
       fromLabel: 'Kho tổng Hải Phòng',
       toLabel: '88 Lạch Tray, Ngô Quyền, Hải Phòng',
-      district: 'Quận Đống Đa',
+      district: 'Phường Đống Đa',
       hubId: 'hub-hn-01',
       status: 'PENDING',
     },
@@ -1207,7 +1219,7 @@ export function createInitialSeedState(): OmniLogiXState {
       title: 'Đang giao hàng chặng cuối (OUT_FOR_DELIVERY)',
       description: 'Tài xế Trần Đức Thắng (Xe van 29D-412.09) đang đi theo tuyến Đường Cầu Giấy – Xuân Thủy.',
       actorName: 'Trần Đức Thắng',
-      location: 'Quận Cầu Giấy, Hà Nội',
+      location: 'Phường Dịch Vọng Hậu, Hà Nội',
       createdAt: shiftIsoMinutesFromNow(-15),
     },
     {
@@ -1267,7 +1279,7 @@ export function createInitialSeedState(): OmniLogiXState {
       orderId: 'ord-6',
       status: 'IN_DEST_HUB',
       title: 'Đến Kho tổng Đà Nẵng — Hải Châu',
-      description: 'Phân loại vào rổ giao chặng cuối Quận Hải Châu.',
+      description: 'Phân loại vào rổ giao chặng cuối Phường Hải Châu.',
       actorName: 'NV Kho Đà Nẵng',
       location: 'Kho tổng Đà Nẵng — Hải Châu',
       createdAt: shiftIsoMinutesFromNow(-900),
@@ -1526,7 +1538,7 @@ export function createInitialSeedState(): OmniLogiXState {
   }
 
   for (let i = 8; i <= 18; i++) {
-    const prov = PROVINCES_63[(i * 2) % Math.min(PROVINCES_63.length, 15)];
+    const prov = PROVINCES_34[(i * 2) % Math.min(PROVINCES_34.length, 15)];
     const hub =
       INITIAL_HUBS.find((h) => h.provinceId === prov.id) ?? INITIAL_HUBS[0];
     const vt = vehicleCycle[(i - 1) % vehicleCycle.length];
@@ -1586,10 +1598,10 @@ export function createInitialSeedState(): OmniLogiXState {
     const existingCount = orders.filter((o) => o.customerId === cust.id).length;
     for (let k = existingCount; k < 5; k++) {
       const isShortSeed = k === 0 || k === 1;
-      const origin = PROVINCES_63[(cIdx * 2) % PROVINCES_63.length];
+      const origin = PROVINCES_34[(cIdx * 2) % PROVINCES_34.length];
       const dest = isShortSeed
         ? origin
-        : PROVINCES_63[(cIdx * 2 + k + 5) % PROVINCES_63.length];
+        : PROVINCES_34[(cIdx * 2 + k + 5) % PROVINCES_34.length];
       const status: Order['status'] =
         k === 4 ? 'IN_ORIGIN_HUB' : allStatuses[(seq - 1) % allStatuses.length];
       const vt = vehicleCycle[(seq - 1) % vehicleCycle.length];
@@ -1690,7 +1702,7 @@ export function createInitialSeedState(): OmniLogiXState {
   });
 
   const initial: OmniLogiXState = {
-    provinces: PROVINCES_63,
+    provinces: PROVINCES_34,
     hubs: INITIAL_HUBS,
     heroBanners: INITIAL_HERO_BANNERS,
     newsArticles: INITIAL_NEWS_ARTICLES,

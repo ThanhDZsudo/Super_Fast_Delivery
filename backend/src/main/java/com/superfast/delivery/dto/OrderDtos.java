@@ -86,7 +86,11 @@ public final class OrderDtos {
             BigDecimal codAmount,
 
             @Pattern(regexp = "^$|^SFD-\\d{4}-\\d{4,6}$", message = "Mã vận đơn không đúng định dạng SFD-XXXX-XXXXX")
-            String waybillCode
+            String waybillCode,
+
+            @DecimalMin(value = "0.1", message = "Khoảng cách giao hàng tối thiểu 0.1 km")
+            @DecimalMax(value = "5000", message = "Khoảng cách giao hàng tối đa 5.000 km")
+            Double deliveryDistanceKm
     ) {}
 
     public record BulkImportOrdersRequest(

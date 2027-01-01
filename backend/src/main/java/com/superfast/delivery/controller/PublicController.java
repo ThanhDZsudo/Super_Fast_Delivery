@@ -111,11 +111,8 @@ public class PublicController {
                 "banners", banners,
                 "news", news
         );
-        CacheControl cc = (banners.isEmpty() || news.isEmpty())
-                ? CacheControl.noStore()
-                : CacheControl.maxAge(5, TimeUnit.MINUTES).cachePublic();
         return ResponseEntity.ok()
-                .cacheControl(cc)
+                .cacheControl(CacheControl.noStore())
                 .body(body);
     }
 

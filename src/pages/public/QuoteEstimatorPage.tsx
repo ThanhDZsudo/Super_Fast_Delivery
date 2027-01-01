@@ -13,19 +13,28 @@ import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import {
   calculatePricingQuote,
   CARGO_LABELS,
+  GHN_PARCEL_TARIFF,
+  GHN_SOURCE_URL,
+  isSpeedAllowedForVehicle,
   isVehicleAllowed,
+  LUU_LE_LONG_CORRIDOR_TARIFF,
+  LUU_LE_SHORT_DISTANCE_TARIFF,
+  LUU_LE_SOURCE_URL,
+  MOTORBIKE_MAX_DISTANCE_KM,
   SPEED_LABELS,
   VEHICLE_LABELS,
   ZONE_LABELS,
 } from '../../domain/pricing';
 import { formatVnd } from '../../utils/format';
 import { MoneyInput } from '../../components/ui/MoneyInput';
+import { RequiredMark } from '../../components/ui/FormLabel';
 import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
+import { ProvinceWardSlashInput } from '../../components/shared/ProvinceWardSlashInput';
 
 const STRATEGIES: { model: PricingModel; label: string }[] = [
   { model: 'ZONE_WEIGHT', label: '1. Bưu kiện theo Vùng Tỉnh & Nấc kg (ZONE_WEIGHT)' },
-  { model: 'DISTANCE_TIER', label: '2. Theo Quãng đường chuẩn Google Maps (DISTANCE_TIER)' },
-  { model: 'TRUCK_CHARTER', label: '3. Thuê nguyên chuyến Xe tải / Container FTL (TRUCK_CHARTER)' },
+  { model: 'DISTANCE_TIER', label: '2. Xe tải cự ly ngắn ≤ 300 km (DISTANCE_TIER)' },
+  { model: 'TRUCK_CHARTER', label: '3. Thuê nguyên chuyến cố định Liên tỉnh (TRUCK_CHARTER)' },
 ];
 
 const VEHICLES: RoadVehicleType[] = [
@@ -44,6 +53,8 @@ export function QuoteEstimatorPage() {
   const [pricingModel, setPricingModel] = useState<PricingModel>('ZONE_WEIGHT');
   const [originId, setOriginId] = useState('prov-hn');
   const [destId, setDestId] = useState('prov-hcm');
+  const [originSlashQuery, setOriginSlashQuery] = useState('');
+  const [destSlashQuery, setDestSlashQuery] = useState('');
   const [lengthCm, setLengthCm] = useState(80);
   const [widthCm, setWidthCm] = useState(60);
   const [heightCm, setHeightCm] = useState(50);
@@ -56,6 +67,10 @@ export function QuoteEstimatorPage() {
   const [selectedSpeed, setSelectedSpeed] = useState<ServiceSpeed>('FAST');
   const [extraStops, setExtraStops] = useState(1);
   const [charterTrips, setCharterTrips] = useState(1);
+  const [deliveryDistanceKm, setDeliveryDistanceKm] = useState(12);
+  const [tariffTab, setTariffTab] = useState<'SHORT' | 'NS' | 'SN'>('NS');
+
+  const isSameProvince = originId === destId;
 
   const originProv =
     state.provinces.find((p) => p.id === originId) ?? state.provinces[0];
@@ -82,6 +97,7 @@ export function QuoteEstimatorPage() {
           codAmount,
           extraStops,
           charterTrips,
+          deliveryDistanceKm: isSameProvince ? deliveryDistanceKm : undefined,
         },
         state.provinces,
         state.pricingRules,
@@ -103,6 +119,8 @@ export function QuoteEstimatorPage() {
     codAmount,
     extraStops,
     charterTrips,
+    isSameProvince,
+    deliveryDistanceKm,
     state.provinces,
     state.pricingRules,
     state.surchargeConfigs,
@@ -128,7 +146,12 @@ export function QuoteEstimatorPage() {
                 <button
                   key={s.model}
                   type="button"
-                  onClick={() => setPricingModel(s.model)}
+                  onClick={() => {
+                    setPricingModel(s.model);
+                    if (s.model === 'TRUCK_CHARTER' && vehicleType === 'MOTORBIKE') {
+                      setVehicleType('TRUCK_2T');
+                    }
+                  }}
                   className={`rounded-xl px-4 py-2.5 text-left text-xs font-bold transition ${
                     active
                       ? 'bg-[#0F4C81] text-white shadow-xs'
@@ -149,6 +172,28 @@ export function QuoteEstimatorPage() {
               <h2 className="text-sm font-bold text-[#0F172A]">
                 Mốc Tỉnh/Thành phố đi – đến
               </h2>
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <ProvinceWardSlashInput
+                  provinces={state.provinces}
+                  hubs={state.hubs}
+                  value={originSlashQuery}
+                  onChange={setOriginSlashQuery}
+                  onSelectSuggestion={(sug) => setOriginId(sug.provinceId)}
+                  placeholder="Tìm nơi gửi: Tỉnh/TP / Phường/Xã..."
+                  ariaLabel="Tìm nhanh Tỉnh/TP và Phường/Xã điểm đi"
+                  inputClassName="h-9"
+                />
+                <ProvinceWardSlashInput
+                  provinces={state.provinces}
+                  hubs={state.hubs}
+                  value={destSlashQuery}
+                  onChange={setDestSlashQuery}
+                  onSelectSuggestion={(sug) => setDestId(sug.provinceId)}
+                  placeholder="Tìm nơi nhận: Tỉnh/TP / Phường/Xã..."
+                  ariaLabel="Tìm nhanh Tỉnh/TP và Phường/Xã điểm đến"
+                  inputClassName="h-9"
+                />
+              </div>
               <div className="mt-2.5 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                 <select
                   aria-label="Mốc Tỉnh đi"
@@ -187,9 +232,40 @@ export function QuoteEstimatorPage() {
                 </select>
               </div>
               <div className="mt-2.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2 text-xs font-semibold text-[#0F4C81]">
-                Vùng cước: {ZONE_LABELS[activeQuote.zoneType]} ({activeQuote.zoneType}) • Quãng đường chuẩn Google Routes:{' '}
-                {activeQuote.standardDistanceKm.toLocaleString('vi-VN')} km (Cache Redis 24h)
+                Vùng cước: {ZONE_LABELS[activeQuote.zoneType]} ({activeQuote.zoneType}) • Khoảng cách tính cước:{' '}
+                {activeQuote.standardDistanceKm.toLocaleString('vi-VN')} km
+                {pricingModel === 'TRUCK_CHARTER'
+                  ? ' • Áp dụng bảng giá cố định tuyến liên tỉnh (Vận Tải Lưu Lê)'
+                  : ''}
               </div>
+              {isSameProvince && (
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-orange-200 bg-[#FFF7ED] px-3.5 py-2 text-xs">
+                  <div>
+                    <label
+                      htmlFor="quote-intra-distance"
+                      className="font-bold text-[#9A3412]"
+                    >
+                      Khoảng cách lấy → giao / bưu cục (km)
+                      <RequiredMark />
+                    </label>
+                    <p className="text-[11px] text-[#C2410C]">
+                      Xe máy chỉ áp dụng bán kính ≤ {MOTORBIKE_MAX_DISTANCE_KM} km (3 gói: Chuẩn / Nhanh / Hỏa tốc).
+                    </p>
+                  </div>
+                  <input
+                    id="quote-intra-distance"
+                    type="number"
+                    min="1"
+                    max="100"
+                    step="0.5"
+                    value={deliveryDistanceKm}
+                    onChange={(e) =>
+                      setDeliveryDistanceKm(Math.max(1, Number(e.target.value) || 1))
+                    }
+                    className="h-9 w-24 rounded-lg border border-orange-300 bg-white px-2.5 text-sm font-bold text-[#0F172A] tabular-nums"
+                  />
+                </div>
+              )}
             </div>
 
             <div>
@@ -206,6 +282,7 @@ export function QuoteEstimatorPage() {
                   <div key={f.label}>
                     <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                       {f.label}
+                      <RequiredMark />
                     </label>
                     <input
                       type="number"
@@ -217,10 +294,30 @@ export function QuoteEstimatorPage() {
                   </div>
                 ))}
               </div>
-              <div className="mt-2 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-1.5 font-mono text-xs text-[#334155]">
-                W_quy_đổi = ({lengthCm}×{widthCm}×{heightCm}) / 4000 ={' '}
-                <strong>{activeQuote.volumetricWeightKg} kg</strong> → Khối lượng tính cước:{' '}
-                <strong className="text-[#0F4C81]">{activeQuote.chargeableWeightKg} kg</strong>
+              <div className="mt-2 space-y-1.5 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-2 font-mono text-xs text-[#334155]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    W_quy_đổi = ({lengthCm}×{widthCm}×{heightCm}) / {activeQuote.volumetricDivisor ?? 5000} ={' '}
+                    <strong>{activeQuote.volumetricWeightKg} kg</strong> → Tính cước:{' '}
+                    <strong className="text-[#0F4C81]">{activeQuote.chargeableWeightKg} kg</strong>
+                  </span>
+                  {activeQuote.parcelTierLabel && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 font-sans text-[10px] font-bold ${
+                        activeQuote.parcelTier === 'LIGHT'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-orange-100 text-[#C2410C]'
+                      }`}
+                    >
+                      {activeQuote.parcelTierLabel}
+                    </span>
+                  )}
+                </div>
+                {pricingModel === 'ZONE_WEIGHT' && Math.max(lengthCm, widthCm, heightCm) > GHN_PARCEL_TARIFF.maxSingleDimensionCm && (
+                  <p className="font-sans text-[11px] font-semibold text-amber-700">
+                    Lưu ý GHN: Bưu kiện nhẹ chuẩn ≤ {GHN_PARCEL_TARIFF.maxSingleDimensionCm} cm/chiều (hiện {Math.max(lengthCm, widthCm, heightCm)} cm — cân nhắc chuyển Xe tải theo km hoặc Thuê nguyên chuyến).
+                  </p>
+                )}
               </div>
             </div>
 
@@ -228,6 +325,7 @@ export function QuoteEstimatorPage() {
               <div>
                 <label className="mb-1 block text-xs font-medium text-[#475569]">
                   Loại hàng hóa
+                  <RequiredMark />
                 </label>
                 <select
                   value={cargoType}
@@ -258,6 +356,7 @@ export function QuoteEstimatorPage() {
               <div>
                 <label className="mb-1 block text-xs font-medium text-[#475569]">
                   Giá trị khai báo (VNĐ)
+                  {cargoType === 'HIGH_VALUE' && <RequiredMark />}
                 </label>
                 <MoneyInput
                   aria-label="Giá trị khai báo (VNĐ)"
@@ -312,8 +411,11 @@ export function QuoteEstimatorPage() {
             )}
 
             <div>
-              <div className="mb-1.5 text-xs font-semibold text-[#0F172A]">
-                Lọc 5 loại phương tiện Đường bộ
+              <div className="mb-1.5 flex items-center justify-between text-xs font-semibold text-[#0F172A]">
+                <span>Lọc 5 loại phương tiện Đường bộ</span>
+                <span className="text-[11px] font-medium text-[#64748B]">
+                  Xe máy: nội tỉnh ≤ {MOTORBIKE_MAX_DISTANCE_KM} km
+                </span>
               </div>
               <div className="grid grid-cols-5 gap-2">
                 {VEHICLES.map((v) => {
@@ -323,6 +425,10 @@ export function QuoteEstimatorPage() {
                     lengthCm,
                     widthCm,
                     heightCm,
+                    originProvinceId: originId,
+                    destProvinceId: destId,
+                    distanceKm: activeQuote.standardDistanceKm,
+                    pricingModel,
                   });
                   const active = vehicleType === v && check.allowed;
                   return (
@@ -330,7 +436,13 @@ export function QuoteEstimatorPage() {
                       key={v}
                       type="button"
                       disabled={!check.allowed}
-                      onClick={() => setVehicleType(v)}
+                      title={check.reason}
+                      onClick={() => {
+                        setVehicleType(v);
+                        if (v === 'MOTORBIKE' && selectedSpeed === 'ECONOMY') {
+                          setSelectedSpeed('STANDARD');
+                        }
+                      }}
                       className={`flex flex-col items-center justify-center rounded-xl border p-2 text-center text-xs font-semibold ${
                         !check.allowed
                           ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
@@ -353,34 +465,48 @@ export function QuoteEstimatorPage() {
             </div>
           </div>
 
-          {/* RIGHT 52% Output Breakdown + Reference Map */}
+          {/* RIGHT 52% Output Breakdown + Stylized Track Preview */}
           <div className="space-y-4 lg:col-span-6">
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
-              <h2 className="text-sm font-bold text-[#0F172A]">
-                So sánh 4 Gói tốc độ Đường bộ
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-[#0F172A]">
+                  {vehicleType === 'MOTORBIKE'
+                    ? 'So sánh 3 Gói tốc độ Xe máy (≤ 20 km)'
+                    : 'So sánh 4 Gói tốc độ Đường bộ'}
+                </h2>
+                {vehicleType === 'MOTORBIKE' && (
+                  <span className="rounded-full bg-orange-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#C2410C]">
+                    Xe máy chỉ áp dụng Chuẩn / Nhanh / Hỏa tốc
+                  </span>
+                )}
+              </div>
               <div className="mt-3 grid grid-cols-4 gap-2.5">
                 {speedQuotes.map(({ speed, quote }) => {
-                  const active = selectedSpeed === speed;
+                  const speedCheck = isSpeedAllowedForVehicle(vehicleType, speed);
+                  const active = selectedSpeed === speed && speedCheck.allowed;
                   return (
                     <button
                       key={speed}
                       type="button"
+                      disabled={!speedCheck.allowed}
+                      title={speedCheck.reason}
                       onClick={() => setSelectedSpeed(speed)}
                       className={`rounded-xl border p-3 text-left transition ${
-                        active
-                          ? 'border-[#F97316] bg-[#FFF7ED]'
-                          : 'border-[#E2E8F0] bg-white hover:border-[#CBD5E1]'
+                        !speedCheck.allowed
+                          ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-60'
+                          : active
+                            ? 'border-[#F97316] bg-[#FFF7ED]'
+                            : 'border-[#E2E8F0] bg-white hover:border-[#CBD5E1]'
                       }`}
                     >
                       <div className="text-[11px] font-bold text-[#475569]">
                         {SPEED_LABELS[speed].split(' ')[0]} (×{quote.speedMultiplier})
                       </div>
                       <div className="mt-1 text-base font-extrabold text-[#0F4C81] tabular-nums">
-                        {formatVnd(quote.totalShippingFee)}
+                        {speedCheck.allowed ? formatVnd(quote.totalShippingFee) : 'Khóa'}
                       </div>
                       <div className="mt-0.5 text-[11px] text-[#64748B]">
-                        {quote.etaLabel}
+                        {speedCheck.allowed ? quote.etaLabel : 'Chỉ xe tải/van'}
                       </div>
                     </button>
                   );
@@ -437,7 +563,7 @@ export function QuoteEstimatorPage() {
                     </dd>
                   </div>
                   <div className="flex justify-between">
-                    <dt className="text-[#475569]">Phí bảo hiểm khai giá (&gt;3tr):</dt>
+                    <dt className="text-[#475569]">Phí bảo hiểm khai giá (&gt;1tr):</dt>
                     <dd className="font-semibold tabular-nums">
                       +{formatVnd(activeQuote.insuranceFee)}
                     </dd>
@@ -474,12 +600,214 @@ export function QuoteEstimatorPage() {
                   heightClass="h-80"
                 />
                 <p className="mt-2 text-center text-[11px] text-[#64748B]">
-                  Cước cố định theo quãng đường chuẩn cặp Tỉnh ({activeQuote.standardDistanceKm} km)
+                  {pricingModel === 'TRUCK_CHARTER'
+                    ? 'Cước cố định tuyến liên tỉnh — Tài xế tự chủ đường đi'
+                    : `Cước chuẩn theo cặp Tỉnh (${activeQuote.standardDistanceKm} km)`}
                 </p>
               </div>
             </div>
           </div>
         </div>
+
+        {/* GHN Light & Heavy Parcel Tariff Reference Table (Read-only for Public) */}
+        <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-3">
+            <div>
+              <h2 className="text-base font-bold text-[#0F172A]">
+                Bảng giá Vận chuyển Hàng nhẹ (&lt; 20 kg) &amp; Hàng nặng (≥ 20 kg) — Tham chiếu GHN
+              </h2>
+              <p className="mt-0.5 text-xs text-[#64748B]">
+                Nguồn tham chiếu:{' '}
+                <a
+                  href={GHN_SOURCE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-[#0F4C81] hover:underline"
+                >
+                  ghn.vn/blogs/thong-tin-giao-hang/gia-dich-vu-van-chuyen-hang-nhe-hang-nang
+                </a>{' '}
+                • Quy đổi thể tích <strong>(D×R×C)/5.000</strong> • Miễn phí khai giá <strong>≤ 1.000.000 ₫</strong>.
+              </p>
+            </div>
+            <span className="rounded-full bg-[#EFF6FF] px-3 py-1 text-[11px] font-bold text-[#0F4C81]">
+              Tối đa bưu kiện nhẹ: 50 kg • 200 cm/chiều
+            </span>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div className="overflow-x-auto rounded-xl border border-[#E2E8F0] p-4">
+              <h3 className="mb-2 text-xs font-bold text-emerald-700">
+                1. Gói Hàng nhẹ (&lt; 20 kg) — Đồng giá theo vùng từ 15.500 ₫/đơn
+              </h3>
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]">
+                  <tr>
+                    <th className="py-2 pl-2">Mã QT</th>
+                    <th className="px-2 py-2">Phạm vi / Loại xe</th>
+                    <th className="py-2 pr-2 text-right">Đơn giá nền (0–20 kg)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F1F5F9]">
+                  {GHN_PARCEL_TARIFF.lightTiers.map((row) => (
+                    <tr key={row.code}>
+                      <td className="py-2 pl-2 font-mono font-bold text-[#0F4C81]">{row.code}</td>
+                      <td className="px-2 py-2 text-[#334155]">{row.zoneLabel}</td>
+                      <td className="py-2 pr-2 text-right font-extrabold text-[#EA580C] tabular-nums">
+                        {formatVnd(row.basePrice)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="space-y-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs">
+              <h3 className="font-bold text-[#0F4C81]">
+                2. Gói Hàng nặng / Cồng kềnh (≥ 20 kg) &amp; Chính sách tối ưu
+              </h3>
+              <ul className="space-y-2 text-[#334155]">
+                <li>
+                  • <strong>20 kg đầu tiên:</strong>{' '}
+                  <span className="font-bold text-[#EA580C]">4.000 ₫/kg</span> (= 80.000 ₫) trên tuyến nội tỉnh, nội miền &amp; liên miền.
+                </li>
+                <li>
+                  • <strong>Từ kg thứ 21 trở đi:</strong> Cộng thêm{' '}
+                  <span className="font-bold text-[#EA580C]">3.500 ₫/kg</span> (vùng xa/hải đảo: 95.000 ₫ + 4.000 ₫/kg).
+                </li>
+                <li>
+                  • <strong>Khối lượng quy đổi thể tích:</strong>{' '}
+                  <code>(Dài × Rộng × Cao) / 5.000</code>, tính cước theo giá trị lớn hơn giữa thực tế và quy đổi.
+                </li>
+                <li>
+                  • <strong>Khai giá &amp; Hoàn hàng:</strong> Miễn phí bảo hiểm hàng giá trị <strong>≤ 1.000.000 ₫</strong>; giao lại tối đa 3 lần trước khi hoàn.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        {/* Vận Tải Lưu Lê Inter-Provincial Fixed Truck Reference Table (Read-only for Public) */}
+        <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-3">
+            <div>
+              <h2 className="text-base font-bold text-[#0F172A]">
+                Bảng giá Cố định Xe tải Liên tỉnh &amp; Cự ly ngắn (Tham chiếu Vận Tải Lưu Lê)
+              </h2>
+              <p className="mt-0.5 text-xs text-[#64748B]">
+                Nguồn tham chiếu:{' '}
+                <a
+                  href={LUU_LE_SOURCE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-[#0F4C81] hover:underline"
+                >
+                  vantailuule.vn/blogs/gia-cuoc-xe-tai-cho-hang
+                </a>{' '}
+                • Chỉ Admin tổng &amp; Admin phụ (quyền MANAGE_PRICING) được chỉnh sửa đơn giá.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ['NS', 'Tuyến Bắc → Nam'],
+                  ['SN', 'Tuyến Nam → Bắc'],
+                  ['SHORT', 'Xe tải cự ly ngắn (≤ 300 km)'],
+                ] as const
+              ).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setTariffTab(k)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                    tariffTab === k
+                      ? 'bg-[#0F4C81] text-white'
+                      : 'bg-slate-100 text-[#475569] hover:bg-slate-200'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {tariffTab === 'SHORT' ? (
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]">
+                  <tr>
+                    <th className="py-2.5 pl-3">Loại xe tải</th>
+                    <th className="px-2 py-2.5">Trọng tải</th>
+                    <th className="px-2 py-2.5 text-right">Phí mở cửa</th>
+                    <th className="px-2 py-2.5 text-right">≤ 10 km</th>
+                    <th className="px-2 py-2.5 text-right">11–25 km</th>
+                    <th className="px-2 py-2.5 text-right">26–50 km</th>
+                    <th className="px-2 py-2.5 text-right">51–100 km</th>
+                    <th className="px-2 py-2.5 text-right">101–150 km</th>
+                    <th className="px-2 py-2.5 text-right">151–200 km</th>
+                    <th className="py-2.5 pr-3 text-right">201–300 km</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F1F5F9]">
+                  {LUU_LE_SHORT_DISTANCE_TARIFF.map((row) => (
+                    <tr key={row.vehicleType} className="hover:bg-slate-50">
+                      <td className="py-2.5 pl-3 font-bold text-[#0F172A]">{row.vehicleLabel}</td>
+                      <td className="px-2 py-2.5 text-[#475569]">{row.capacityLabel}</td>
+                      <td className="px-2 py-2.5 text-right font-bold text-[#0F4C81] tabular-nums">
+                        {formatVnd(row.openFee)}
+                      </td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{formatVnd(row.under10Km)}/km</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{formatVnd(row.km11To25)}/km</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{formatVnd(row.km26To50)}/km</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{formatVnd(row.km51To100)}/km</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{formatVnd(row.km101To150)}/km</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{formatVnd(row.km151To200)}/km</td>
+                      <td className="py-2.5 pr-3 text-right font-semibold text-[#EA580C] tabular-nums">
+                        {formatVnd(row.km201To300)}/km
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]">
+                  <tr>
+                    <th className="py-2.5 pl-3">Loại xe tải</th>
+                    <th className="px-2 py-2.5">Phân khúc tải trọng</th>
+                    <th className="px-2 py-2.5 text-right">Cước bao nguyên chuyến cố định</th>
+                    <th className="px-2 py-2.5 text-right">Hàng ghép nặng (VNĐ/kg)</th>
+                    <th className="py-2.5 pr-3 text-right">Hàng ghép nhẹ (VNĐ/m³)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F1F5F9]">
+                  {(tariffTab === 'NS'
+                    ? LUU_LE_LONG_CORRIDOR_TARIFF.northToSouth
+                    : LUU_LE_LONG_CORRIDOR_TARIFF.southToNorth
+                  ).map((row) => (
+                    <tr key={row.vehicleType} className="hover:bg-slate-50">
+                      <td className="py-3 pl-3 font-bold text-[#0F172A]">{row.vehicleLabel}</td>
+                      <td className="px-2 py-3 text-[#475569]">{row.weightRange}</td>
+                      <td className="px-2 py-3 text-right text-sm font-extrabold text-[#EA580C] tabular-nums">
+                        {formatVnd(row.charterPrice)}
+                      </td>
+                      <td className="px-2 py-3 text-right font-semibold text-[#0F4C81] tabular-nums">
+                        {formatVnd(row.consolidatedPerKg)} / kg
+                      </td>
+                      <td className="py-3 pr-3 text-right font-semibold text-[#0F4C81] tabular-nums">
+                        {formatVnd(row.consolidatedPerCbm)} / m³
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-2.5 text-[11px] text-[#64748B]">
+                Lưu ý: Tuyến Bắc ↔ Trung hoặc Nam ↔ Trung áp dụng 60% giá cố định hành lang Bắc–Nam; vùng xa/hải đảo cộng 10%.
+              </p>
+            </div>
+          )}
+        </section>
       </div>
     </PublicLayout>
   );

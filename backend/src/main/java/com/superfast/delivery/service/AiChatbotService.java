@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
 
 /**
  * AI Logistics Copilot combining live Gemini API (when Super Admin configures key)
- * with zero-hallucination L1 RAM / L2 Redis tool grounding, 63-province city/typo NLU,
+ * with zero-hallucination L1 RAM / L2 Redis tool grounding, 34-province (63->34 alias) NLU,
  * and multi-turn conversational context resolution.
  */
 @Service
@@ -136,7 +136,7 @@ public class AiChatbotService {
             contextBlock.append("KẾT QUẢ TRA CỨU VẬN ĐƠN: ").append(toJsonSafe(trackRes)).append("\n");
         }
 
-        // 2. Smart Order Extraction tool (RAM 63 Provinces) — never fabricate fake orders on vague prompts
+        // 2. Smart Order Extraction tool (RAM 34 Provinces) — never fabricate fake orders on vague prompts
         if (isBareVagueOrderIntent) {
             toolsInvoked.add("Hướng dẫn tạo đơn");
             needOrderDetails = true;
@@ -443,7 +443,7 @@ public class AiChatbotService {
             UserPrincipal caller) {
         try {
             String systemPrompt = """
-                    Bạn là Trợ lý AI thông minh chuyên ngành Logistics, Vận tải Đường bộ & Thương mại điện tử của nền tảng Super Fast Delivery (phủ sóng 63 Tỉnh/TP Việt Nam với ~1.000 bưu cục).
+                    Bạn là Trợ lý AI thông minh chuyên ngành Logistics, Vận tải Đường bộ & Thương mại điện tử của nền tảng Super Fast Delivery (phủ sóng 34 Tỉnh/TP Việt Nam gồm 25 Tỉnh & 9 Thành phố trực thuộc TW với mạng lưới bưu cục thực tế).
                     Hãy trả lời tự nhiên, thân thiện, thông minh, mạch lạc bằng tiếng Việt có dấu và tiếp nối tốt ngữ cảnh từ lịch sử hội thoại.
 
                     NGUYÊN TẮC CÂN BẰNG (THÔNG MINH & ĐÚNG TRỌNG TÂM):
@@ -452,9 +452,10 @@ public class AiChatbotService {
                     3. Ranh giới phạm vi: chỉ từ chối lịch sự trong 1 câu ngắn nếu câu hỏi hoàn toàn lạc đề (y tế kê đơn, giải trí/chính trị ngoài lề, bài tập không liên quan kinh doanh/logistics) và gợi ý lại cách bạn hỗ trợ công việc vận chuyển.
 
                     THÔNG TIN NỀN SUPER FAST DELIVERY:
-                    - 5 loại xe: Xe máy (≤50kg, tự động chặn BULKY/>50kg/>80cm), Xe Van (≤800kg), Xe tải 2T (≤2.000kg), Xe tải 5–10T (cao tốc Bắc–Nam CT01), Container (≤28 tấn FTL).
-                    - Quy đổi: (D×R×C)/4000. Chiết khấu hạng: Cá nhân 0%%, Shop TMĐT 8%%, B2B Enterprise 15%% + công nợ MONTHLY_DEBT.
-                    - FR-09 sửa/hủy khi CREATED/PICKUP_REQUESTED; giao lại tối đa 3 lần; COD tối đa 100tr (phí 1%%), bảo hiểm 0,5%% (>3tr); Import Excel 500 dòng; Hotline 0368318206 • cskhsfdk6@gmail.com.
+                    - 5 loại xe: Xe máy (≤50kg, CHỈ nội tỉnh bán kính ≤ 20 km và 3 gói Chuẩn/Nhanh/Hỏa tốc; tự động chặn liên tỉnh/Tiết kiệm/thuê nguyên chuyến/BULKY/COLD_CHAIN/>50kg/>80cm), Xe Van (≤800kg), Xe tải 2T (≤2.000kg), Xe tải 5–10T (cao tốc Bắc–Nam, hỗ trợ bảng giá cố định tuyến Vận Tải Lưu Lê), Container (≤28 tấn FTL, 30tr–36tr/chuyến Bắc–Nam).
+                    - Chỉ Admin tổng và Admin phụ có quyền MANAGE_PRICING mới được chỉnh sửa bảng giá/phụ phí; tài xế tự chủ chọn tuyến Google Maps và hiển thị đường cong/đường thẳng trên tiến độ giao hàng.
+                    - Biểu phí GHN Hàng nhẹ & Hàng nặng (ZONE_WEIGHT): Hàng nhẹ (< 20 kg) từ 15.500đ/đơn, quy đổi (D×R×C)/5000 (tối đa 50kg, 200cm/chiều); Hàng nặng (≥ 20 kg) tính 4.000đ/kg cho 20 kg đầu (80.000đ) + 3.500đ/kg từ kg thứ 21. Chiết khấu hạng: Cá nhân 0%%, Shop TMĐT 8%%, B2B Enterprise 15%% + công nợ MONTHLY_DEBT.
+                    - FR-09 sửa/hủy khi CREATED/PICKUP_REQUESTED; giao lại tối đa 3 lần; COD tối đa 100tr (phí 1%%), miễn phí khai giá ≤ 1tr (bảo hiểm 0,5%% khi > 1tr); Import Excel 500 dòng; Hotline 0368318206 • cskhsfdk6@gmail.com.
                     - Vai trò người hỏi hiện tại: %s
 
                     DỮ LIỆU CÔNG CỤ ĐÃ TRUY XUẤT (nếu có):
@@ -624,7 +625,7 @@ public class AiChatbotService {
                 return "Chào bạn! Mình là Trợ lý AI Super Fast Delivery.\n\n"
                         + "Mình hỗ trợ bạn được ngay:\n"
                         + "• Tra cứu hành trình vận đơn (VD: \"Tra đơn SFD-2612-80005\")\n"
-                        + "• Tra tuyến đường & ước tính 4 gói cước giữa 63 Tỉnh/TP (hỗ trợ cả TP/thị xã như Phan Thiết, Nha Trang, Đà Lạt...)\n"
+                        + "• Tra tuyến đường & ước tính 4 gói cước giữa 34 Tỉnh/TP (hỗ trợ tự quy đổi địa danh cũ như Bình Dương, Phan Thiết, Quy Nhơn...)\n"
                         + "• Tạo đơn nhanh bằng tin nhắn tự nhiên nhiều dòng\n"
                         + "• Tìm bưu cục gần nhất, tư vấn 5 loại xe & đóng gói hàng hóa\n"
                         + "• Giải đáp chính sách Shop/B2B, COD, hoàn hàng và tin tức Logistics";
@@ -693,10 +694,13 @@ public class AiChatbotService {
                     .append("• Cước dự kiến (").append(quoteRes.get("serviceSpeed")).append("): ").append(formatVndNumber(quoteRes.get("estimatedFeeVnd")))
                     .append(" (ETA: ").append(quoteRes.get("etaLabel")).append(")\n");
             if (quoteRes.get("speedComparisons") instanceof Map<?, ?> cmp) {
-                sb.append("• So sánh 4 gói tốc độ: Hỏa tốc ").append(formatVndNumber(cmp.get("EXPRESS")))
+                sb.append("• So sánh gói tốc độ: Hỏa tốc ").append(formatVndNumber(cmp.get("EXPRESS")))
                         .append(" | Nhanh ").append(formatVndNumber(cmp.get("FAST")))
-                        .append(" | Chuẩn ").append(formatVndNumber(cmp.get("STANDARD")))
-                        .append(" | Tiết kiệm ").append(formatVndNumber(cmp.get("ECONOMY"))).append("\n");
+                        .append(" | Chuẩn ").append(formatVndNumber(cmp.get("STANDARD")));
+                if (cmp.get("ECONOMY") != null) {
+                    sb.append(" | Tiết kiệm ").append(formatVndNumber(cmp.get("ECONOMY")));
+                }
+                sb.append("\n");
             }
             if (extractedOrder == null) {
                 sb.append("💡 Bạn chỉ cần nhắn tiếp số kg, địa chỉ và SĐT người nhận để mình tạo đơn ngay trên tuyến này!\n");

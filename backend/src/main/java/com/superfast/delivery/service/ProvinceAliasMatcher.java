@@ -31,7 +31,8 @@ public final class ProvinceAliasMatcher {
             "tao don", "muon tao", "khach nhan", "nhan hang", "giao hang", "gia hang",
             "hang hoa", "hang chuan", "chuan bi", "dien thoai", "so dien", "trung tam",
             "buu cuc", "dia chi", "tiet kiem", "hoa toc", "tien hang", "coc truoc",
-            "thanh toan", "chuyen phat", "van chuyen", "thong tin"
+            "thanh toan", "chuyen phat", "van chuyen", "thong tin",
+            "noi thanh", "ngoai thanh", "noi tinh", "cung tinh"
     );
 
     private static final Map<String, List<String>> ALIASES_BY_PROVINCE = buildAliasesByProvince();
@@ -84,10 +85,12 @@ public final class ProvinceAliasMatcher {
         }
 
         // Claim non-overlapping spans prioritizing exactness first, then longest phrase length, then earliest position
-        candidates.sort(Comparator
-                .comparing(MatchSpan::exact).reversed()
-                .thenComparingInt((MatchSpan m) -> m.end() - m.start()).reversed()
-                .thenComparingInt(MatchSpan::start));
+        candidates.sort((a, b) -> {
+            if (a.exact() != b.exact()) return a.exact() ? -1 : 1;
+            int lenDiff = (b.end() - b.start()) - (a.end() - a.start());
+            if (lenDiff != 0) return lenDiff;
+            return Integer.compare(a.start(), b.start());
+        });
 
         boolean[] claimed = new boolean[scanText.length()];
         List<MatchSpan> accepted = new ArrayList<>();
@@ -253,74 +256,43 @@ public final class ProvinceAliasMatcher {
 
     private static Map<String, List<String>> buildAliasesByProvince() {
         Map<String, List<String>> m = new LinkedHashMap<>();
-        // Miền Bắc (25)
-        m.put("ha noi", List.of("ha noi", "hn", "cau giay", "hoan kiem", "long bien", "ha dong", "thanh xuan", "dong da", "hoang mai", "ba dinh", "quan hai ba trung", "nam tu liem", "bac tu liem", "my dinh", "tay ho", "gia lam", "dong anh", "soc son"));
-        m.put("hai phong", List.of("hai phong", "hp", "cat ba", "do son", "le chan", "ngo quyen", "thuy nguyen", "hong bang"));
+        // 9 Thành phố trực thuộc Trung ương (2026)
+        m.put("ha noi", List.of("ha noi", "hn", "cau giay", "hoan kiem", "long bien", "ha dong", "thanh xuan", "dong da", "hoang mai", "ba dinh", "quan hai ba trung", "nam tu liem", "bac tu liem", "my dinh", "tay ho", "gia lam", "dong anh", "soc son", "son tay"));
+        m.put("hai phong", List.of("hai phong", "hp", "cat ba", "do son", "le chan", "ngo quyen", "thuy nguyen", "hong bang", "hai duong", "chi linh", "kinh mon", "cam giang"));
         m.put("quang ninh", List.of("quang ninh", "ha long", "cam pha", "uong bi", "mong cai", "dong trieu", "van don", "co to"));
-        m.put("bac ninh", List.of("bac ninh", "tu son", "thuan thanh", "que vo", "yen phong"));
-        m.put("hai duong", List.of("hai duong", "chi linh", "kinh mon", "cam giang"));
-        m.put("hung yen", List.of("hung yen", "my hao", "van giang", "khoai chau", "ecopark"));
-        m.put("thai binh", List.of("thai binh", "tien hai", "kien xuong"));
-        m.put("nam dinh", List.of("nam dinh", "giao thuy", "hai hau"));
-        m.put("ninh binh", List.of("ninh binh", "tam diep", "trang an", "hoa lu"));
-        m.put("ha nam", List.of("ha nam", "phu ly", "duy tien", "kim bang"));
-        m.put("vinh phuc", List.of("vinh phuc", "vinh yen", "phuc yen", "tam dao"));
-        m.put("phu tho", List.of("phu tho", "viet tri", "lam thao"));
-        m.put("bac giang", List.of("bac giang", "viet yen", "luc ngan"));
-        m.put("thai nguyen", List.of("thai nguyen", "song cong", "pho yen"));
-        m.put("lang son", List.of("lang son", "dong dang", "huu nghi"));
-        m.put("cao bang", List.of("cao bang", "trung khanh"));
-        m.put("bac kan", List.of("bac kan", "bac can"));
-        m.put("tuyen quang", List.of("tuyen quang", "son duong", "ham yen"));
-        m.put("ha giang", List.of("ha giang", "dong van", "meo vac"));
-        m.put("lao cai", List.of("lao cai", "sa pa", "sapa"));
-        m.put("yen bai", List.of("yen bai", "nghia lo", "mu cang chai"));
-        m.put("dien bien", List.of("dien bien", "dien bien phu", "muong lay"));
-        m.put("lai chau", List.of("lai chau", "phong tho", "than uyen"));
-        m.put("son la", List.of("son la", "moc chau", "mai son"));
-        m.put("hoa binh", List.of("hoa binh", "luong son", "mai chau"));
+        m.put("bac ninh", List.of("bac ninh", "tu son", "thuan thanh", "que vo", "yen phong", "bac giang", "viet yen", "luc ngan"));
+        m.put("hue", List.of("thua thien hue", "tp hue", "thanh pho hue", "hue", "phu bai", "huong thuy", "chan may", "lang co"));
+        m.put("da nang", List.of("da nang", "dn", "hai chau", "thanh khe", "son tra", "ngu hanh son", "lien chieu", "cam le", "hoa vang", "quang nam", "tam ky", "hoi an", "dien ban", "chu lai", "nui thanh"));
+        m.put("tp. ho chi minh", List.of("tp. ho chi minh", "tp ho chi minh", "ho chi minh", "sai gon", "tphcm", "tp hcm", "hcm", "sg", "thu duc", "binh thanh", "tan binh", "go vap", "phu nhuan", "tan phu", "binh tan", "quan 1", "quan 3", "quan 7", "cu chi", "binh duong", "thu dau mot", "di an", "thuan an", "tan uyen", "ben cat", "song than", "ba ria vung tau", "vung tau", "ba ria", "phu my", "con dao"));
+        m.put("dong nai", List.of("dong nai", "bien hoa", "long khanh", "long thanh", "nhon trach", "trang bom", "binh phuoc", "dong xoai", "chon thanh", "phuoc long", "binh long"));
+        m.put("can tho", List.of("can tho", "tp can tho", "tp ct", "ninh kieu", "cai rang", "binh thuy", "o mon", "hau giang", "vi thanh", "nga bay", "long my", "soc trang", "vinh chau", "nga nam"));
 
-        // Miền Trung & Tây Nguyên (19)
+        // 25 Tỉnh (sau Nghị quyết 202/2025/QH15)
+        m.put("tuyen quang", List.of("tuyen quang", "son duong", "ham yen", "ha giang", "dong van", "meo vac"));
+        m.put("cao bang", List.of("cao bang", "trung khanh"));
+        m.put("lai chau", List.of("lai chau", "phong tho", "than uyen"));
+        m.put("lao cai", List.of("lao cai", "sa pa", "sapa", "yen bai", "nghia lo", "mu cang chai"));
+        m.put("thai nguyen", List.of("thai nguyen", "song cong", "pho yen", "bac kan", "bac can"));
+        m.put("dien bien", List.of("dien bien", "dien bien phu", "muong lay"));
+        m.put("lang son", List.of("lang son", "dong dang", "huu nghi"));
+        m.put("son la", List.of("son la", "moc chau", "mai son"));
+        m.put("phu tho", List.of("phu tho", "viet tri", "lam thao", "vinh phuc", "vinh yen", "phuc yen", "tam dao", "hoa binh", "luong son", "mai chau"));
+        m.put("hung yen", List.of("hung yen", "my hao", "van giang", "khoai chau", "ecopark", "thai binh", "tien hai", "kien xuong"));
+        m.put("ninh binh", List.of("ninh binh", "tam diep", "trang an", "hoa lu", "ha nam", "phu ly", "duy tien", "kim bang", "nam dinh", "giao thuy", "hai hau"));
         m.put("thanh hoa", List.of("thanh hoa", "sam son", "bim son", "nghi son"));
         m.put("nghe an", List.of("nghe an", "tp vinh", "thanh pho vinh", "vinh", "cua lo", "dien chau", "thai hoa"));
         m.put("ha tinh", List.of("ha tinh", "ky anh", "hong linh", "vung ang"));
-        m.put("quang binh", List.of("quang binh", "dong hoi", "ba don", "phong nha"));
-        m.put("quang tri", List.of("quang tri", "dong ha", "lao bao"));
-        m.put("thua thien hue", List.of("thua thien hue", "tp hue", "thanh pho hue", "hue", "phu bai", "huong thuy", "chan may"));
-        m.put("da nang", List.of("da nang", "dn", "hai chau", "thanh khe", "son tra", "ngu hanh son", "lien chieu", "cam le", "hoa vang"));
-        m.put("quang nam", List.of("quang nam", "tam ky", "hoi an", "dien ban", "chu lai", "nui thanh"));
-        m.put("quang ngai", List.of("quang ngai", "dung quat", "duc pho", "ly son"));
-        m.put("binh dinh", List.of("binh dinh", "quy nhon", "qui nhon", "an nhon", "hoai nhon"));
-        m.put("phu yen", List.of("phu yen", "tuy hoa", "song cau"));
-        m.put("khanh hoa", List.of("khanh hoa", "nha trang", "cam ranh", "ninh hoa", "van phong"));
-        m.put("ninh thuan", List.of("ninh thuan", "phan rang thap cham", "phan rang", "thap cham"));
-        m.put("binh thuan", List.of("binh thuan", "phan thiet", "mui ne", "la gi", "tuy phong", "ham thuan"));
-        m.put("kon tum", List.of("kon tum", "ngoc hoi", "mang den"));
-        m.put("gia lai", List.of("gia lai", "pleiku", "playku", "an khe", "ayun pa"));
-        m.put("dak lak", List.of("dak lak", "dac lac", "buon ma thuot", "ban me thuot", "buon ho", "bmt"));
-        m.put("dak nong", List.of("dak nong", "dac nong", "gia nghia", "cu jut"));
-        m.put("lam dong", List.of("lam dong", "da lat", "bao loc", "duc trong", "di linh"));
-
-        // Miền Nam (19)
-        m.put("tp. ho chi minh", List.of("tp. ho chi minh", "tp ho chi minh", "ho chi minh", "sai gon", "tphcm", "tp hcm", "hcm", "sg", "thu duc", "binh thanh", "tan binh", "go vap", "phu nhuan", "tan phu", "binh tan", "quan 1", "quan 3", "quan 7", "cu chi"));
-        m.put("binh duong", List.of("binh duong", "thu dau mot", "di an", "thuan an", "tan uyen", "ben cat", "song than"));
-        m.put("dong nai", List.of("dong nai", "bien hoa", "long khanh", "long thanh", "nhon trach", "trang bom"));
-        m.put("ba ria vung tau", List.of("ba ria vung tau", "vung tau", "ba ria", "phu my", "con dao"));
-        m.put("binh phuoc", List.of("binh phuoc", "dong xoai", "chon thanh", "phuoc long", "binh long"));
-        m.put("tay ninh", List.of("tay ninh", "trang bang", "hoa thanh", "moc bai"));
-        m.put("long an", List.of("long an", "tan an", "duc hoa", "ben luc", "can giuoc"));
-        m.put("tien giang", List.of("tien giang", "my tho", "go cong", "cai lay"));
-        m.put("ben tre", List.of("ben tre", "mo cay", "ba tri"));
-        m.put("tra vinh", List.of("tra vinh", "duyen hai"));
-        m.put("vinh long", List.of("vinh long", "binh minh", "long ho"));
-        m.put("dong thap", List.of("dong thap", "cao lanh", "sa dec", "hong ngu"));
-        m.put("an giang", List.of("an giang", "long xuyen", "chau doc", "tinh bien"));
-        m.put("kien giang", List.of("kien giang", "rach gia", "phu quoc", "ha tien"));
-        m.put("can tho", List.of("can tho", "tp can tho", "tp ct", "ninh kieu", "cai rang", "binh thuy", "o mon"));
-        m.put("hau giang", List.of("hau giang", "vi thanh", "nga bay", "long my"));
-        m.put("soc trang", List.of("soc trang", "vinh chau", "nga nam"));
-        m.put("bac lieu", List.of("bac lieu", "gia rai"));
-        m.put("ca mau", List.of("ca mau", "nam can", "dat mui"));
+        m.put("quang tri", List.of("quang tri", "dong ha", "lao bao", "quang binh", "dong hoi", "ba don", "phong nha"));
+        m.put("quang ngai", List.of("quang ngai", "dung quat", "duc pho", "ly son", "kon tum", "ngoc hoi", "mang den"));
+        m.put("gia lai", List.of("gia lai", "pleiku", "playku", "an khe", "ayun pa", "binh dinh", "quy nhon", "qui nhon", "an nhon", "hoai nhon"));
+        m.put("khanh hoa", List.of("khanh hoa", "nha trang", "cam ranh", "ninh hoa", "van phong", "ninh thuan", "phan rang thap cham", "phan rang", "thap cham"));
+        m.put("dak lak", List.of("dak lak", "dac lac", "buon ma thuot", "ban me thuot", "buon ho", "bmt", "phu yen", "tuy hoa", "song cau"));
+        m.put("lam dong", List.of("lam dong", "da lat", "bao loc", "duc trong", "di linh", "dak nong", "dac nong", "gia nghia", "cu jut", "binh thuan", "phan thiet", "mui ne", "la gi", "tuy phong", "ham thuan"));
+        m.put("tay ninh", List.of("tay ninh", "trang bang", "hoa thanh", "moc bai", "long an", "tan an", "duc hoa", "ben luc", "can giuoc"));
+        m.put("dong thap", List.of("dong thap", "cao lanh", "sa dec", "hong ngu", "tien giang", "my tho", "go cong", "cai lay"));
+        m.put("vinh long", List.of("vinh long", "binh minh", "long ho", "ben tre", "mo cay", "ba tri", "tra vinh", "duyen hai"));
+        m.put("an giang", List.of("an giang", "long xuyen", "chau doc", "tinh bien", "kien giang", "rach gia", "phu quoc", "ha tien"));
+        m.put("ca mau", List.of("ca mau", "nam can", "dat mui", "bac lieu", "gia rai"));
         return m;
     }
 }

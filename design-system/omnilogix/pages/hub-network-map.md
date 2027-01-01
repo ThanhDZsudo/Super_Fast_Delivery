@@ -36,7 +36,7 @@
    - Explicit Vietnamese sovereignty & sea labels: `Việt Nam`, `Biển Đông`, `Vịnh Bắc Bộ`, `Vịnh Thái Lan`, `Quần đảo Hoàng Sa (Việt Nam)`, `Quần đảo Trường Sa (Việt Nam)`, plus named Hoàng Sa, Trường Sa, and coastal islands.
 3. **Interactive Controls (matching GHN reference):**
    - Search input (`40px`, accent-insensitive Vietnamese search on name + address, clear button).
-   - Cascading 2-column filters: `Tỉnh/Thành phố` (`Tất cả tỉnh/thành`) + `Quận/Huyện` (`Tất cả quận/huyện`, disabled until province selected).
+   - Cascading 2-column filters: `Tỉnh/Thành phố` (`Tất cả tỉnh/thành`, 34 đơn vị: 9 TP TW + 25 Tỉnh) + `Phường/Xã / Khu vực` (`Tất cả phường/xã / khu vực`, bỏ cấp huyện).
    - `Vị trí của tôi` pill (`36px`, checks `navigator.geolocation`, validates Vietnam bbox `8..24, 102..110`, sorts nearest 10 hubs with distance pills).
    - Live counter (`{count} bưu cục` + optional `· {province}`) + `Xoá bộ lọc`.
    - Branch cards (2-line title clamp, address, hours `08:00 – 18:00 (Thứ Hai – Chủ Nhật)`, dashed divider + `Chỉ đường` link to Google Maps).

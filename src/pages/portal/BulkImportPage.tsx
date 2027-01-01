@@ -130,6 +130,8 @@ export function BulkImportPage() {
     const res = bulkCreateOrders(inputs);
     if (res.ok && res.data) {
       setCreatedCount(res.data.length);
+    } else {
+      setFileError(res.error || 'Không thể tạo đơn hàng loạt. Vui lòng kiểm tra giới hạn hoặc dữ liệu.');
     }
   };
 

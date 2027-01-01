@@ -17,7 +17,6 @@ import {
   Search,
   ShieldCheck,
   Truck,
-  X,
 } from 'lucide-react';
 import type { CargoType, Hub, RoadVehicleType, ServiceSpeed } from '../../types/domain';
 import { PublicLayout } from '../../layouts/PublicLayout';
@@ -25,7 +24,9 @@ import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import {
   calculatePricingQuote,
   CARGO_LABELS,
+  isSpeedAllowedForVehicle,
   isVehicleAllowed,
+  MOTORBIKE_MAX_DISTANCE_KM,
   SPEED_LABELS,
   VEHICLE_LABELS,
   ZONE_LABELS,
@@ -39,12 +40,14 @@ import {
   matchesPhoneLast4,
 } from '../../utils/format';
 import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
-import { VietnamHubMap } from '../../components/maps/VietnamHubMap';
 import { buildVietnamCorridorPolyline } from '../../data/vietnamMapGeo';
 import { useRealRoadPolyline } from '../../hooks/useRealRoadRoutes';
+import { VietnamHubMap } from '../../components/maps/VietnamHubMap';
+import { ProvinceWardSlashInput } from '../../components/shared/ProvinceWardSlashInput';
 import { useCaptchaChallenge } from '../../hooks/useCaptchaChallenge';
 import { CaptchaChallengeBox } from '../../components/ui/CaptchaChallengeBox';
 import { FieldError } from '../../components/ui/FieldError';
+import { RequiredMark } from '../../components/ui/FormLabel';
 import {
   errorInputClass,
   trackingVerifySchema,
@@ -221,18 +224,22 @@ export function HomePage() {
     [state.hubs, hubProvinceId],
   );
   const filteredHubs = useMemo(() => {
-    const list = filterHubs(state.hubs, {
-      query: deferredHubQuery,
-      provinceId: hubProvinceId,
-      district: hubDistrict,
-    });
+    const list = filterHubs(
+      state.hubs,
+      {
+        query: deferredHubQuery,
+        provinceId: hubProvinceId,
+        district: hubDistrict,
+      },
+      state.provinces,
+    );
     if (hubLocation) {
       return sortHubsByDistance(list, hubLocation.lat, hubLocation.lng, 10).map(
         (s) => s.hub,
       );
     }
     return list;
-  }, [state.hubs, deferredHubQuery, hubProvinceId, hubDistrict, hubLocation]);
+  }, [state.hubs, state.provinces, deferredHubQuery, hubProvinceId, hubDistrict, hubLocation]);
 
   const hubFilterKey = `${deferredHubQuery}|${hubProvinceId}|${hubDistrict}|${hubLocation?.lat ?? ''}`;
   const visibleHubLimit =
@@ -337,6 +344,8 @@ export function HomePage() {
         status: verifiedTabRemote.status as typeof base.status,
         originProvinceId: verifiedTabRemote.originProvinceId ?? base.originProvinceId,
         destProvinceId: verifiedTabRemote.destProvinceId ?? base.destProvinceId,
+        vehicleType: (verifiedTabRemote.vehicleType as RoadVehicleType) ?? base.vehicleType,
+        standardDistanceKm: verifiedTabRemote.standardDistanceKm ?? base.standardDistanceKm,
         senderName: verifiedTabRemote.senderName,
         senderPhone: verifiedTabRemote.senderPhone,
         receiverName: verifiedTabRemote.receiverName,
@@ -389,7 +398,7 @@ export function HomePage() {
     [verifiedTabRemote, state.shipmentLegs, trackedOrder.id],
   );
   const driverChosenLeg = useMemo(
-    () => trackedLegs.find((l) => l.selectedPolyline?.length),
+    () => trackedLegs.find((l) => l.selectedRouteName || l.selectedPolyline?.length),
     [trackedLegs],
   );
   const trackedHistory = useMemo(
@@ -686,26 +695,31 @@ export function HomePage() {
                   </Link>
                 </div>
 
-                <div className="relative">
-                  <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-[#71717A]" />
-                  <input
-                    type="text"
-                    value={hubQuery}
-                    onChange={(e) => setHubQuery(e.target.value)}
-                    placeholder="Tìm theo tên, địa chỉ bưu cục"
-                    className="h-9 w-full rounded-lg border border-[#E4E4E7] bg-white pr-8 pl-9 text-xs text-[#18181B] placeholder:text-[#71717A] focus:border-[#0F4C81] focus:outline-hidden"
-                  />
-                  {hubQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setHubQuery('')}
-                      aria-label="Xóa từ khóa bưu cục"
-                      className="absolute top-2 right-2 text-[#71717A]"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
+                <ProvinceWardSlashInput
+                  provinces={state.provinces}
+                  hubs={state.hubs}
+                  value={hubQuery}
+                  onChange={(nextVal) => {
+                    setHubQuery(nextVal);
+                    if (nextVal.includes('/')) {
+                      setHubProvinceId('ALL');
+                      setHubDistrict('ALL');
+                    }
+                    setSelectedHubId(null);
+                  }}
+                  onSelectSuggestion={(sug) => {
+                    setHubProvinceId(sug.provinceId);
+                    setHubDistrict(sug.ward ?? 'ALL');
+                    setSelectedHubId(null);
+                  }}
+                  onClear={() => {
+                    setHubProvinceId('ALL');
+                    setHubDistrict('ALL');
+                    setSelectedHubId(null);
+                  }}
+                  placeholder="Gõ Tỉnh/TP / Phường/Xã (VD: Hà Nội / Gia Thụy)..."
+                  inputClassName="h-9"
+                />
 
                 <div className="grid grid-cols-2 gap-2">
                   <select
@@ -727,7 +741,7 @@ export function HomePage() {
                   </select>
 
                   <select
-                    aria-label="Chọn Quận/Huyện"
+                    aria-label="Chọn Phường/Xã / Khu vực"
                     disabled={hubProvinceId === 'ALL'}
                     value={hubDistrict}
                     onChange={(e) => {
@@ -736,7 +750,7 @@ export function HomePage() {
                     }}
                     className="h-9 rounded-lg border border-[#E4E4E7] bg-white px-2 text-xs font-medium text-[#18181B] disabled:bg-slate-100 disabled:text-[#A1A1AA]"
                   >
-                    <option value="ALL">Tất cả quận/huyện</option>
+                    <option value="ALL">Tất cả phường/xã / khu vực</option>
                     {hubDistricts.map((d) => (
                       <option key={d} value={d}>
                         {d}
@@ -935,8 +949,11 @@ export function HomePage() {
               </div>
 
               <div className="mt-4">
-                <div className="mb-1.5 text-xs font-medium text-[#475569]">
-                  Phương tiện vận tải đường bộ
+                <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-[#475569]">
+                  <span>Phương tiện vận tải đường bộ</span>
+                  <span className="text-[11px] text-[#64748B]">
+                    Xe máy: nội tỉnh ≤ {MOTORBIKE_MAX_DISTANCE_KM} km • Chuẩn / Nhanh / Hỏa tốc
+                  </span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {VEHICLES.map((v) => {
@@ -946,6 +963,9 @@ export function HomePage() {
                       lengthCm: parsedDims.l,
                       widthCm: parsedDims.w,
                       heightCm: parsedDims.h,
+                      originProvinceId: originId,
+                      destProvinceId: destId,
+                      distanceKm: activeQuote.standardDistanceKm,
                     });
                     const active = vehicleType === v && check.allowed;
                     return (
@@ -954,7 +974,12 @@ export function HomePage() {
                         type="button"
                         disabled={!check.allowed}
                         title={check.reason}
-                        onClick={() => setVehicleType(v)}
+                        onClick={() => {
+                          setVehicleType(v);
+                          if (v === 'MOTORBIKE' && selectedSpeed === 'ECONOMY') {
+                            setSelectedSpeed('STANDARD');
+                          }
+                        }}
                         className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
                           !check.allowed
                             ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 line-through'
@@ -972,19 +997,24 @@ export function HomePage() {
 
               <div className="mt-4 grid grid-cols-2 gap-2.5">
                 {speedQuotes.map(({ speed, quote }) => {
-                  const active = selectedSpeed === speed;
+                  const speedCheck = isSpeedAllowedForVehicle(vehicleType, speed);
+                  const active = selectedSpeed === speed && speedCheck.allowed;
                   return (
                     <button
                       key={speed}
                       type="button"
+                      disabled={!speedCheck.allowed}
+                      title={speedCheck.reason}
                       onClick={() => setSelectedSpeed(speed)}
                       className={`relative rounded-xl border p-3 text-left transition ${
-                        active
-                          ? 'border-[#F97316] bg-[#FFF7ED]'
-                          : 'border-[#E2E8F0] bg-white hover:border-[#CBD5E1]'
+                        !speedCheck.allowed
+                          ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-65'
+                          : active
+                            ? 'border-[#F97316] bg-[#FFF7ED]'
+                            : 'border-[#E2E8F0] bg-white hover:border-[#CBD5E1]'
                       }`}
                     >
-                      {speed === 'FAST' && (
+                      {speed === 'FAST' && speedCheck.allowed && (
                         <span className="absolute top-2 right-2 rounded-full bg-[#F97316] px-2 py-0.5 text-[10px] font-bold text-white">
                           Phổ biến
                         </span>
@@ -993,10 +1023,10 @@ export function HomePage() {
                         {SPEED_LABELS[speed].split(' (')[0]}
                       </div>
                       <div className="mt-1 text-lg font-extrabold text-[#0F4C81] tabular-nums">
-                        {formatVnd(quote.totalShippingFee)}
+                        {speedCheck.allowed ? formatVnd(quote.totalShippingFee) : 'Không áp dụng'}
                       </div>
                       <div className="mt-0.5 text-[11px] text-[#64748B]">
-                        {quote.etaLabel}
+                        {speedCheck.allowed ? quote.etaLabel : 'Xe tải / Van mới hỗ trợ'}
                       </div>
                     </button>
                   );
@@ -1015,7 +1045,7 @@ export function HomePage() {
                   to="/uoc-tinh-cuoc"
                   className="flex h-10 items-center justify-center rounded-xl border border-[#CBD5E1] px-4 text-xs font-semibold text-[#0F4C81] hover:bg-slate-50"
                 >
-                  3 Chiến lược FTL
+                  Bảng giá Tuyến tỉnh
                 </Link>
               </div>
             </div>
@@ -1074,6 +1104,7 @@ export function HomePage() {
                       className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
                     >
                       Mã vận đơn
+                      <RequiredMark />
                     </label>
                     <input
                       id="home-tab-waybill"
@@ -1094,6 +1125,7 @@ export function HomePage() {
                       className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
                     >
                       4 số cuối SĐT
+                      <RequiredMark />
                     </label>
                     <input
                       id="home-tab-phone4"

@@ -3,9 +3,11 @@ import { CheckCircle2, MapPin, Plus, Trash2 } from 'lucide-react';
 import { CustomerLayout } from '../../layouts/CustomerLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import { FieldError } from '../../components/ui/FieldError';
+import { RequiredMark } from '../../components/ui/FormLabel';
 import { VN_PHONE_REGEX, VN_PHONE_MESSAGE, errorInputClass } from '../../validation/schemas';
 import { AddressPinMap } from '../../components/portal/AddressPinMap';
 import { ToneBadge } from '../../components/ui/StatusBadge';
+import { ProvinceWardSlashInput } from '../../components/shared/ProvinceWardSlashInput';
 
 const GOOGLE_PLACES_MOCK = [
   { street: '144 Xuân Thủy, Dịch Vọng Hậu, Cầu Giấy, Hà Nội', ward: 'Dịch Vọng Hậu, Cầu Giấy', lat: 21.036842, lng: 105.782419, provinceId: 'prov-hn' },
@@ -43,6 +45,7 @@ export function AddressesPage() {
   const [lng, setLng] = useState(firstAddr?.lng ?? 105.782419);
   const [isDefault, setIsDefault] = useState(firstAddr?.isDefault ?? true);
   const [showSuggest, setShowSuggest] = useState(false);
+  const [locationSlashQuery, setLocationSlashQuery] = useState('');
   const [addrErrors, setAddrErrors] = useState<Record<string, string>>({});
   const [addrSubmitted, setAddrSubmitted] = useState(false);
 
@@ -215,10 +218,40 @@ export function AddressesPage() {
               <h2 className="text-xs font-bold text-[#0F4C81]">
                 Thêm / Chỉnh sửa địa chỉ chuẩn Google Places
               </h2>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                  Tìm nhanh Tỉnh/Thành phố / Phường/Xã/Thị xã
+                </label>
+                <ProvinceWardSlashInput
+                  provinces={state.provinces}
+                  hubs={state.hubs}
+                  value={locationSlashQuery}
+                  onChange={setLocationSlashQuery}
+                  onSelectSuggestion={(sug) => {
+                    setProvinceId(sug.provinceId);
+                    if (sug.ward) {
+                      setWard(sug.ward);
+                    }
+                    const matchedHub = state.hubs.find(
+                      (h) =>
+                        h.active &&
+                        h.provinceId === sug.provinceId &&
+                        (!sug.ward || h.district === sug.ward),
+                    );
+                    if (matchedHub) {
+                      setLat(matchedHub.lat);
+                      setLng(matchedHub.lng);
+                    }
+                  }}
+                  placeholder="Gõ Tỉnh/TP / Phường/Xã (VD: Hà Nội / Gia Thụy)..."
+                  inputClassName="h-9"
+                />
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                     Tên gợi nhớ / Kho
+                    <RequiredMark />
                   </label>
                   <input
                     id="addr-label"
@@ -240,6 +273,7 @@ export function AddressesPage() {
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                     Số điện thoại
+                    <RequiredMark />
                   </label>
                   <input
                     id="addr-phone"
@@ -260,7 +294,8 @@ export function AddressesPage() {
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#475569]">
-                    Mốc Tỉnh/Thành phố *
+                    Mốc Tỉnh/Thành phố
+                    <RequiredMark />
                   </label>
                   <select
                     value={provinceId}
@@ -276,7 +311,7 @@ export function AddressesPage() {
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#475569]">
-                    Quận / Phường
+                    Phường / Xã / Khu vực
                   </label>
                   <input
                     value={ward}
@@ -289,6 +324,7 @@ export function AddressesPage() {
               <div className="relative">
                 <label className="mb-1 block text-[11px] font-medium text-[#475569]">
                   Địa chỉ chi tiết (Google Places Autocomplete)
+                  <RequiredMark />
                 </label>
                 <input
                   id="addr-streetAddress"

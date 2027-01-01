@@ -4,7 +4,9 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.superfast.delivery.entity.HubEntity;
 import com.superfast.delivery.entity.NewsArticleEntity;
 import com.superfast.delivery.entity.OrderEntity;
+import com.superfast.delivery.entity.PricingRuleEntity;
 import com.superfast.delivery.entity.ProvinceEntity;
+import com.superfast.delivery.entity.SurchargeConfigEntity;
 import com.superfast.delivery.repository.OrderRepository;
 import com.superfast.delivery.repository.OrderStatusHistoryRepository;
 import com.superfast.delivery.repository.ShipmentLegRepository;
@@ -12,6 +14,7 @@ import com.superfast.delivery.repository.UserRepository;
 import com.superfast.delivery.security.UserPrincipal;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -258,31 +261,38 @@ public class LogisticsAiToolService {
                 .filter(p -> "prov-dn".equals(p.getId())).findFirst().orElse(provinces.get(1)));
 
         double safeWeight = Math.max(0.5, weightKg);
-        String zone = origin.getId().equals(dest.getId())
+        String normSpeed = (serviceSpeed == null || serviceSpeed.isBlank()) ? "STANDARD" : serviceSpeed.trim().toUpperCase();
+        String normCargo = (cargoType == null || cargoType.isBlank()) ? "NORMAL" : cargoType.trim().toUpperCase();
+        boolean sameProvince = origin.getId().equals(dest.getId());
+        String zone = sameProvince
                 ? "INTRA_PROVINCE"
-                : origin.getRegion().equals(dest.getRegion()) ? "INTRA_REGION" : "INTER_REGION";
+                : (origin.isRemote() || dest.isRemote())
+                    ? "REMOTE"
+                    : origin.getRegion().equals(dest.getRegion()) ? "INTRA_REGION" : "INTER_REGION";
+        double distKm = OrderService.estimateDistanceKm(origin, dest);
+        String suggestedVehicle = selectVehicleForOrder(safeWeight, normCargo, sameProvince, distKm, normSpeed);
+        if ("MOTORBIKE".equals(suggestedVehicle) && "ECONOMY".equals(normSpeed)) {
+            normSpeed = "STANDARD";
+        }
 
-        long base = switch (zone) {
-            case "INTRA_PROVINCE" -> 22_000L;
-            case "INTRA_REGION" -> 42_000L;
-            default -> 65_000L;
-        };
-        double speedMul = switch (serviceSpeed.toUpperCase()) {
-            case "EXPRESS" -> 1.8;
-            case "FAST" -> 1.3;
-            case "ECONOMY" -> 0.8;
-            default -> 1.0;
-        };
-        long cargoExtra = switch (cargoType.toUpperCase()) {
-            case "FRAGILE" -> 20_000L;
-            case "COLD_CHAIN" -> 55_000L;
-            case "BULKY" -> 80_000L;
-            case "HIGH_VALUE" -> 35_000L;
-            default -> 0L;
-        };
-        long subtotal = Math.round((base + Math.max(0, safeWeight - 2.0) * 8_500.0) * speedMul) + cargoExtra;
-        long totalFee = Math.round(subtotal * 1.05); // +5% fuel surcharge
-        String suggestedVehicle = selectVehicleForOrder(safeWeight, cargoType);
+        List<PricingRuleEntity> rules = referenceCatalogService.getAllPricingRules();
+        List<SurchargeConfigEntity> surcharges = referenceCatalogService.getAllSurcharges();
+        PricingRuleEntity mainRule = OrderService.findMatchingPricingRule(rules, "ZONE_WEIGHT", zone, suggestedVehicle, safeWeight);
+        long totalFee = OrderService.computeTotalShippingFee(
+                origin, dest, mainRule, surcharges,
+                "ZONE_WEIGHT", zone, distKm, safeWeight, normSpeed, normCargo,
+                "INDIVIDUAL", BigDecimal.ZERO, BigDecimal.ZERO);
+
+        Map<String, Object> comparisons = new LinkedHashMap<>();
+        for (String sp : List.of("EXPRESS", "FAST", "STANDARD", "ECONOMY")) {
+            if ("MOTORBIKE".equals(suggestedVehicle) && "ECONOMY".equals(sp)) {
+                continue;
+            }
+            comparisons.put(sp, OrderService.computeTotalShippingFee(
+                    origin, dest, mainRule, surcharges,
+                    "ZONE_WEIGHT", zone, distKm, safeWeight, sp, normCargo,
+                    "INDIVIDUAL", BigDecimal.ZERO, BigDecimal.ZERO));
+        }
 
         Map<String, Object> quote = new LinkedHashMap<>();
         quote.put("originProvince", origin.getName());
@@ -291,17 +301,13 @@ public class LogisticsAiToolService {
         quote.put("destProvinceId", dest.getId());
         quote.put("zoneType", zone);
         quote.put("weightKg", safeWeight);
-        quote.put("cargoType", cargoType.toUpperCase());
-        quote.put("serviceSpeed", serviceSpeed.toUpperCase());
+        quote.put("parcelTier", safeWeight < 20.0 ? "Hàng nhẹ (< 20 kg)" : "Hàng nặng (≥ 20 kg)");
+        quote.put("cargoType", normCargo);
+        quote.put("serviceSpeed", normSpeed);
         quote.put("suggestedVehicle", suggestedVehicle);
         quote.put("estimatedFeeVnd", totalFee);
-        quote.put("etaLabel", "EXPRESS".equalsIgnoreCase(serviceSpeed) ? "12–24 giờ" : "2–3 ngày");
-        quote.put("speedComparisons", Map.of(
-                "EXPRESS", Math.round((Math.round((base + Math.max(0, safeWeight - 2.0) * 8_500.0) * 1.8) + cargoExtra) * 1.05),
-                "FAST", Math.round((Math.round((base + Math.max(0, safeWeight - 2.0) * 8_500.0) * 1.3) + cargoExtra) * 1.05),
-                "STANDARD", Math.round((Math.round((base + Math.max(0, safeWeight - 2.0) * 8_500.0) * 1.0) + cargoExtra) * 1.05),
-                "ECONOMY", Math.round((Math.round((base + Math.max(0, safeWeight - 2.0) * 8_500.0) * 0.8) + cargoExtra) * 1.05)
-        ));
+        quote.put("etaLabel", "EXPRESS".equals(normSpeed) ? "12–24 giờ" : "INTRA_PROVINCE".equals(zone) ? "Trong ngày" : "2–3 ngày");
+        quote.put("speedComparisons", comparisons);
         quote.put("cacheSource", "L1 Caffeine RAM");
         return quote;
     }
@@ -315,36 +321,37 @@ public class LogisticsAiToolService {
         String cargo = (cargoType == null || cargoType.isBlank()) ? "NORMAL" : cargoType.trim().toUpperCase();
         double safeW = Math.max(0.5, weightKg);
         double volumetricW = (lengthCm > 0 && widthCm > 0 && heightCm > 0)
-                ? Math.round(((lengthCm * widthCm * heightCm) / 4000.0) * 100.0) / 100.0
+                ? Math.round(((lengthCm * widthCm * heightCm) / 5000.0) * 100.0) / 100.0
                 : 0.0;
         double chargeableW = Math.max(safeW, volumetricW);
-        boolean motorbikeBlocked = "BULKY".equals(cargo) || "COLD_CHAIN".equals(cargo) || chargeableW > 50 || lengthCm > 80;
+        boolean motorbikeBlocked = "BULKY".equals(cargo) || "COLD_CHAIN".equals(cargo)
+                || chargeableW > 50 || lengthCm > 80 || widthCm > 80 || heightCm > 80;
 
         String recommendedVehicle = selectVehicleForOrder(chargeableW, cargo);
 
         String packagingGuide = switch (cargo) {
             case "FRAGILE" -> "Hàng dễ vỡ (FRAGILE): Quấn xốp nổ tối thiểu 2–3 lớp quanh từng món, lót mút góc, dùng thùng carton 5 lớp và dán tem 'HÀNG DỄ VỠ - XIN NHẸ TAY'. Hạn chế ghép xe máy đường dài, ưu tiên Van/Tải 2T.";
             case "COLD_CHAIN" -> "Hàng đông lạnh/thực phẩm (COLD_CHAIN): Dùng thùng xốp giữ nhiệt kín kèm đá gel khô, niêm phong chống rò rỉ và ưu tiên gói Hỏa tốc/Nhanh.";
-            case "BULKY" -> "Hàng cồng kềnh (BULKY): Bắt buộc chặn Xe máy tự động; tính khối lượng quy đổi (D×R×C)/4000 và điều phối tối thiểu từ Xe Van hoặc Tải 2T trở lên.";
-            case "HIGH_VALUE" -> "Hàng giá trị cao (HIGH_VALUE): Bắt buộc nhập giá trị khai báo > 0 để kích hoạt bảo hiểm hàng hóa (0,5% phần giá trị > 3 triệu đồng), niêm phong seal + đối chiếu e-POD ảnh & GPS.";
-            default -> "Hàng thông thường (NORMAL): Đóng thùng carton vừa kích thước để tối ưu trọng lượng quy đổi và gia cố băng keo chữ H ở các mép thùng.";
+            case "BULKY" -> "Hàng cồng kềnh (BULKY): Bắt buộc chặn Xe máy tự động; tính khối lượng quy đổi (D×R×C)/5000 (GHN Hàng nhẹ <20kg / Hàng nặng ≥20kg) và điều phối tối thiểu từ Xe Van hoặc Tải 2T trở lên.";
+            case "HIGH_VALUE" -> "Hàng giá trị cao (HIGH_VALUE): Miễn phí khai giá ≤ 1 triệu đồng; > 1 triệu áp dụng bảo hiểm 0,5% (tối thiểu 15.000đ), niêm phong seal + đối chiếu e-POD ảnh & GPS.";
+            default -> "Hàng thông thường (NORMAL): Đóng thùng carton vừa kích thước để tối ưu trọng lượng quy đổi /5000 và gia cố băng keo chữ H ở các mép thùng.";
         };
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("actualWeightKg", safeW);
         out.put("volumetricWeightKg", volumetricW);
         out.put("chargeableWeightKg", chargeableW);
-        out.put("volumetricFormula", "(Dài × Rộng × Cao) / 4000");
+        out.put("volumetricFormula", "(Dài × Rộng × Cao) / 5000 (bưu kiện) • / 4000 (xe tải)");
         out.put("cargoType", cargo);
         out.put("motorbikeBlocked", motorbikeBlocked);
         out.put("recommendedVehicle", recommendedVehicle);
         out.put("packagingGuide", packagingGuide);
         out.put("fleetSpecs", List.of(
-                "MOTORBIKE (≤50kg): Chặng nội thành nhỏ gọn; tự động chặn hàng BULKY / >50kg / >80cm.",
-                "VAN (≤800kg • 5 m³): Giao nội đô giờ cấm tải linh hoạt, phù hợp hàng dễ vỡ/Shop TMĐT.",
-                "TRUCK_2T (≤2.000kg • 10 m³): Trung chuyển tỉnh lân cận & gom hàng bưu cục.",
-                "TRUCK_5T (5–10 tấn • 22 m³): Đường dài cao tốc Bắc – Nam (CT01).",
-                "TRUCK_CONTAINER (≤28 tấn • 65 m³): Thuê nguyên chuyến FTL, hàng công nghiệp/pallet số lượng lớn."
+                "MOTORBIKE (≤50kg • nội tỉnh ≤ 20 km): Chỉ áp dụng 3 gói Chuẩn / Nhanh / Hỏa tốc (không hỗ trợ Tiết kiệm & nguyên chuyến); tự động chặn BULKY / COLD_CHAIN / >50kg / >80cm.",
+                "VAN (≤800kg • 5 m³): Giao nội đô và liên tỉnh nhẹ linh hoạt, phù hợp hàng dễ vỡ/Shop TMĐT.",
+                "TRUCK_2T (≤2.000kg • 10 m³): Trung chuyển liên tỉnh & thuê nguyên chuyến (bảng giá Vận Tải Lưu Lê).",
+                "TRUCK_5T (5–10 tấn • 22 m³): Đường dài cao tốc Bắc – Nam cố định tuyến (Vận Tải Lưu Lê).",
+                "TRUCK_CONTAINER (≤28 tấn • 65 m³): Thuê nguyên chuyến FTL Bắc – Nam 30tr–36tr/chuyến."
         ));
         return out;
     }
@@ -356,7 +363,7 @@ public class LogisticsAiToolService {
             guides.add("Hạng Khách hàng: INDIVIDUAL Cá nhân (0%), SHOP TMĐT (chiết khấu 8% tự động), ENTERPRISE B2B (chiết khấu 15% + hạn mức công nợ MONTHLY_DEBT thanh toán theo kỳ qua VNPay/MoMo HMAC-SHA512).");
         }
         if (t.isBlank() || t.contains("cod") || t.contains("doi soat") || t.contains("bao hiem") || t.contains("phi") || t.contains("shop") || t.contains("chinh sach")) {
-            guides.add("COD & Bảo hiểm: Thu hộ COD tối đa 100.000.000đ/đơn (phí thu hộ 1%). Tiền COD sau khi phát thành công (DELIVERED) được chốt phiên và chuyển khoản ngân hàng minh bạch; hàng khai giá > 3 triệu áp dụng bảo hiểm 0,5%.");
+            guides.add("COD & Bảo hiểm: Thu hộ COD tối đa 100.000.000đ/đơn (phí thu hộ 1%). Hàng nhẹ (< 20 kg) đồng giá từ 15.500đ, quy đổi (D×R×C)/5000; Hàng nặng (≥ 20 kg) 4.000đ/kg 20 kg đầu + 3.500đ/kg từ kg 21. Miễn phí khai giá ≤ 1 triệu (> 1 triệu thu 0,5%).");
         }
         if (t.isBlank() || t.contains("sua") || t.contains("huy") || t.contains("hoan") || t.contains("that bai") || t.contains("fr-09")) {
             guides.add("Sửa/Hủy & Giao lại: Cho phép sửa địa chỉ/hủy đơn ở trạng thái CREATED và PICKUP_REQUESTED (FR-09), khóa khi đã lấy hàng. Khi giao thất bại (DELIVERY_FAILED), hỗ trợ hẹn giao lại tối đa 3 lần trước khi chuyển luồng hoàn (RETURNING/RETURNED).");
@@ -368,7 +375,7 @@ public class LogisticsAiToolService {
             guides.add("Tài khoản & Hỗ trợ: Khách hàng tự đăng ký kích hoạt dùng ngay; Tài xế (DRIVER) & Nhân viên Kho (OPERATIONS_STAFF) đăng ký xong ở trạng thái PENDING_APPROVAL chờ Admin duyệt. Hotline 24/7: 0368318206 • Email: cskhsfdk6@gmail.com.");
         }
         if (guides.isEmpty()) {
-            guides.add("Chính sách tổng quát: Super Fast Delivery hỗ trợ 63 Tỉnh/TP, 4 gói tốc độ (Hỏa tốc 12–24h, Nhanh, Chuẩn, Tiết kiệm), 3 mô hình tính cước (ZONE_WEIGHT, DISTANCE_TIER, TRUCK_CHARTER) và theo dõi e-POD theo thời gian thực. Hotline: 0368318206.");
+            guides.add("Chính sách tổng quát: Super Fast Delivery hỗ trợ 34 Tỉnh/TP (25 Tỉnh, 9 Thành phố trực thuộc TW, bỏ cấp huyện về Phường/Xã), 4 gói tốc độ (Hỏa tốc 12–24h, Nhanh, Chuẩn, Tiết kiệm), 3 mô hình tính cước (ZONE_WEIGHT, DISTANCE_TIER, TRUCK_CHARTER) và theo dõi e-POD theo thời gian thực. Hotline: 0368318206.");
         }
         return Map.of(
                 "topic", topic == null || topic.isBlank() ? "ALL_POLICIES" : topic,
@@ -547,7 +554,9 @@ public class LogisticsAiToolService {
         boolean hasProvinceMention = !mentioned.isEmpty();
         boolean hasPhone = !phone.isBlank();
         boolean hasEnoughInfo = hasPhone || hasWeight || hasStreetAddress || hasReceiverName || hasCodOrDeposit || mentioned.size() >= 2;
-        String vehicleType = selectVehicleForOrder(weightKg, cargoType);
+        boolean sameProv = origin.getId().equals(dest.getId());
+        String vehicleType = selectVehicleForOrder(
+                weightKg, cargoType, sameProv, OrderService.estimateDistanceKm(origin, dest), speed);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("originProvinceId", origin.getId());
@@ -601,10 +610,24 @@ public class LogisticsAiToolService {
     }
 
     public static String selectVehicleForOrder(double weightKg, String cargoType) {
+        return selectVehicleForOrder(weightKg, cargoType, false, 100.0, "STANDARD");
+    }
+
+    public static String selectVehicleForOrder(
+            double weightKg,
+            String cargoType,
+            boolean sameProvince,
+            double distanceKm,
+            String serviceSpeed) {
         if (weightKg > 10_000) return "TRUCK_CONTAINER";
         if (weightKg > 2_000) return "TRUCK_5T";
         if (weightKg > 800) return "TRUCK_2T";
-        if ("BULKY".equalsIgnoreCase(cargoType) || "COLD_CHAIN".equalsIgnoreCase(cargoType) || weightKg > 30) {
+        if (!sameProvince
+                || distanceKm > 20.0
+                || "BULKY".equalsIgnoreCase(cargoType)
+                || "COLD_CHAIN".equalsIgnoreCase(cargoType)
+                || "ECONOMY".equalsIgnoreCase(serviceSpeed)
+                || weightKg > 30) {
             return "VAN";
         }
         return "MOTORBIKE";
@@ -671,6 +694,10 @@ public class LogisticsAiToolService {
         }
         if (mentioned.size() == 1) {
             ProvinceEntity single = mentioned.get(0);
+            boolean looksIntraCity = Pattern.compile("\\b(?:noi thanh|noi tinh|cung tinh)\\b").matcher(norm).find();
+            if (looksIntraCity) {
+                return new RouteResolution(single, single, mentioned);
+            }
             boolean looksDestOnly = Pattern.compile("\\b(?:vao|den|toi|giao di|gui di|nhan o|nhan tai)\\b").matcher(norm).find()
                     && !Pattern.compile("\\b(?:tu|di tu|gui tu)\\b").matcher(norm).find();
             if (looksDestOnly) {

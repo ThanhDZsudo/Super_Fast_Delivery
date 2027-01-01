@@ -167,7 +167,7 @@ public class DynamicRedisCacheService {
         return Map.of(
                 "l1Ram", Map.of(
                         "engine", "Caffeine JVM RAM (Static Master Data)",
-                        "datasets", java.util.List.of("63 Tỉnh/TP", "139+ Kho/Bưu cục", "Bảng giá 3 chiến lược", "Phụ phí", "Cấu hình AI", "Banner Trang chủ", "Tin tức Logistics"),
+                        "datasets", java.util.List.of("34 Tỉnh/TP (9 TP TW, 25 Tỉnh)", "198+ Kho/Bưu cục Thực tế", "Bảng giá 3 chiến lược", "Phụ phí", "Cấu hình AI", "Banner Trang chủ", "Tin tức Logistics"),
                         "totalEntries", l1TotalSize,
                         "hits", l1TotalHits,
                         "misses", l1TotalMisses,

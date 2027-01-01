@@ -428,15 +428,15 @@ describe('Automated E2E Business Workflows (All 5 Portals + AI + Security)', () 
       ...aiOpts,
       history: [{ role: 'user', content: 'tuyến hà nội đến hồ chí minh' }],
     });
-    expect(corrected.reply).toContain('Bình Thuận');
+    expect(corrected.reply).toContain('Lâm Đồng');
 
-    // 3. Multi-line deposit order keeps COD=0 & resolves Phan Thiết -> Bình Thuận cleanly
+    // 3. Multi-line deposit order keeps COD=0 & resolves Phan Thiết -> Lâm Đồng cleanly
     const multi = runOfflineAiChatFallback(
       'đơn từ Hà Nội đến Phan Thiến\nkhách nhận có số điện thoại 0827523505\nđịa chỉ nhận là trung tâm bưu cục của Phan Thiết\nHàng hóa 200kg\ngia hàng chuẩn\ncọc trước 2 triệu',
       aiOpts,
     );
     expect(multi.extractedOrder).not.toBeNull();
-    expect(multi.extractedOrder?.destProvinceId).toBe('prov-bth');
+    expect(multi.extractedOrder?.destProvinceId).toBe('prov-ld');
     expect(multi.extractedOrder?.codAmount).toBe(0);
     expect(multi.extractedOrder?.depositAmount).toBe(2_000_000);
     expect(multi.extractedOrder?.cargoType).toBe('NORMAL');

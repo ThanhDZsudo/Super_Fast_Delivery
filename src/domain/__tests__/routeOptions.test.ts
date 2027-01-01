@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { PROVINCES_63 } from '../../data/provinces63';
+import { PROVINCES_34 } from '../../data/provinces34';
 import { buildVietnamCorridorPolyline } from '../../data/vietnamMapGeo';
 import { generateAlternativeRoutes } from '../routeOptions';
 
 describe('Driver Self-Selected Alternative Road Routes', () => {
-  const haNoi = PROVINCES_63.find((p) => p.code === 'HN')!;
-  const daNang = PROVINCES_63.find((p) => p.code === 'DN')!;
-  const dongThap = PROVINCES_63.find((p) => p.name.includes('Đồng Tháp'))!;
+  const haNoi = PROVINCES_34.find((p) => p.code === 'HN')!;
+  const daNang = PROVINCES_34.find((p) => p.code === 'DN')!;
+  const dongThap = PROVINCES_34.find((p) => p.name.includes('Đồng Tháp'))!;
 
   it('hugs the Vietnamese S-curve corridor along CT01/QL1A instead of flying straight over Laos/Cambodia', () => {
     const line = buildVietnamCorridorPolyline(

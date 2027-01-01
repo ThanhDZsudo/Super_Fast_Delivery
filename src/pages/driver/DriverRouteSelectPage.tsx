@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Lock,
   Navigation,
   Route as RouteIcon,
@@ -14,8 +15,8 @@ import { generateAlternativeRoutes } from '../../domain/routeOptions';
 import { VEHICLE_LABELS } from '../../domain/pricing';
 import { formatVnd } from '../../utils/format';
 import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
-import { ToneBadge } from '../../components/ui/StatusBadge';
 import { useRealRoadRouteOptions } from '../../hooks/useRealRoadRoutes';
+import { ToneBadge } from '../../components/ui/StatusBadge';
 
 export function DriverRouteSelectPage() {
   const { legId } = useParams();
@@ -40,6 +41,12 @@ export function DriverRouteSelectPage() {
   }, [originProv, destProv]);
 
   const routes = useRealRoadRouteOptions(baseRoutes);
+
+  const googleMapsUrl = useMemo(() => {
+    const originQuery = encodeURIComponent(leg?.fromLabel || originProv.name);
+    const destQuery = encodeURIComponent(leg?.toLabel || destProv.name);
+    return `https://www.google.com/maps/dir/?api=1&origin=${originQuery}&destination=${destQuery}&travelmode=driving`;
+  }, [leg?.fromLabel, leg?.toLabel, originProv.name, destProv.name]);
 
   const [selectedRouteId, setSelectedRouteId] = useState<string>(
     routes[0]?.id ?? 'rt-1',
@@ -205,13 +212,21 @@ export function DriverRouteSelectPage() {
             </button>
           </aside>
 
-          {/* RIGHT 62%: Full Height Interactive Corridor Map */}
-          <section className="relative flex flex-col lg:col-span-7">
-            <div className="mb-2 flex items-center justify-between rounded-xl border border-[#FDBA74] bg-[#FFF7ED] px-4 py-2 text-xs font-bold text-[#C2410C]">
+          {/* RIGHT 62%: Stylized Progress Track + External Google Maps Freedom */}
+          <section className="relative flex flex-col gap-3 lg:col-span-7">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FDBA74] bg-[#FFF7ED] px-4 py-2.5 text-xs font-bold text-[#C2410C]">
               <span>
                 Tự chọn tuyến phù hợp mặt đường — Cước khách không đổi
               </span>
-              <span>Bấm trực tiếp vào đường nét trên bản đồ để xem thử</span>
+              <a
+                href={googleMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F4C81] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#0B3A63]"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Mở chỉ đường Google Maps
+              </a>
             </div>
             <div className="flex-1">
               <VietnamCorridorMap

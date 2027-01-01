@@ -17,18 +17,18 @@ describe('GHN-Style Vietnam Hub Filter & BBox Validation', () => {
     expect(matched.some((h) => h.id === 'bc-hn-cg')).toBe(true);
   });
 
-  it('cascades districts per selected province and filters accurately', () => {
+  it('cascades wards/areas per selected province and filters accurately', () => {
     const districts = extractDistrictsForProvince(INITIAL_HUBS, 'prov-hn');
-    expect(districts).toContain('Quận Cầu Giấy');
-    expect(districts).toContain('Quận Đống Đa');
+    expect(districts).toContain('Phường Dịch Vọng Hậu');
+    expect(districts).toContain('Phường Hoàn Kiếm');
 
     const cauGiayOnly = filterHubs(INITIAL_HUBS, {
       query: '',
       provinceId: 'prov-hn',
-      district: 'Quận Cầu Giấy',
+      district: 'Phường Dịch Vọng Hậu',
     });
     expect(cauGiayOnly.length).toBeGreaterThanOrEqual(1);
-    expect(cauGiayOnly.every((h) => h.provinceId === 'prov-hn' && h.district === 'Quận Cầu Giấy')).toBe(true);
+    expect(cauGiayOnly.every((h) => h.provinceId === 'prov-hn' && h.district === 'Phường Dịch Vọng Hậu')).toBe(true);
   });
 
   it('validates Vietnam GPS bbox strictly (8..24 lat, 102..110 lng) and sorts nearest hubs', () => {
@@ -39,5 +39,24 @@ describe('GHN-Style Vietnam Hub Filter & BBox Validation', () => {
     expect(nearest).toHaveLength(5);
     expect(nearest[0].hub.id).toBe('bc-hn-cg');
     expect(nearest[0].distanceKm).toBeLessThanOrEqual(nearest[1].distanceKm);
+  });
+
+  it('filters hubs cleanly using unified "Tỉnh/TP / Phường/Xã" slash syntax including 63->34 aliases', () => {
+    const hnGiaThuy = filterHubs(INITIAL_HUBS, {
+      query: 'Hà Nội / Gia Thụy',
+      provinceId: 'ALL',
+      district: 'ALL',
+    });
+    expect(hnGiaThuy.length).toBeGreaterThanOrEqual(1);
+    expect(hnGiaThuy.every((h) => h.provinceId === 'prov-hn')).toBe(true);
+    expect(hnGiaThuy.some((h) => h.district === 'Phường Gia Thụy')).toBe(true);
+
+    const phanThietAlias = filterHubs(INITIAL_HUBS, {
+      query: 'Bình Thuận / Phan Thiết',
+      provinceId: 'ALL',
+      district: 'ALL',
+    });
+    expect(phanThietAlias.length).toBeGreaterThanOrEqual(1);
+    expect(phanThietAlias.every((h) => h.provinceId === 'prov-ld')).toBe(true);
   });
 });

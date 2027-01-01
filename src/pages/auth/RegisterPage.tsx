@@ -16,6 +16,7 @@ import type { CustomerTier, RoadVehicleType } from '../../types/domain';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import { BrandLogo } from '../../components/ui/BrandLogo';
 import { FieldError } from '../../components/ui/FieldError';
+import { RequiredMark } from '../../components/ui/FormLabel';
 import { ThemeToggle } from '../../components/ui/ThemeToggle';
 import {
   errorInputClass,
@@ -322,6 +323,7 @@ export function RegisterPage() {
                     className="mb-1 block text-xs font-medium text-[#475569]"
                   >
                     Họ và tên
+                    <RequiredMark />
                   </label>
                   <input
                     id="reg-fullname"
@@ -338,6 +340,7 @@ export function RegisterPage() {
                     className="mb-1 block text-xs font-medium text-[#475569]"
                   >
                     Số điện thoại
+                    <RequiredMark />
                   </label>
                   <input
                     id="reg-phone"
@@ -354,6 +357,7 @@ export function RegisterPage() {
                     className="mb-1 block text-xs font-medium text-[#475569]"
                   >
                     Email
+                    <RequiredMark />
                   </label>
                   <input
                     id="reg-email"
@@ -372,6 +376,7 @@ export function RegisterPage() {
                       className="mb-1 block text-xs font-medium text-[#475569]"
                     >
                       Mốc Tỉnh/Thành phố hoạt động chính
+                      <RequiredMark />
                     </label>
                     <select
                       id="reg-province"
@@ -393,6 +398,7 @@ export function RegisterPage() {
                       className="mb-1 block text-xs font-medium text-[#475569]"
                     >
                       Bưu cục / Kho làm việc đăng ký
+                      <RequiredMark />
                     </label>
                     <select
                       id="reg-hub"
@@ -414,6 +420,7 @@ export function RegisterPage() {
                       className="mb-1 block text-xs font-medium text-[#475569]"
                     >
                       Phân hạng Khách hàng
+                      <RequiredMark />
                     </label>
                     <select
                       id="reg-tier"
@@ -433,6 +440,7 @@ export function RegisterPage() {
                     className="mb-1 block text-xs font-medium text-[#475569]"
                   >
                     Mật khẩu mạnh
+                    <RequiredMark />
                   </label>
                   <div className="relative">
                     <input
@@ -460,6 +468,7 @@ export function RegisterPage() {
                     className="mb-1 block text-xs font-medium text-[#475569]"
                   >
                     Xác nhận mật khẩu
+                    <RequiredMark />
                   </label>
                   <input
                     id="reg-confirm"
@@ -481,6 +490,7 @@ export function RegisterPage() {
                     className="mb-1 block text-xs font-medium text-[#475569]"
                   >
                     Tên Shop / Doanh nghiệp
+                    {customerTier === 'ENTERPRISE' && <RequiredMark />}
                   </label>
                   <input
                     id="reg-company"
@@ -497,6 +507,7 @@ export function RegisterPage() {
                       className="mb-1 block text-xs font-medium text-[#475569]"
                     >
                       Mã số thuế doanh nghiệp
+                      <RequiredMark />
                     </label>
                     <input
                       id="reg-tax"
@@ -546,6 +557,7 @@ export function RegisterPage() {
                         className="mb-1 block text-xs font-medium text-[#475569]"
                       >
                         Biển số xe (Unique)
+                        <RequiredMark />
                       </label>
                       <input
                         id="reg-plate"
@@ -561,6 +573,7 @@ export function RegisterPage() {
                         className="mb-1 block text-xs font-medium text-[#475569]"
                       >
                         Số Giấy phép lái xe (GPLX)
+                        <RequiredMark />
                       </label>
                       <input
                         id="reg-gplx"

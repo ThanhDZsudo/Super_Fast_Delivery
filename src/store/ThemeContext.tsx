@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { isOptimizationCookieAllowed } from '../utils/cookieConsentStorage';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -29,7 +30,10 @@ const ThemeContext = createContext<ThemeContextValue>({
 function resolveInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'light';
   try {
-    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    const saved = isOptimizationCookieAllowed()
+      ? window.localStorage.getItem(THEME_STORAGE_KEY) ??
+        window.sessionStorage.getItem(THEME_STORAGE_KEY)
+      : window.sessionStorage.getItem(THEME_STORAGE_KEY);
     if (saved === 'dark' || saved === 'light') {
       return saved;
     }
@@ -60,7 +64,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     applyThemeToDocument(theme);
     try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+      if (isOptimizationCookieAllowed()) {
+        window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+        window.sessionStorage.removeItem(THEME_STORAGE_KEY);
+      } else {
+        window.sessionStorage.setItem(THEME_STORAGE_KEY, theme);
+        window.localStorage.removeItem(THEME_STORAGE_KEY);
+      }
     } catch {
       // ignore storage access issues
     }

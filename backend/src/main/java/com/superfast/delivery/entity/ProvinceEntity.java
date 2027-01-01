@@ -22,6 +22,9 @@ public class ProvinceEntity {
     @Column(nullable = false, length = 24)
     private String region;
 
+    @Column(name = "unit_type", nullable = false, length = 32)
+    private String unitType = "PROVINCE";
+
     @Column(name = "center_lat", nullable = false)
     private double centerLat;
 
@@ -42,6 +45,8 @@ public class ProvinceEntity {
     public void setName(String name) { this.name = name; }
     public String getRegion() { return region; }
     public void setRegion(String region) { this.region = region; }
+    public String getUnitType() { return unitType; }
+    public void setUnitType(String unitType) { this.unitType = unitType; }
     public double getCenterLat() { return centerLat; }
     public void setCenterLat(double centerLat) { this.centerLat = centerLat; }
     public double getCenterLng() { return centerLng; }

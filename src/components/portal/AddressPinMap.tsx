@@ -27,7 +27,11 @@ export function AddressPinMap({
   };
 
   return (
-    <div className="relative flex h-full min-h-[420px] w-full flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-[#EFF6FF]">
+    <div
+      className="relative flex h-full min-h-[420px] w-full flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-[#EFF6FF] dark:border-slate-700 dark:bg-[#0B192C]"
+      data-testid="address-pin-map"
+      data-map-theme={isDark ? 'dark' : 'light'}
+    >
       <div className="absolute top-3 right-3 left-3 z-10 flex items-center justify-between gap-2 rounded-xl border border-[#E2E8F0] bg-white/95 px-3.5 py-2 shadow-sm">
         <span className="text-xs font-medium text-[#334155]">
           Bấm vào bản đồ để căn chỉnh tọa độ lấy/giao hàng chính xác

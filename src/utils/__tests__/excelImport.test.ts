@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
-import { PROVINCES_63 } from '../../data/provinces63';
+import { PROVINCES_34 } from '../../data/provinces34';
 import { createInitialSeedState } from '../../data/seed';
 import { parseAndValidateOrderRows } from '../excelImport';
 
@@ -88,7 +88,7 @@ describe('Bulk Excel/CSV Order Import Validator (UC-02, max 500 rows)', () => {
 
     const res = parseAndValidateOrderRows(
       rawRows,
-      PROVINCES_63,
+      PROVINCES_34,
       pricingRules,
       surchargeConfigs,
       'SHOP',
@@ -120,7 +120,7 @@ describe('Bulk Excel/CSV Order Import Validator (UC-02, max 500 rows)', () => {
       codAmount: 0,
     }));
     expect(() =>
-      parseAndValidateOrderRows(big, PROVINCES_63, pricingRules, surchargeConfigs, 'SHOP'),
+      parseAndValidateOrderRows(big, PROVINCES_34, pricingRules, surchargeConfigs, 'SHOP'),
     ).toThrow(/500/);
     expect(typeof XLSX.utils.json_to_sheet).toBe('function');
   });

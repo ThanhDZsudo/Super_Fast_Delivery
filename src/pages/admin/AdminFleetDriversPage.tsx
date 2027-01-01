@@ -36,6 +36,7 @@ import {
 import { ToneBadge } from '../../components/ui/StatusBadge';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { FieldError } from '../../components/ui/FieldError';
+import { RequiredMark } from '../../components/ui/FormLabel';
 import { PageLoadingScreen } from '../../components/ui/PageLoadingScreen';
 import { getAuthToken } from '../../services/apiClient';
 import {
@@ -1293,6 +1294,7 @@ export function AdminFleetDriversPage() {
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#0F172A]">
                   Lý do khóa / từ chối (Bắt buộc)
+                  <RequiredMark />
                 </label>
                 <textarea
                   rows={3}
@@ -1342,6 +1344,7 @@ export function AdminFleetDriversPage() {
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#475569]">
                   Vai trò cấp phát
+                  <RequiredMark />
                 </label>
                 <select
                   {...internalForm.register('role')}
@@ -1360,6 +1363,7 @@ export function AdminFleetDriversPage() {
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#475569]">
                     Họ và tên
+                    <RequiredMark />
                   </label>
                   <input
                     {...internalForm.register('fullName')}
@@ -1370,6 +1374,7 @@ export function AdminFleetDriversPage() {
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#475569]">
                     Số điện thoại
+                    <RequiredMark />
                   </label>
                   <input
                     {...internalForm.register('phone')}
@@ -1383,6 +1388,7 @@ export function AdminFleetDriversPage() {
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#475569]">
                     Email
+                    <RequiredMark />
                   </label>
                   <input
                     {...internalForm.register('email')}
@@ -1393,6 +1399,7 @@ export function AdminFleetDriversPage() {
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#475569]">
                     Mật khẩu khởi tạo (bắt buộc đổi lần đầu)
+                    <RequiredMark />
                   </label>
                   <input
                     type="password"
@@ -1408,6 +1415,7 @@ export function AdminFleetDriversPage() {
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-[#475569]">
                       Loại xe
+                      <RequiredMark />
                     </label>
                     <select
                       {...internalForm.register('vehicleType')}
@@ -1423,6 +1431,7 @@ export function AdminFleetDriversPage() {
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-[#475569]">
                       Tỉnh/TP trực thuộc
+                      <RequiredMark />
                     </label>
                     <select
                       {...internalForm.register('homeProvinceId')}
@@ -1438,6 +1447,7 @@ export function AdminFleetDriversPage() {
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-[#475569]">
                       Biển số xe
+                      <RequiredMark />
                     </label>
                     <input
                       placeholder="29H-901.22"
@@ -1449,6 +1459,7 @@ export function AdminFleetDriversPage() {
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-[#475569]">
                       Số GPLX
+                      <RequiredMark />
                     </label>
                     <input
                       placeholder="010198007788"
@@ -1462,6 +1473,7 @@ export function AdminFleetDriversPage() {
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#475569]">
                     Kho / Bưu cục trực thuộc
+                    <RequiredMark />
                   </label>
                   <select
                     {...internalForm.register('assignedHubId')}
@@ -1518,6 +1530,7 @@ export function AdminFleetDriversPage() {
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#475569]">
                     Họ và tên
+                    <RequiredMark />
                   </label>
                   <input
                     {...subAdminForm.register('fullName')}
@@ -1528,6 +1541,7 @@ export function AdminFleetDriversPage() {
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#475569]">
                     Số điện thoại
+                    <RequiredMark />
                   </label>
                   <input
                     {...subAdminForm.register('phone')}
@@ -1541,6 +1555,7 @@ export function AdminFleetDriversPage() {
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#475569]">
                     Email
+                    <RequiredMark />
                   </label>
                   <input
                     {...subAdminForm.register('email')}
@@ -1551,6 +1566,7 @@ export function AdminFleetDriversPage() {
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#475569]">
                     Mật khẩu tạm
+                    <RequiredMark />
                   </label>
                   <input
                     type="password"
@@ -1564,6 +1580,7 @@ export function AdminFleetDriversPage() {
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#475569]">
                   Phạm vi Miền quản lý
+                  <RequiredMark />
                 </label>
                 <select
                   {...subAdminForm.register('managedRegion')}
@@ -1580,6 +1597,7 @@ export function AdminFleetDriversPage() {
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-[#475569]">
                   Cấp quyền chức năng (Permissions)
+                  <RequiredMark />
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   {ADMIN_PERMISSION_OPTIONS.map((opt) => {

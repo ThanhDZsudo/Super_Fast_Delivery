@@ -11,6 +11,7 @@ import {
   type ChangePasswordFormValues,
 } from '../../validation/schemas';
 import { FieldError } from '../ui/FieldError';
+import { RequiredMark } from '../ui/FormLabel';
 
 function ForcedChangePasswordGate() {
   const { currentUser, changePasswordAsync, logout } = useOmniLogiXStore();
@@ -74,6 +75,7 @@ function ForcedChangePasswordGate() {
               className="mb-1 block text-xs font-semibold text-[#0F172A]"
             >
               Mật khẩu tạm thời hiện tại
+              <RequiredMark />
             </label>
             <div className="relative">
               <input
@@ -100,6 +102,7 @@ function ForcedChangePasswordGate() {
               className="mb-1 block text-xs font-semibold text-[#0F172A]"
             >
               Mật khẩu mới
+              <RequiredMark />
             </label>
             <input
               id="force-new-pwd"
@@ -116,6 +119,7 @@ function ForcedChangePasswordGate() {
               className="mb-1 block text-xs font-semibold text-[#0F172A]"
             >
               Xác nhận mật khẩu mới
+              <RequiredMark />
             </label>
             <input
               id="force-confirm-pwd"

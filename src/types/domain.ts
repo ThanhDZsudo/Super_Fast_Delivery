@@ -70,6 +70,7 @@ export interface Province {
   code: string;
   name: string;
   region: Region;
+  unitType?: 'CITY' | 'PROVINCE';
   centerLat: number;
   centerLng: number;
   isRemote: boolean;
@@ -402,6 +403,7 @@ export interface QuoteInput {
   codAmount: number;
   extraStops?: number;
   charterTrips?: number;
+  deliveryDistanceKm?: number;
 }
 
 export interface QuoteBreakdown {
@@ -409,6 +411,9 @@ export interface QuoteBreakdown {
   standardDistanceKm: number;
   chargeableWeightKg: number;
   volumetricWeightKg: number;
+  volumetricDivisor?: number;
+  parcelTier?: 'LIGHT' | 'HEAVY';
+  parcelTierLabel?: string;
   baseFreightFee: number;
   speedMultiplier: number;
   speedSurcharge: number;

@@ -228,7 +228,7 @@ export function AdminAiSettingsPage() {
           <KpiCard
             title="L1 Cache trên RAM (Caffeine)"
             value={`${telemetry?.l1Ram.totalEntries ?? 5} nhóm`}
-            subtitle={`63 Tỉnh, Kho, Bảng giá • Hits: ${telemetry?.l1Ram.hits ?? 0}`}
+            subtitle={`34 Tỉnh/TP, Kho thực tế, Bảng giá • Hits: ${telemetry?.l1Ram.hits ?? 0}`}
             accent="navy"
             icon={<Cpu className="h-4 w-4 text-[#0F4C81]" />}
           />
@@ -410,8 +410,8 @@ export function AdminAiSettingsPage() {
                     Truy xuất &lt; 1ms trực tiếp từ JVM RAM:
                   </p>
                   <ul className="mt-2 list-disc space-y-1 pl-4 text-[#334155]">
-                    <li>63 Mốc Tỉnh/Thành phố (`provinces_ram`)</li>
-                    <li>139+ Kho &amp; Bưu cục (`hubs_ram`)</li>
+                    <li>34 Mốc Tỉnh/Thành phố (`provinces_ram` — 9 TP TW, 25 Tỉnh)</li>
+                    <li>192+ Kho &amp; Bưu cục thực tế (`hubs_ram`)</li>
                     <li>Bảng giá 3 chiến lược (`pricing_rules_ram`)</li>
                     <li>Cấu hình phụ phí (`surcharges_ram`)</li>
                     <li>Cấu hình AI &amp; Model (`ai_config_ram`)</li>

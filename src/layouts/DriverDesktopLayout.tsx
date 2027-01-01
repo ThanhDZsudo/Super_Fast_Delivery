@@ -64,7 +64,7 @@ export function DriverDesktopLayout({ children }: { children: ReactNode }) {
         <footer className="flex items-center justify-between border-t border-[#E2E8F0] bg-white px-6 py-2 text-xs text-[#64748B]">
           <span className="inline-flex items-center gap-1.5">
             <PhoneCall className="h-3.5 w-3.5 text-[#0F4C81]" />
-            Tổng đài Điều phối 24/7 — Hotline: <strong>1900 6868</strong>
+            Tổng đài Điều phối 24/7 — Hotline: <strong>0368318206</strong>
           </span>
           <span>Tự động đồng bộ GPS &amp; Route đã chọn lên tracking</span>
         </footer>

@@ -27,6 +27,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -108,7 +109,7 @@ public class B2b2cRelayService {
 
     @Transactional
     public Map<String, Object> originApprove(UserPrincipal actor, String orderId, String driver1Id) {
-        OrderEntity ord = loadOrderOrThrow(orderId);
+        OrderEntity ord = loadOrderForUpdate(orderId);
         if (ord.getB2b2cStage() != null && !"SUBMITTED_TO_ORIGIN_HUB".equals(ord.getB2b2cStage())) {
             throw new ApiExceptions.BadRequestException("Đơn hàng không ở trạng thái chờ Kho gốc duyệt.");
         }
@@ -118,7 +119,7 @@ public class B2b2cRelayService {
         ord.setStatus("PICKUP_REQUESTED");
         ord.setB2b2cStage("ORIGIN_HUB_APPROVED");
         ord.setUpdatedAt(now);
-        orderRepository.save(ord);
+        orderRepository.saveAndFlush(ord);
 
         List<ShipmentLegEntity> legs = legRepository.findAllByOrderIdOrderByLegSequenceAsc(ord.getId());
         ShipmentLegEntity leg1 = legs.stream()
@@ -146,7 +147,7 @@ public class B2b2cRelayService {
         } else {
             leg1.setStatus("PENDING");
         }
-        legRepository.save(leg1);
+        legRepository.saveAndFlush(leg1);
 
         appendHistory(ord.getId(), "PICKUP_REQUESTED",
                 "Kho gốc đã duyệt đơn & đẩy Chặng 1 cho Tài xế",
@@ -161,12 +162,20 @@ public class B2b2cRelayService {
 
     @Transactional
     public Map<String, Object> acceptLeg(UserPrincipal driver, String legId) {
-        ShipmentLegEntity leg = legRepository.findById(legId)
+        String orderId = legRepository.findOrderIdById(legId)
                 .orElseThrow(() -> new ApiExceptions.BadRequestException("Không tìm thấy chặng vận chuyển: " + legId));
-        if ("COMPLETED".equals(leg.getStatus())) {
-            throw new ApiExceptions.BadRequestException("Chặng vận chuyển này đã hoàn thành trước đó.");
+        // Lock strictly in canonical order Order -> ShipmentLeg to prevent AB-BA deadlocks
+        OrderEntity ord = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new ApiExceptions.BadRequestException("Không tìm thấy vận đơn: " + orderId));
+        ShipmentLegEntity leg = legRepository.findByIdForUpdate(legId)
+                .orElseThrow(() -> new ApiExceptions.BadRequestException("Không tìm thấy chặng vận chuyển: " + legId));
+
+        if ((leg.getAcceptedAt() != null && !leg.getAcceptedAt().isBlank())
+                || "IN_PROGRESS".equals(leg.getStatus())
+                || "COMPLETED".equals(leg.getStatus())) {
+            throw new ApiExceptions.ConflictException(
+                    "Chặng vận chuyển này đã có tài xế khác nhận hoặc đang thực hiện.");
         }
-        OrderEntity ord = loadOrderOrThrow(leg.getOrderId());
 
         String driverProfileId = driverProfileRepository.findByUserId(driver.getId())
                 .map(DriverProfileEntity::getId)
@@ -184,12 +193,12 @@ public class B2b2cRelayService {
         leg.setDriverId(driverProfileId);
         leg.setAcceptedAt(now);
         leg.setStatus("IN_PROGRESS");
-        legRepository.save(leg);
+        legRepository.saveAndFlush(leg);
 
         if ("FIRST_MILE".equals(leg.getLegType())) {
             ord.setB2b2cStage("LEG1_DRIVER_ACCEPTED");
             ord.setUpdatedAt(now);
-            orderRepository.save(ord);
+            orderRepository.saveAndFlush(ord);
         }
 
         appendHistory(ord.getId(), ord.getStatus(),
@@ -202,11 +211,12 @@ public class B2b2cRelayService {
 
     @Transactional
     public Map<String, Object> pickupFromShop(UserPrincipal driver, String orderId) {
-        OrderEntity ord = loadOrderOrThrow(orderId);
+        OrderEntity ord = loadOrderForUpdate(orderId);
         ShipmentLegEntity leg1 = legRepository.findAllByOrderIdOrderByLegSequenceAsc(ord.getId()).stream()
                 .filter(l -> "FIRST_MILE".equals(l.getLegType()) || l.getLegSequence() == 1)
                 .findFirst()
                 .orElseThrow(() -> new ApiExceptions.BadRequestException("Chưa có Chặng 1 (FIRST_MILE) để lấy hàng."));
+        leg1 = legRepository.findByIdForUpdate(leg1.getId()).orElse(leg1);
 
         if (leg1.getAcceptedAt() == null || leg1.getAcceptedAt().isBlank()) {
             throw new ApiExceptions.BadRequestException("Tài xế Chặng 1 phải xác nhận nhận đơn trước khi lấy hàng từ Shop.");
@@ -216,7 +226,7 @@ public class B2b2cRelayService {
         ord.setStatus("PICKED_UP");
         ord.setB2b2cStage("LEG1_PICKED_UP_FROM_SHOP");
         ord.setUpdatedAt(now);
-        orderRepository.save(ord);
+        orderRepository.saveAndFlush(ord);
 
         appendHistory(ord.getId(), "PICKED_UP",
                 "Tài xế đã nhận hàng tại Shop (PICKED_UP)",
@@ -231,9 +241,12 @@ public class B2b2cRelayService {
             UserPrincipal staff,
             String orderId,
             B2b2cDtos.OriginInspectRequest req) {
-        OrderEntity ord = loadOrderOrThrow(orderId);
+        OrderEntity ord = loadOrderForUpdate(orderId);
         if (!"LEG1_PICKED_UP_FROM_SHOP".equals(ord.getB2b2cStage()) && !"PICKED_UP".equals(ord.getStatus())) {
             throw new ApiExceptions.BadRequestException("Đơn hàng chưa được Tài xế lấy từ Shop về Kho gốc.");
+        }
+        if (ord.isOriginStocked()) {
+            throw new ApiExceptions.ConflictException("Đơn hàng đã được nhập kho gốc trước đó.");
         }
         if (!req.passed()) {
             throw new ApiExceptions.BadRequestException(
@@ -242,21 +255,23 @@ public class B2b2cRelayService {
             );
         }
 
-        HubEntity originHub = resolveOrAssignOriginHub(ord);
+        // Lock strictly in canonical order Order -> ShipmentLeg -> Hub
+        for (ShipmentLegEntity l : legRepository.findAllByOrderIdOrderByLegSequenceAsc(ord.getId())) {
+            if ("FIRST_MILE".equals(l.getLegType()) || l.getLegSequence() == 1) {
+                ShipmentLegEntity lockedLeg = legRepository.findByIdForUpdate(l.getId()).orElse(l);
+                lockedLeg.setStatus("COMPLETED");
+                legRepository.saveAndFlush(lockedLeg);
+            }
+        }
+
+        HubEntity originHub = resolveOrAssignOriginHubForUpdate(ord);
         String now = nowIso();
         String finalStamp = (req.stampCode() != null && !req.stampCode().isBlank())
                 ? req.stampCode().trim().toUpperCase()
                 : "TEM-" + originHub.getHubCode() + "-" + ord.getWaybillCode().replace("SFD-", "");
 
-        legRepository.findAllByOrderIdOrderByLegSequenceAsc(ord.getId()).stream()
-                .filter(l -> "FIRST_MILE".equals(l.getLegType()) || l.getLegSequence() == 1)
-                .forEach(l -> {
-                    l.setStatus("COMPLETED");
-                    legRepository.save(l);
-                });
-
         originHub.setStockCount(originHub.getStockCount() + 1);
-        hubRepository.save(originHub);
+        hubRepository.saveAndFlush(originHub);
 
         ord.setStampCode(finalStamp);
         ord.setOriginInspectedAt(now);
@@ -264,7 +279,7 @@ public class B2b2cRelayService {
         ord.setStatus("IN_ORIGIN_HUB");
         ord.setB2b2cStage("ORIGIN_HUB_INSPECTED_STAMPED");
         ord.setUpdatedAt(now);
-        orderRepository.save(ord);
+        orderRepository.saveAndFlush(ord);
 
         appendHistory(ord.getId(), "IN_ORIGIN_HUB",
                 "Kho gốc đã kiểm tra, dán tem & nhập kho (+1)",
@@ -287,16 +302,17 @@ public class B2b2cRelayService {
             UserPrincipal staff,
             String orderId,
             B2b2cDtos.OriginDispatchDestRequest req) {
-        OrderEntity ord = loadOrderOrThrow(orderId);
+        OrderEntity ord = loadOrderForUpdate(orderId);
         if (!ord.isOriginStocked()
                 || ord.getStampCode() == null
                 || ord.getStampCode().isBlank()
-                || !"ORIGIN_HUB_INSPECTED_STAMPED".equals(ord.getB2b2cStage())) {
+                || !"ORIGIN_HUB_INSPECTED_STAMPED".equals(ord.getB2b2cStage())
+                || (ord.getOriginDeductedAt() != null && !ord.getOriginDeductedAt().isBlank())) {
             throw new ApiExceptions.BadRequestException(
                     "Không thể trừ kho xuất chuyến: đơn chưa được kiểm tra/dán tem hoặc đã trừ kho gốc trước đó.");
         }
 
-        HubEntity originHub = resolveOrAssignOriginHub(ord);
+        HubEntity originHub = resolveOrAssignOriginHubForUpdate(ord);
         if (originHub.getStockCount() < 1) {
             throw new ApiExceptions.BadRequestException("Tồn kho tại Kho gốc không đủ để xuất trừ kho.");
         }
@@ -305,14 +321,14 @@ public class B2b2cRelayService {
 
         String now = nowIso();
         originHub.setStockCount(originHub.getStockCount() - 1);
-        hubRepository.save(originHub);
+        hubRepository.saveAndFlush(originHub);
 
         ord.setDestHubId(destHub.getId());
         ord.setOriginStocked(false);
         ord.setOriginDeductedAt(now);
         ord.setB2b2cStage("ORIGIN_DISPATCHED_DEDUCTED");
         ord.setUpdatedAt(now);
-        orderRepository.save(ord);
+        orderRepository.saveAndFlush(ord);
 
         ShipmentLegEntity leg2 = new ShipmentLegEntity();
         leg2.setId("leg-" + UUID.randomUUID().toString().substring(0, 8));
@@ -332,7 +348,7 @@ public class B2b2cRelayService {
         } else {
             leg2.setStatus("PENDING");
         }
-        legRepository.save(leg2);
+        legRepository.saveAndFlush(leg2);
 
         appendHistory(ord.getId(), "IN_ORIGIN_HUB",
                 "Đã kiểm tra hệ thống, trừ kho gốc (-1) & chuyển đơn Chặng 2",
@@ -352,23 +368,23 @@ public class B2b2cRelayService {
 
     @Transactional
     public Map<String, Object> pickupAtOriginHub(UserPrincipal driver, String orderId) {
-        OrderEntity ord = loadOrderOrThrow(orderId);
+        OrderEntity ord = loadOrderForUpdate(orderId);
         if (!"ORIGIN_DISPATCHED_DEDUCTED".equals(ord.getB2b2cStage())) {
             throw new ApiExceptions.BadRequestException("Đơn chưa được Kho gốc kiểm tra xuất kho đẩy Chặng 2.");
         }
-        ShipmentLegEntity leg2 = findLegByType(ord.getId(), "INTER_PROVINCE", 2);
+        ShipmentLegEntity leg2 = findLegByTypeForUpdate(ord.getId(), "INTER_PROVINCE", 2);
         if (leg2.getAcceptedAt() == null || leg2.getAcceptedAt().isBlank()) {
             throw new ApiExceptions.BadRequestException("Tài xế Chặng 2 cần xác nhận nhận đơn trước khi lấy hàng tại Kho gốc.");
         }
 
         String now = nowIso();
         leg2.setStatus("IN_PROGRESS");
-        legRepository.save(leg2);
+        legRepository.saveAndFlush(leg2);
 
         ord.setStatus("LINEHAUL_IN_TRANSIT");
         ord.setB2b2cStage("LEG2_DRIVER_ACCEPTED");
         ord.setUpdatedAt(now);
-        orderRepository.save(ord);
+        orderRepository.saveAndFlush(ord);
 
         appendHistory(ord.getId(), "LINEHAUL_IN_TRANSIT",
                 "Tài xế Chặng 2 đã lấy hàng tại Kho gốc đang giao tới Kho đích",
@@ -380,18 +396,18 @@ public class B2b2cRelayService {
 
     @Transactional
     public Map<String, Object> dropoffAtDestHub(UserPrincipal driver, String orderId) {
-        OrderEntity ord = loadOrderOrThrow(orderId);
+        OrderEntity ord = loadOrderForUpdate(orderId);
         if (!"LEG2_DRIVER_ACCEPTED".equals(ord.getB2b2cStage()) && !"LINEHAUL_IN_TRANSIT".equals(ord.getStatus())) {
             throw new ApiExceptions.BadRequestException("Đơn chưa trong trạng thái Tài xế Chặng 2 đang trung chuyển tới Kho đích.");
         }
-        ShipmentLegEntity leg2 = findLegByType(ord.getId(), "INTER_PROVINCE", 2);
+        ShipmentLegEntity leg2 = findLegByTypeForUpdate(ord.getId(), "INTER_PROVINCE", 2);
         String now = nowIso();
         leg2.setStatus("COMPLETED");
-        legRepository.save(leg2);
+        legRepository.saveAndFlush(leg2);
 
         ord.setB2b2cStage("LEG2_DELIVERED_TO_DEST_HUB");
         ord.setUpdatedAt(now);
-        orderRepository.save(ord);
+        orderRepository.saveAndFlush(ord);
 
         appendHistory(ord.getId(), ord.getStatus(),
                 "Tài xế Chặng 2 đã giao hàng tới Bưu cục/Kho đích chỉ định",
@@ -406,9 +422,12 @@ public class B2b2cRelayService {
             UserPrincipal staff,
             String orderId,
             B2b2cDtos.DestInspectRequest req) {
-        OrderEntity ord = loadOrderOrThrow(orderId);
+        OrderEntity ord = loadOrderForUpdate(orderId);
         if (!"LEG2_DELIVERED_TO_DEST_HUB".equals(ord.getB2b2cStage())) {
             throw new ApiExceptions.BadRequestException("Kiện hàng chưa được Tài xế Chặng 2 bàn giao tới Kho đích.");
+        }
+        if (ord.isDestStocked()) {
+            throw new ApiExceptions.ConflictException("Đơn hàng đã được nhập kho đích trước đó.");
         }
         if (!req.conditionOk()) {
             throw new ApiExceptions.BadRequestException("Kiểm tra ngoại quan tại Kho đích không đạt.");
@@ -419,17 +438,17 @@ public class B2b2cRelayService {
                             + (ord.getStampCode() != null ? ord.getStampCode() : "chưa có") + ").");
         }
 
-        HubEntity destHub = resolveDestHub(ord);
+        HubEntity destHub = resolveDestHubForUpdate(ord);
         String now = nowIso();
         destHub.setStockCount(destHub.getStockCount() + 1);
-        hubRepository.save(destHub);
+        hubRepository.saveAndFlush(destHub);
 
         ord.setDestInspectedAt(now);
         ord.setDestStocked(true);
         ord.setStatus("IN_DEST_HUB");
         ord.setB2b2cStage("DEST_HUB_INSPECTED_STOCKED");
         ord.setUpdatedAt(now);
-        orderRepository.save(ord);
+        orderRepository.saveAndFlush(ord);
 
         appendHistory(ord.getId(), "IN_DEST_HUB",
                 "Kho đích đã kiểm tra đúng tem " + ord.getStampCode() + " & nhập kho (+1)",
@@ -448,7 +467,7 @@ public class B2b2cRelayService {
 
     @Transactional
     public Map<String, Object> destPublishLastMile(UserPrincipal staff, String orderId, String driver3Id) {
-        OrderEntity ord = loadOrderOrThrow(orderId);
+        OrderEntity ord = loadOrderForUpdate(orderId);
         if (!"DEST_HUB_INSPECTED_STOCKED".equals(ord.getB2b2cStage()) || !ord.isDestStocked()) {
             throw new ApiExceptions.BadRequestException("Kho đích chưa hoàn tất kiểm tra tem & nhập kho đích.");
         }
@@ -473,11 +492,11 @@ public class B2b2cRelayService {
         } else {
             leg3.setStatus("PENDING");
         }
-        legRepository.save(leg3);
+        legRepository.saveAndFlush(leg3);
 
         ord.setB2b2cStage("DEST_DISPATCHED_TO_LAST_MILE");
         ord.setUpdatedAt(now);
-        orderRepository.save(ord);
+        orderRepository.saveAndFlush(ord);
 
         appendHistory(ord.getId(), "IN_DEST_HUB",
                 "Kho đích đã đẩy đơn Chặng cuối lên hệ thống cho Tài xế",
@@ -489,32 +508,34 @@ public class B2b2cRelayService {
 
     @Transactional
     public Map<String, Object> lastMilePickupFromDestHub(UserPrincipal driver, String orderId) {
-        OrderEntity ord = loadOrderOrThrow(orderId);
-        if (!"DEST_DISPATCHED_TO_LAST_MILE".equals(ord.getB2b2cStage()) || !ord.isDestStocked()) {
+        OrderEntity ord = loadOrderForUpdate(orderId);
+        if (!"DEST_DISPATCHED_TO_LAST_MILE".equals(ord.getB2b2cStage())
+                || !ord.isDestStocked()
+                || (ord.getDestDeductedAt() != null && !ord.getDestDeductedAt().isBlank())) {
             throw new ApiExceptions.BadRequestException("Đơn chưa mở Chặng 3 hoặc chưa có trong tồn kho Kho đích.");
         }
-        ShipmentLegEntity leg3 = findLegByType(ord.getId(), "LAST_MILE", 3);
+        ShipmentLegEntity leg3 = findLegByTypeForUpdate(ord.getId(), "LAST_MILE", 3);
         if (leg3.getAcceptedAt() == null || leg3.getAcceptedAt().isBlank()) {
             throw new ApiExceptions.BadRequestException("Tài xế Chặng 3 cần xác nhận nhận đơn trước khi lấy hàng khỏi Kho đích.");
         }
-        HubEntity destHub = resolveDestHub(ord);
+        HubEntity destHub = resolveDestHubForUpdate(ord);
         if (destHub.getStockCount() < 1) {
             throw new ApiExceptions.BadRequestException("Tồn kho tại Kho đích không đủ để xuất đi giao.");
         }
 
         String now = nowIso();
         destHub.setStockCount(destHub.getStockCount() - 1);
-        hubRepository.save(destHub);
+        hubRepository.saveAndFlush(destHub);
 
         leg3.setStatus("IN_PROGRESS");
-        legRepository.save(leg3);
+        legRepository.saveAndFlush(leg3);
 
         ord.setDestStocked(false);
         ord.setDestDeductedAt(now);
         ord.setStatus("OUT_FOR_DELIVERY");
         ord.setB2b2cStage("LEG3_DRIVER_ACCEPTED_DELIVERING");
         ord.setUpdatedAt(now);
-        orderRepository.save(ord);
+        orderRepository.saveAndFlush(ord);
 
         appendHistory(ord.getId(), "OUT_FOR_DELIVERY",
                 "Tài xế Chặng cuối đã lấy hàng & trừ Kho đích (-1) đi giao Khách",
@@ -536,19 +557,19 @@ public class B2b2cRelayService {
             UserPrincipal driver,
             String orderId,
             B2b2cDtos.DeliverRequest req) {
-        OrderEntity ord = loadOrderOrThrow(orderId);
+        OrderEntity ord = loadOrderForUpdate(orderId);
         if (!"LEG3_DRIVER_ACCEPTED_DELIVERING".equals(ord.getB2b2cStage()) && !"OUT_FOR_DELIVERY".equals(ord.getStatus())) {
             throw new ApiExceptions.BadRequestException("Đơn chưa trong trạng thái Tài xế đang giao cho Khách.");
         }
-        ShipmentLegEntity leg3 = findLegByType(ord.getId(), "LAST_MILE", 3);
+        ShipmentLegEntity leg3 = findLegByTypeForUpdate(ord.getId(), "LAST_MILE", 3);
         String now = nowIso();
         leg3.setStatus("COMPLETED");
-        legRepository.save(leg3);
+        legRepository.saveAndFlush(leg3);
 
         ord.setStatus("DELIVERED");
         ord.setB2b2cStage("DELIVERED_TO_CUSTOMER");
         ord.setUpdatedAt(now);
-        orderRepository.save(ord);
+        orderRepository.saveAndFlush(ord);
 
         String coords = (req.lat() != null && req.lng() != null)
                 ? String.format(" (GPS: %.4f, %.4f)", req.lat(), req.lng())
@@ -613,8 +634,36 @@ public class B2b2cRelayService {
             }
         }
 
+        Map<String, Map<String, Object>> orderSummaries = new LinkedHashMap<>();
+        if (!legs.isEmpty()) {
+            List<String> orderIds = legs.stream().map(ShipmentLegEntity::getOrderId).distinct().toList();
+            for (OrderEntity ord : orderRepository.findAllById(orderIds)) {
+                Map<String, Object> summary = new LinkedHashMap<>();
+                summary.put("id", ord.getId());
+                summary.put("waybillCode", ord.getWaybillCode());
+                summary.put("originProvinceId", ord.getOriginProvinceId());
+                summary.put("destProvinceId", ord.getDestProvinceId());
+                summary.put("senderName", ord.getSenderName());
+                summary.put("senderAddress", ord.getSenderAddress());
+                summary.put("receiverName", ord.getReceiverName());
+                summary.put("receiverAddress", ord.getReceiverAddress());
+                summary.put("chargeableWeightKg", ord.getChargeableWeightKg());
+                summary.put("codAmount", ord.getCodAmount());
+                summary.put("cargoType", ord.getCargoType());
+                summary.put("serviceSpeed", ord.getServiceSpeed());
+                summary.put("status", ord.getStatus());
+                summary.put("b2b2cStage", ord.getB2b2cStage());
+                summary.put("stampCode", ord.getStampCode());
+                summary.put("originHubId", ord.getOriginHubId());
+                summary.put("destHubId", ord.getDestHubId());
+                summary.put("failedAttempts", ord.getFailedAttempts());
+                orderSummaries.put(ord.getId(), summary);
+            }
+        }
+
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("legs", legs);
+        out.put("orderSummaries", orderSummaries);
         out.put("hubStocks", hubStocks);
         out.put("driverProfiles", driverProfiles);
         out.put("driverUsers", driverUsers);
@@ -642,17 +691,54 @@ public class B2b2cRelayService {
                 .orElse(null);
     }
 
-    private OrderEntity loadOrderOrThrow(String orderId) {
-        return orderRepository.findById(orderId)
-                .or(() -> orderRepository.findByWaybillCodeIgnoreCase(orderId))
-                .orElseThrow(() -> new ApiExceptions.BadRequestException("Không tìm thấy vận đơn: " + orderId));
+    private OrderEntity loadOrderForUpdate(String orderIdOrCode) {
+        Optional<OrderEntity> locked = orderRepository.findByIdForUpdate(orderIdOrCode);
+        if (locked.isPresent()) {
+            return locked.get();
+        }
+        String resolvedId = orderRepository.findIdByWaybillCodeIgnoreCase(orderIdOrCode)
+                .orElseThrow(() -> new ApiExceptions.BadRequestException("Không tìm thấy vận đơn: " + orderIdOrCode));
+        return orderRepository.findByIdForUpdate(resolvedId)
+                .orElseThrow(() -> new ApiExceptions.BadRequestException("Không tìm thấy vận đơn: " + orderIdOrCode));
     }
 
-    private ShipmentLegEntity findLegByType(String orderId, String legType, int seq) {
-        return legRepository.findAllByOrderIdOrderByLegSequenceAsc(orderId).stream()
+    private ShipmentLegEntity findLegByTypeForUpdate(String orderId, String legType, int seq) {
+        String legId = legRepository.findAllByOrderIdOrderByLegSequenceAsc(orderId).stream()
                 .filter(l -> legType.equals(l.getLegType()) || l.getLegSequence() == seq)
+                .map(ShipmentLegEntity::getId)
                 .findFirst()
                 .orElseThrow(() -> new ApiExceptions.BadRequestException("Không tìm thấy chặng " + legType + " của vận đơn."));
+        return legRepository.findByIdForUpdate(legId)
+                .orElseThrow(() -> new ApiExceptions.BadRequestException("Không tìm thấy chặng " + legType + " của vận đơn."));
+    }
+
+    private HubEntity resolveOrAssignOriginHubForUpdate(OrderEntity ord) {
+        String hubId = ord.getOriginHubId();
+        if (hubId == null || hubId.isBlank()) {
+            ProvinceEntity p = referenceCatalogService.findProvinceInRam(ord.getOriginProvinceId()).orElse(null);
+            HubEntity best = findBestActiveHub(
+                    ord.getOriginProvinceId(),
+                    p != null ? p.getCenterLat() : 21.0285,
+                    p != null ? p.getCenterLng() : 105.8542
+            );
+            hubId = best.getId();
+            ord.setOriginHubId(hubId);
+        }
+        final String targetHubId = hubId;
+        return hubRepository.findByIdForUpdate(targetHubId)
+                .orElseThrow(() -> new ApiExceptions.BadRequestException("Không tìm thấy Kho gốc: " + targetHubId));
+    }
+
+    private HubEntity resolveDestHubForUpdate(OrderEntity ord) {
+        String hubId = ord.getDestHubId();
+        if (hubId == null || hubId.isBlank()) {
+            HubEntity best = findBestActiveHub(ord.getDestProvinceId(), ord.getReceiverLat(), ord.getReceiverLng());
+            hubId = best.getId();
+            ord.setDestHubId(hubId);
+        }
+        final String targetHubId = hubId;
+        return hubRepository.findByIdForUpdate(targetHubId)
+                .orElseThrow(() -> new ApiExceptions.BadRequestException("Không tìm thấy Kho đích: " + targetHubId));
     }
 
     private HubEntity resolveOrAssignOriginHub(OrderEntity ord) {

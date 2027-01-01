@@ -1,12 +1,41 @@
 import type { FieldValues, Path, UseFormSetError } from 'react-hook-form';
 import type {
   AdminPermission,
+  AuditLog,
   HeroBanner,
   Hub,
   ManagedRegion,
   NewsArticle,
+  PricingModel,
+  RoadVehicleType,
   UserRole,
+  ZoneType,
 } from '../types/domain';
+
+export interface BackendPricingRuleDto {
+  id: string;
+  code: string;
+  pricingModel: PricingModel;
+  zoneType: ZoneType;
+  vehicleType: RoadVehicleType;
+  minUnit: number;
+  maxUnit: number;
+  basePrice: number;
+  stepUnit: number;
+  stepPrice: number;
+  volumetricDivisor: number;
+  active: boolean;
+}
+
+export interface BackendSurchargeConfigDto {
+  id: string;
+  configKey: string;
+  label: string;
+  category: 'SPEED' | 'CARGO' | 'FUEL' | 'DISCOUNT' | 'INSURANCE' | 'COD';
+  configValue: number;
+  minFee?: number | null;
+  unit: 'MULTIPLIER' | 'VND' | 'PERCENT';
+}
 
 export interface BackendUserDto {
   id: string;
@@ -221,21 +250,40 @@ export class ApiRequestError extends Error {
   }
 }
 
+import { isSessionPersistenceAllowed } from '../utils/cookieConsentStorage';
+
 const TOKEN_STORAGE_KEY = 'sfd_jwt_token_v1';
 
 export function getAuthToken(): string | null {
   try {
-    return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (isSessionPersistenceAllowed()) {
+      return (
+        window.localStorage.getItem(TOKEN_STORAGE_KEY) ??
+        window.sessionStorage.getItem(TOKEN_STORAGE_KEY)
+      );
+    }
+    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    return window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
   } catch {
     return null;
   }
 }
 
-export function setAuthToken(token: string | null): void {
+export function setAuthToken(
+  token: string | null,
+  persistAcrossBrowser = true,
+): void {
   try {
-    if (token) {
+    if (!token) {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+      window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      return;
+    }
+    if (persistAcrossBrowser && isSessionPersistenceAllowed()) {
       window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+      window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     } else {
+      window.sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
       window.localStorage.removeItem(TOKEN_STORAGE_KEY);
     }
   } catch {
@@ -744,7 +792,51 @@ export const backendApi = {
     return apiFetch<{
       brand: string;
       hubs: Hub[];
+      pricingRules?: BackendPricingRuleDto[];
+      surchargeConfigs?: BackendSurchargeConfigDto[];
     }>('/api/public/bootstrap');
+  },
+
+  listAdminPricingRules() {
+    return apiFetch<BackendPricingRuleDto[]>('/api/admin/pricing/rules');
+  },
+
+  listAdminSurcharges() {
+    return apiFetch<BackendSurchargeConfigDto[]>('/api/admin/pricing/surcharges');
+  },
+
+  listAdminAuditLogs() {
+    return apiFetch<AuditLog[]>('/api/admin/audit-logs');
+  },
+
+  createAdminPricingRule(payload: Omit<BackendPricingRuleDto, 'id'>) {
+    return apiFetch<BackendPricingRuleDto>('/api/admin/pricing/rules', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateAdminPricingRule(id: string, payload: Omit<BackendPricingRuleDto, 'id'>) {
+    return apiFetch<BackendPricingRuleDto>(
+      `/api/admin/pricing/rules/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  updateAdminSurcharge(
+    id: string,
+    payload: { configValue: number; minFee?: number | null },
+  ) {
+    return apiFetch<BackendSurchargeConfigDto>(
+      `/api/admin/pricing/surcharges/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    );
   },
 
   listAdminBanners() {

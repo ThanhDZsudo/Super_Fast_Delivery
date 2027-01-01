@@ -1,5 +1,6 @@
 import { RefreshCw, ShieldCheck } from 'lucide-react';
 import { FieldError } from './FieldError';
+import { RequiredMark } from './FormLabel';
 import { errorInputClass } from '../../validation/schemas';
 
 interface CaptchaChallengeBoxProps {
@@ -37,6 +38,7 @@ export function CaptchaChallengeBox({
         >
           <ShieldCheck className="h-3.5 w-3.5 text-[#0F4C81] dark:text-[#38BDF8]" />
           Mã xác thực CAPTCHA
+          <RequiredMark />
         </label>
         <button
           type="button"

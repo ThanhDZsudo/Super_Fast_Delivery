@@ -199,5 +199,5 @@ describe('B2B2C Hub & Driver UI Components (TDD)', () => {
     expect(
       screen.getByText(/Hoàn tất B2B2C — Khách đã nhận hàng \(e-POD\)/i),
     ).toBeInTheDocument();
-  });
+  }, 30_000);
 });

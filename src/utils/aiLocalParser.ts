@@ -73,11 +73,19 @@ function parseMoneyExpr(expr: string): number {
 export function selectVehicleForOrder(
   weightKg: number,
   cargoType: CargoType,
+  isSameProvince = false,
+  serviceSpeed: ServiceSpeed = 'STANDARD',
 ): RoadVehicleType {
   if (weightKg > 10_000) return 'TRUCK_CONTAINER';
   if (weightKg > 2_000) return 'TRUCK_5T';
   if (weightKg > 800) return 'TRUCK_2T';
-  if (cargoType === 'BULKY' || cargoType === 'COLD_CHAIN' || weightKg > 30) {
+  if (
+    !isSameProvince ||
+    cargoType === 'BULKY' ||
+    cargoType === 'COLD_CHAIN' ||
+    serviceSpeed === 'ECONOMY' ||
+    weightKg > 30
+  ) {
     return 'VAN';
   }
   return 'MOTORBIKE';
@@ -256,10 +264,14 @@ export function parseOrderFromTextLocal(
       dest = matched[matched.length - 1];
     } else if (matched.length === 1) {
       const single = matched[0];
+      const looksIntraCity = /\b(?:noi thanh|noi tinh|cung tinh)\b/.test(norm);
       const looksDestOnly =
         /\b(?:vao|den|toi|giao di|gui di|nhan o|nhan tai)\b/.test(norm) &&
         !/\b(?:tu|di tu|gui tu)\b/.test(norm);
-      if (looksDestOnly) {
+      if (looksIntraCity) {
+        origin = single;
+        dest = single;
+      } else if (looksDestOnly) {
         dest = single;
         origin = single.id === 'prov-hn' ? hcm : defaultOrigin;
       } else {
@@ -320,7 +332,12 @@ export function parseOrderFromTextLocal(
     }
   }
 
-  const vehicleType = selectVehicleForOrder(actualWeightKg, cargoType);
+  const vehicleType = selectVehicleForOrder(
+    actualWeightKg,
+    cargoType,
+    origin.id === dest.id,
+    serviceSpeed,
+  );
   const hasEnoughInfo =
     hasPhone ||
     hasWeight ||
@@ -544,7 +561,11 @@ export function runOfflineAiChatFallback(
     toolsInvoked.push('Tư vấn tuyến & cước');
     const isInter = parsed.originProvinceId !== parsed.destProvinceId;
     parts.push(
-      `🚚 Tuyến ${parsed.originProvinceName} → ${parsed.destProvinceName} (${isInter ? 'Liên miền / Liên tỉnh đường bộ' : 'Nội tỉnh'} • Hàng ${parsed.actualWeightKg} kg • Xe gợi ý: ${parsed.vehicleType}):\n• Hỗ trợ cả 4 gói tốc độ (Hỏa tốc, Nhanh, Chuẩn, Tiết kiệm) và đội xe 5 phân khúc từ Xe máy đến Container FTL.`,
+      `🚚 Tuyến ${parsed.originProvinceName} → ${parsed.destProvinceName} (${isInter ? 'Liên miền / Liên tỉnh đường bộ' : 'Nội tỉnh'} • Hàng ${parsed.actualWeightKg} kg • Xe gợi ý: ${parsed.vehicleType}):\n${
+        isInter
+          ? '• Tuyến liên tỉnh hỗ trợ 4 gói tốc độ (Hỏa tốc, Nhanh, Chuẩn, Tiết kiệm) với đội xe Van/Tải 2T/Tải 5T/Container; gói Thuê nguyên chuyến áp dụng bảng giá cố định Vận Tải Lưu Lê.'
+          : '• Tuyến nội tỉnh: Xe máy áp dụng bán kính ≤ 20 km (3 gói Chuẩn / Nhanh / Hỏa tốc); hàng > 50kg, cồng kềnh hoặc > 20 km dùng Xe Van / Xe tải.'
+      }`,
     );
   }
 
@@ -619,7 +640,7 @@ export function runOfflineAiChatFallback(
   if (looksLikePolicy) {
     toolsInvoked.push('Chính sách & hướng dẫn');
     parts.push(
-      '📋 Chính sách: Cá nhân (0%), Shop TMĐT (8%), B2B Enterprise (15% + công nợ tháng). Sửa/hủy đơn trước khi lấy hàng (FR-09), giao lại tối đa 3 lần, Import Excel 500 dòng/lượt. Hotline 0368318206.',
+      '📋 Chính sách: Cá nhân (0%), Shop TMĐT (8%), B2B Enterprise (15% + công nợ tháng). Bưu kiện quy đổi /5000 (Hàng nhẹ <20kg từ 15.500đ; Hàng nặng ≥20kg: 4.000đ/kg 20kg đầu + 3.500đ/kg tiếp theo), miễn phí khai giá ≤ 1tr. Sửa/hủy FR-09, Import 500 dòng/lượt. Hotline 0368318206.',
     );
   }
 
@@ -641,7 +662,7 @@ export function runOfflineAiChatFallback(
 
   if (parts.length === 0) {
     parts.push(
-      'Mình là Trợ lý AI Super Fast Delivery. Bạn có thể hỏi mình về: tra cứu vận đơn (SFD-...), xem tuyến & cước đường bộ giữa 63 Tỉnh/TP (kể cả Phan Thiết, Nha Trang, Đà Lạt...), tạo đơn nhanh nhiều dòng, tìm bưu cục hoặc chính sách dịch vụ!',
+      'Mình là Trợ lý AI Super Fast Delivery. Bạn có thể hỏi mình về: tra cứu vận đơn (SFD-...), xem tuyến & cước đường bộ giữa 34 Tỉnh/TP (hỗ trợ tên địa danh cũ như Phan Thiết, Bình Dương, Quy Nhơn...), tạo đơn nhanh nhiều dòng, tìm bưu cục thực tế hoặc chính sách dịch vụ!',
     );
   }
 

@@ -1,5 +1,10 @@
-import type { Hub } from '../../types/domain';
+import type { Hub, Province } from '../../types/domain';
+import { PROVINCES_34 } from '../../data/provinces34';
 import { haversineKm, removeAccents } from '../../utils/format';
+import {
+  parseLocationSlashQuery,
+  resolveSlashProvinceIds,
+} from '../../utils/locationSlashSearch';
 
 export interface HubFilterCriteria {
   query: string;
@@ -20,8 +25,19 @@ export function extractDistrictsForProvince(
   return Array.from(unique).sort((a, b) => a.localeCompare(b, 'vi'));
 }
 
-export function filterHubs(hubs: Hub[], criteria: HubFilterCriteria): Hub[] {
+export function filterHubs(
+  hubs: Hub[],
+  criteria: HubFilterCriteria,
+  provinces: Province[] = PROVINCES_34,
+): Hub[] {
+  const parsed = parseLocationSlashQuery(criteria.query);
+  const slashProvinceIds =
+    parsed.hasSlash && parsed.rawProvinceQuery
+      ? new Set(resolveSlashProvinceIds(provinces, parsed.rawProvinceQuery))
+      : null;
+  const slashWardNorm = removeAccents(parsed.rawWardQuery);
   const q = removeAccents(criteria.query);
+
   return hubs.filter((hub) => {
     if (!hub.active) return false;
     if (criteria.provinceId !== 'ALL' && hub.provinceId !== criteria.provinceId) {
@@ -30,6 +46,20 @@ export function filterHubs(hubs: Hub[], criteria: HubFilterCriteria): Hub[] {
     if (criteria.district !== 'ALL' && hub.district !== criteria.district) {
       return false;
     }
+
+    if (parsed.hasSlash) {
+      if (slashProvinceIds && !slashProvinceIds.has(hub.provinceId)) {
+        return false;
+      }
+      if (slashWardNorm) {
+        const wardHay = removeAccents(
+          `${hub.district} ${hub.address} ${hub.name}`,
+        );
+        if (!wardHay.includes(slashWardNorm)) return false;
+      }
+      return true;
+    }
+
     if (q) {
       const hay = removeAccents(
         `${hub.name} ${hub.address} ${hub.district} ${hub.provinceName}`,
@@ -93,7 +123,7 @@ export function requestAccurateUserLocation(): Promise<AccurateLocationResult> {
           permissionDenied: denied,
           message: denied
             ? 'Trình duyệt chưa được cấp quyền Vị trí — hãy bấm biểu tượng ổ khóa trên thanh địa chỉ Chrome để bật "Vị trí" rồi thử lại.'
-            : 'Không lấy được tín hiệu GPS chính xác (hãy bật Location Service trên Windows/thiết bị) hoặc chọn Tỉnh/Quận thủ công.',
+            : 'Không lấy được tín hiệu GPS chính xác (hãy bật Location Service trên Windows/thiết bị) hoặc chọn Tỉnh/Phường/Xã thủ công.',
         });
       },
       {

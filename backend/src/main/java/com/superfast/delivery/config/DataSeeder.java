@@ -43,6 +43,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -93,6 +94,7 @@ public class DataSeeder implements ApplicationRunner {
     private final NewsArticleRepository newsArticleRepository;
     private final PasswordEncoder passwordEncoder;
     private final OrderLifecycleService orderLifecycleService;
+    private final JdbcTemplate jdbcTemplate;
 
     private final String superAdminEmail;
     private final String superAdminPassword;
@@ -116,6 +118,7 @@ public class DataSeeder implements ApplicationRunner {
             NewsArticleRepository newsArticleRepository,
             PasswordEncoder passwordEncoder,
             OrderLifecycleService orderLifecycleService,
+            JdbcTemplate jdbcTemplate,
             @Value("${app.super-admin.email:}") String superAdminEmail,
             @Value("${app.super-admin.password:}") String superAdminPassword) {
         this.provinceRepository = provinceRepository;
@@ -136,6 +139,7 @@ public class DataSeeder implements ApplicationRunner {
         this.newsArticleRepository = newsArticleRepository;
         this.passwordEncoder = passwordEncoder;
         this.orderLifecycleService = orderLifecycleService;
+        this.jdbcTemplate = jdbcTemplate;
         this.superAdminEmail = superAdminEmail == null ? "" : superAdminEmail.trim();
         this.superAdminPassword = superAdminPassword == null ? "" : superAdminPassword.trim();
     }
@@ -160,188 +164,378 @@ public class DataSeeder implements ApplicationRunner {
                 provinceRepository.count(), hubRepository.count(), userRepository.count(), orderRepository.count());
     }
 
+    private static final Map<String, String> LEGACY_TO_NEW_PROVINCE_ID = Map.ofEntries(
+            Map.entry("prov-hd", "prov-hp"),
+            Map.entry("prov-bg", "prov-bn"),
+            Map.entry("prov-tth", "prov-hue"),
+            Map.entry("prov-qnm", "prov-dn"),
+            Map.entry("prov-qna", "prov-dn"),
+            Map.entry("prov-bdg", "prov-hcm"),
+            Map.entry("prov-bdu", "prov-hcm"),
+            Map.entry("prov-brvt", "prov-hcm"),
+            Map.entry("prov-bp", "prov-dna"),
+            Map.entry("prov-hgia", "prov-ct"),
+            Map.entry("prov-hg2", "prov-ct"),
+            Map.entry("prov-st", "prov-ct"),
+            Map.entry("prov-hg", "prov-tq"),
+            Map.entry("prov-yb", "prov-lc"),
+            Map.entry("prov-bk", "prov-tn"),
+            Map.entry("prov-vp", "prov-pt"),
+            Map.entry("prov-hb", "prov-pt"),
+            Map.entry("prov-tb", "prov-hy"),
+            Map.entry("prov-hnam", "prov-nb"),
+            Map.entry("prov-nd", "prov-nb"),
+            Map.entry("prov-qb", "prov-qt"),
+            Map.entry("prov-qtr", "prov-qt"),
+            Map.entry("prov-kt", "prov-qng"),
+            Map.entry("prov-bdi", "prov-gl"),
+            Map.entry("prov-bd", "prov-gl"),
+            Map.entry("prov-nt", "prov-kh"),
+            Map.entry("prov-py", "prov-dl"),
+            Map.entry("prov-dno", "prov-ld"),
+            Map.entry("prov-bth", "prov-ld"),
+            Map.entry("prov-la", "prov-tni"),
+            Map.entry("prov-tnin", "prov-tni"),
+            Map.entry("prov-tg", "prov-dt"),
+            Map.entry("prov-btr", "prov-vl"),
+            Map.entry("prov-bt", "prov-vl"),
+            Map.entry("prov-tv", "prov-vl"),
+            Map.entry("prov-kg", "prov-ag"),
+            Map.entry("prov-bl", "prov-cm")
+    );
+
     private List<ProvinceEntity> seedProvinces() {
+        // 34 Đơn vị hành chính cấp tỉnh Việt Nam (2026: 9 TP trực thuộc Trung ương + 25 Tỉnh)
         Object[][] raw = {
-                {"prov-hn", "HN", "Hà Nội", "NORTH", 21.0285, 105.8542, false},
-                {"prov-hp", "HP", "Hải Phòng", "NORTH", 20.8449, 106.6881, false},
-                {"prov-qn", "QN", "Quảng Ninh", "NORTH", 20.9712, 107.0448, false},
-                {"prov-bn", "BN", "Bắc Ninh", "NORTH", 21.1861, 106.0763, false},
-                {"prov-hd", "HD", "Hải Dương", "NORTH", 20.9373, 106.3146, false},
-                {"prov-hy", "HY", "Hưng Yên", "NORTH", 20.6464, 106.0511, false},
-                {"prov-vp", "VP", "Vĩnh Phúc", "NORTH", 21.3089, 105.6049, false},
-                {"prov-tb", "TB", "Thái Bình", "NORTH", 20.4463, 106.3366, false},
-                {"prov-nd", "ND", "Nam Định", "NORTH", 20.4388, 106.1621, false},
-                {"prov-nb", "NB", "Ninh Bình", "NORTH", 20.2506, 105.9745, false},
-                {"prov-hnam", "HNA", "Hà Nam", "NORTH", 20.5453, 105.9122, false},
-                {"prov-tn", "TN", "Thái Nguyên", "NORTH", 21.5672, 105.8252, false},
-                {"prov-pt", "PT", "Phú Thọ", "NORTH", 21.3227, 105.402, false},
-                {"prov-bg", "BG", "Bắc Giang", "NORTH", 21.2731, 106.1946, false},
-                {"prov-ls", "LS", "Lạng Sơn", "NORTH", 21.8537, 106.7615, true},
-                {"prov-cb", "CB", "Cao Bằng", "NORTH", 22.6657, 106.2579, true},
-                {"prov-hg", "HG", "Hà Giang", "NORTH", 22.8233, 104.9836, true},
-                {"prov-tq", "TQ", "Tuyên Quang", "NORTH", 21.8236, 105.2142, false},
-                {"prov-yb", "YB", "Yên Bái", "NORTH", 21.7229, 104.9113, false},
-                {"prov-lc", "LC", "Lào Cai", "NORTH", 22.4856, 103.9707, true},
-                {"prov-lch", "LCH", "Lai Châu", "NORTH", 22.3964, 103.4582, true},
-                {"prov-db", "DB", "Điện Biên", "NORTH", 21.386, 103.023, true},
-                {"prov-sl", "SL", "Sơn La", "NORTH", 21.3256, 103.9188, true},
-                {"prov-hb", "HB", "Hòa Bình", "NORTH", 20.8133, 105.3383, false},
-                {"prov-bk", "BK", "Bắc Kạn", "NORTH", 22.147, 105.8348, true},
-                {"prov-th", "TH", "Thanh Hóa", "CENTRAL", 19.8067, 105.7852, false},
-                {"prov-na", "NA", "Nghệ An", "CENTRAL", 18.6796, 105.6813, false},
-                {"prov-ht", "HT", "Hà Tĩnh", "CENTRAL", 18.3559, 105.8877, false},
-                {"prov-qb", "QB", "Quảng Bình", "CENTRAL", 17.4689, 106.6223, false},
-                {"prov-qt", "QT", "Quảng Trị", "CENTRAL", 16.8163, 107.1003, false},
-                {"prov-hue", "HUE", "Thừa Thiên Huế", "CENTRAL", 16.4637, 107.5909, false},
-                {"prov-dn", "DN", "Đà Nẵng", "CENTRAL", 16.0544, 108.2022, false},
-                {"prov-qna", "QNA", "Quảng Nam", "CENTRAL", 15.5736, 108.474, false},
-                {"prov-qng", "QNG", "Quảng Ngãi", "CENTRAL", 15.1214, 108.8044, false},
-                {"prov-bd", "BD", "Bình Định", "CENTRAL", 13.7829, 109.2197, false},
-                {"prov-py", "PY", "Phú Yên", "CENTRAL", 13.0882, 109.0929, false},
-                {"prov-kh", "KH", "Khánh Hòa", "CENTRAL", 12.2388, 109.1967, false},
-                {"prov-nt", "NT", "Ninh Thuận", "CENTRAL", 11.5643, 108.9886, false},
-                {"prov-bth", "BTH", "Bình Thuận", "CENTRAL", 10.9289, 108.1021, false},
-                {"prov-kt", "KT", "Kon Tum", "CENTRAL", 14.3498, 108.0005, true},
-                {"prov-gl", "GL", "Gia Lai", "CENTRAL", 13.9833, 108.0, false},
-                {"prov-dl", "DL", "Đắk Lắk", "CENTRAL", 12.6667, 108.05, false},
-                {"prov-dno", "DNO", "Đắk Nông", "CENTRAL", 12.0033, 107.6907, true},
-                {"prov-ld", "LD", "Lâm Đồng", "CENTRAL", 11.9404, 108.4583, false},
-                {"prov-hcm", "HCM", "TP. Hồ Chí Minh", "SOUTH", 10.8231, 106.6297, false},
-                {"prov-bdu", "BDU", "Bình Dương", "SOUTH", 11.0, 106.6522, false},
-                {"prov-dna", "DNA", "Đồng Nai", "SOUTH", 10.9574, 106.8427, false},
-                {"prov-brvt", "BRVT", "Bà Rịa – Vũng Tàu", "SOUTH", 10.346, 107.0843, false},
-                {"prov-bp", "BP", "Bình Phước", "SOUTH", 11.535, 106.8832, false},
-                {"prov-tni", "TNI", "Tây Ninh", "SOUTH", 11.3105, 106.0983, false},
-                {"prov-la", "LA", "Long An", "SOUTH", 10.533, 106.412, false},
-                {"prov-tg", "TG", "Tiền Giang", "SOUTH", 10.36, 106.36, false},
-                {"prov-bt", "BT", "Bến Tre", "SOUTH", 10.2434, 106.3756, false},
-                {"prov-tv", "TV", "Trà Vinh", "SOUTH", 9.9347, 106.3456, false},
-                {"prov-vl", "VL", "Vĩnh Long", "SOUTH", 10.2537, 105.9722, false},
-                {"prov-dt", "DT", "Đồng Tháp", "SOUTH", 10.4602, 105.6329, false},
-                {"prov-ag", "AG", "An Giang", "SOUTH", 10.3864, 105.4352, false},
-                {"prov-kg", "KG", "Kiên Giang", "SOUTH", 10.0125, 105.0809, true},
-                {"prov-ct", "CT", "Cần Thơ", "SOUTH", 10.0452, 105.7469, false},
-                {"prov-hg2", "HGI", "Hậu Giang", "SOUTH", 9.7845, 105.4701, false},
-                {"prov-st", "ST", "Sóc Trăng", "SOUTH", 9.6037, 105.98, false},
-                {"prov-bl", "BL", "Bạc Liêu", "SOUTH", 9.2941, 105.7278, false},
-                {"prov-cm", "CM", "Cà Mau", "SOUTH", 9.1769, 105.1524, true}
+                {"prov-hn", "HN", "Hà Nội", "NORTH", "CITY", 21.0285, 105.8542, false},
+                {"prov-hp", "HP", "Hải Phòng", "NORTH", "CITY", 20.8449, 106.6881, false},
+                {"prov-qn", "QN", "Quảng Ninh", "NORTH", "CITY", 20.9712, 107.0448, false},
+                {"prov-bn", "BN", "Bắc Ninh", "NORTH", "CITY", 21.1861, 106.0763, false},
+                {"prov-hue", "HUE", "Huế", "CENTRAL", "CITY", 16.4637, 107.5909, false},
+                {"prov-dn", "DN", "Đà Nẵng", "CENTRAL", "CITY", 16.0544, 108.2022, false},
+                {"prov-hcm", "HCM", "TP. Hồ Chí Minh", "SOUTH", "CITY", 10.8231, 106.6297, false},
+                {"prov-dna", "DNA", "Đồng Nai", "SOUTH", "CITY", 10.9574, 106.8427, false},
+                {"prov-ct", "CT", "Cần Thơ", "SOUTH", "CITY", 10.0452, 105.7469, false},
+
+                {"prov-tq", "TQ", "Tuyên Quang", "NORTH", "PROVINCE", 21.8236, 105.2142, false},
+                {"prov-cb", "CB", "Cao Bằng", "NORTH", "PROVINCE", 22.6657, 106.2579, true},
+                {"prov-lch", "LCH", "Lai Châu", "NORTH", "PROVINCE", 22.3964, 103.4582, true},
+                {"prov-lc", "LC", "Lào Cai", "NORTH", "PROVINCE", 22.4856, 103.9707, true},
+                {"prov-tn", "TN", "Thái Nguyên", "NORTH", "PROVINCE", 21.5672, 105.8252, false},
+                {"prov-db", "DB", "Điện Biên", "NORTH", "PROVINCE", 21.386, 103.023, true},
+                {"prov-ls", "LS", "Lạng Sơn", "NORTH", "PROVINCE", 21.8537, 106.7615, true},
+                {"prov-sl", "SL", "Sơn La", "NORTH", "PROVINCE", 21.3256, 103.9188, true},
+                {"prov-pt", "PT", "Phú Thọ", "NORTH", "PROVINCE", 21.3227, 105.402, false},
+                {"prov-hy", "HY", "Hưng Yên", "NORTH", "PROVINCE", 20.6464, 106.0511, false},
+                {"prov-nb", "NB", "Ninh Bình", "NORTH", "PROVINCE", 20.2506, 105.9745, false},
+                {"prov-th", "TH", "Thanh Hóa", "CENTRAL", "PROVINCE", 19.8067, 105.7852, false},
+                {"prov-na", "NA", "Nghệ An", "CENTRAL", "PROVINCE", 18.6796, 105.6813, false},
+                {"prov-ht", "HT", "Hà Tĩnh", "CENTRAL", "PROVINCE", 18.3559, 105.8877, false},
+                {"prov-qt", "QT", "Quảng Trị", "CENTRAL", "PROVINCE", 17.4689, 106.6223, false},
+                {"prov-qng", "QNG", "Quảng Ngãi", "CENTRAL", "PROVINCE", 15.1214, 108.8044, false},
+                {"prov-gl", "GL", "Gia Lai", "CENTRAL", "PROVINCE", 13.7829, 109.2197, false},
+                {"prov-kh", "KH", "Khánh Hòa", "CENTRAL", "PROVINCE", 12.2388, 109.1967, false},
+                {"prov-dl", "DL", "Đắk Lắk", "CENTRAL", "PROVINCE", 12.6667, 108.05, false},
+                {"prov-ld", "LD", "Lâm Đồng", "CENTRAL", "PROVINCE", 11.9404, 108.4583, false},
+                {"prov-tni", "TNI", "Tây Ninh", "SOUTH", "PROVINCE", 11.3105, 106.0983, false},
+                {"prov-dt", "DT", "Đồng Tháp", "SOUTH", "PROVINCE", 10.4592, 105.6329, false},
+                {"prov-vl", "VL", "Vĩnh Long", "SOUTH", "PROVINCE", 10.2537, 105.9722, false},
+                {"prov-ag", "AG", "An Giang", "SOUTH", "PROVINCE", 10.3864, 105.4352, false},
+                {"prov-cm", "CM", "Cà Mau", "SOUTH", "PROVINCE", 9.1769, 105.1524, true}
         };
+        java.util.Set<String> validIds = new java.util.HashSet<>();
+        java.util.Map<String, String> idToName = new java.util.HashMap<>();
         for (Object[] r : raw) {
             String id = (String) r[0];
-            if (!provinceRepository.existsById(id)) {
-                ProvinceEntity p = new ProvinceEntity();
-                p.setId(id);
-                p.setCode((String) r[1]);
-                p.setName((String) r[2]);
-                p.setRegion((String) r[3]);
-                p.setCenterLat((double) r[4]);
-                p.setCenterLng((double) r[5]);
-                p.setRemote((boolean) r[6]);
-                p.setActive(true);
-                provinceRepository.save(p);
+            validIds.add(id);
+            String name = (String) r[2];
+            idToName.put(id, name);
+            ProvinceEntity p = provinceRepository.findById(id).orElseGet(ProvinceEntity::new);
+            p.setId(id);
+            p.setCode((String) r[1]);
+            p.setName(name);
+            p.setRegion((String) r[3]);
+            p.setUnitType((String) r[4]);
+            p.setCenterLat((double) r[5]);
+            p.setCenterLng((double) r[6]);
+            p.setRemote((boolean) r[7]);
+            p.setActive(true);
+            provinceRepository.save(p);
+        }
+
+        // Approach A compatibility migration: remap legacy 63-province FKs -> 34 canonical IDs cleanly
+        if (provinceRepository.count() > 34) {
+            for (Map.Entry<String, String> e : LEGACY_TO_NEW_PROVINCE_ID.entrySet()) {
+                String oldId = e.getKey();
+                String newId = e.getValue();
+                String newName = idToName.getOrDefault(newId, newId);
+                jdbcTemplate.update("UPDATE hubs SET province_id = ?, province_name = ? WHERE province_id = ?", newId, newName, oldId);
+                jdbcTemplate.update("UPDATE driver_profiles SET home_province_id = ? WHERE home_province_id = ?", newId, oldId);
+                jdbcTemplate.update("UPDATE saved_addresses SET province_id = ? WHERE province_id = ?", newId, oldId);
+                jdbcTemplate.update("UPDATE orders SET origin_province_id = ? WHERE origin_province_id = ?", newId, oldId);
+                jdbcTemplate.update("UPDATE orders SET dest_province_id = ? WHERE dest_province_id = ?", newId, oldId);
+                jdbcTemplate.update("UPDATE manifests SET origin_province_id = ? WHERE origin_province_id = ?", newId, oldId);
+                jdbcTemplate.update("UPDATE manifests SET dest_province_id = ? WHERE dest_province_id = ?", newId, oldId);
+                jdbcTemplate.update("UPDATE shipment_legs SET from_province_id = ? WHERE from_province_id = ?", newId, oldId);
+                jdbcTemplate.update("UPDATE shipment_legs SET to_province_id = ? WHERE to_province_id = ?", newId, oldId);
+            }
+            for (ProvinceEntity existing : provinceRepository.findAll()) {
+                if (!validIds.contains(existing.getId())) {
+                    jdbcTemplate.update("DELETE FROM provinces WHERE id = ?", existing.getId());
+                }
             }
         }
         return provinceRepository.findAll();
     }
 
     private List<HubEntity> seedHubs(List<ProvinceEntity> provinces) {
+        Map<String, String> provHubMap = new java.util.HashMap<>();
+        java.util.Set<String> validRealHubIds = new java.util.HashSet<>();
         java.util.List<HubEntity> batch = new java.util.ArrayList<>();
-        for (ProvinceEntity p : provinces) {
-            String hubId = "hub-" + p.getCode().toLowerCase() + "-01";
-            if (!hubRepository.existsById(hubId)) {
-                HubEntity h = new HubEntity();
-                h.setId(hubId);
-                h.setHubCode("HUB-" + p.getCode() + "-01");
-                h.setName("Kho tổng " + p.getName());
-                h.setProvinceId(p.getId());
-                h.setProvinceName(p.getName());
-                h.setDistrict("Trung tâm " + p.getName());
-                h.setAddress("Trục QL1A / Trung tâm vận tải " + p.getName());
-                h.setHubType("PROVINCIAL_HUB");
-                h.setLat(p.getCenterLat());
-                h.setLng(p.getCenterLng());
-                h.setWorkingHours("06:00 - 22:00");
-                h.setActive(true);
-                batch.add(h);
-            }
-            // Seed 14 district/ward post office points per province safely inland (882+ nationwide branches)
-            boolean coastal = java.util.Set.of("QN","TB","ND","NB","TH","NA","HT","QB","QT","HUE","DN","QNA","QNG","BD","PY","KH","NT","BTH","BRVT","HCM","TG","BT","TV","ST","BL","CM").contains(p.getCode());
-            for (int k = 1; k <= 14; k++) {
-                String bcId = "bc-" + p.getCode().toLowerCase() + "-d" + String.format("%02d", k);
-                if (!hubRepository.existsById(bcId)) {
-                    double angle = (k / 14.0) * Math.PI * 2;
-                    double ring = 0.03 + (k % 3) * 0.04;
-                    double dLat = Math.sin(angle) * ring;
-                    double dLng = coastal ? -Math.abs(Math.cos(angle) * ring) - 0.012 : Math.cos(angle) * ring;
-                    HubEntity bc = new HubEntity();
-                    bc.setId(bcId);
-                    bc.setHubCode("BC-" + p.getCode() + "-" + String.format("%02d", k));
-                    bc.setName("Bưu cục Khu vực #" + k + " — " + p.getName());
-                    bc.setProvinceId(p.getId());
-                    bc.setProvinceName(p.getName());
-                    bc.setDistrict("Khu vực " + k + " (" + p.getName() + ")");
-                    bc.setAddress("Số " + (15 + k * 12) + " Đường Trung tâm, " + p.getName());
-                    bc.setHubType("POST_OFFICE");
-                    bc.setLat(Math.min(23.15, Math.max(8.72, p.getCenterLat() + dLat)));
-                    bc.setLng(Math.min(109.25, Math.max(102.95, p.getCenterLng() + dLng)));
-                    bc.setWorkingHours("08:00 - 18:00");
-                    bc.setActive(true);
-                    batch.add(bc);
+
+        ClassPathResource res = new ClassPathResource("data/real-hubs-34.json");
+        if (res.exists()) {
+            try (InputStream in = res.getInputStream()) {
+                ObjectMapper mapper = new ObjectMapper();
+                List<Map<String, Object>> items = mapper.readValue(in, new TypeReference<>() {});
+                Map<String, String> desiredCodes = new java.util.HashMap<>();
+                for (Map<String, Object> item : items) {
+                    desiredCodes.put(String.valueOf(item.get("id")), String.valueOf(item.get("hubCode")));
                 }
+                long migSalt = System.currentTimeMillis() % 100000L;
+                int tmpIdx = 0;
+                for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT id, hub_code FROM hubs")) {
+                    String existingId = String.valueOf(row.get("id"));
+                    String existingCode = String.valueOf(row.get("hub_code"));
+                    String targetCode = desiredCodes.get(existingId);
+                    if (targetCode == null || !targetCode.equals(existingCode)) {
+                        jdbcTemplate.update(
+                                "UPDATE hubs SET hub_code = ? WHERE id = ?",
+                                "MIG-" + migSalt + "-" + (++tmpIdx),
+                                existingId
+                        );
+                    }
+                }
+                for (Map<String, Object> item : items) {
+                    String id = String.valueOf(item.get("id"));
+                    String hubCode = String.valueOf(item.get("hubCode"));
+                    String provinceId = String.valueOf(item.get("provinceId"));
+                    String hubType = String.valueOf(item.get("hubType"));
+                    validRealHubIds.add(id);
+                    if ("PROVINCIAL_HUB".equals(hubType)) {
+                        provHubMap.putIfAbsent(provinceId, id);
+                    }
+                    HubEntity h = hubRepository.findById(id).orElseGet(() -> {
+                        HubEntity created = new HubEntity();
+                        created.setId(id);
+                        return created;
+                    });
+                    h.setHubCode(hubCode);
+                    h.setName(String.valueOf(item.get("name")));
+                    h.setProvinceId(provinceId);
+                    h.setProvinceName(String.valueOf(item.get("provinceName")));
+                    h.setDistrict(String.valueOf(item.get("district")));
+                    h.setAddress(String.valueOf(item.get("address")));
+                    h.setHubType(hubType);
+                    h.setLat(((Number) item.get("lat")).doubleValue());
+                    h.setLng(((Number) item.get("lng")).doubleValue());
+                    h.setWorkingHours(String.valueOf(item.get("workingHours")));
+                    h.setActive(true);
+                    batch.add(h);
+                }
+            } catch (Exception ex) {
+                log.error("Không thể đọc data/real-hubs-34.json: {}", ex.getMessage());
             }
         }
         if (!batch.isEmpty()) {
             hubRepository.saveAll(batch);
+            hubRepository.flush();
+        }
+
+        if (!validRealHubIds.isEmpty()) {
+            String fallbackHub = provHubMap.getOrDefault("prov-hn", validRealHubIds.iterator().next());
+            for (Map<String, Object> row : jdbcTemplate.queryForList("SELECT id, province_id FROM hubs")) {
+                String oldHub = String.valueOf(row.get("id"));
+                if (!validRealHubIds.contains(oldHub)) {
+                    String existingProvId = String.valueOf(row.get("province_id"));
+                    String targetProv = LEGACY_TO_NEW_PROVINCE_ID.getOrDefault(existingProvId, existingProvId);
+                    String replacementHub = provHubMap.getOrDefault(targetProv, fallbackHub);
+                    jdbcTemplate.update("UPDATE users SET assigned_hub_id = ? WHERE assigned_hub_id = ?", replacementHub, oldHub);
+                    jdbcTemplate.update("UPDATE driver_profiles SET home_hub_id = ? WHERE home_hub_id = ?", replacementHub, oldHub);
+                    jdbcTemplate.update("UPDATE orders SET origin_hub_id = ? WHERE origin_hub_id = ?", replacementHub, oldHub);
+                    jdbcTemplate.update("UPDATE orders SET dest_hub_id = ? WHERE dest_hub_id = ?", replacementHub, oldHub);
+                    jdbcTemplate.update("UPDATE manifests SET origin_hub_id = ? WHERE origin_hub_id = ?", replacementHub, oldHub);
+                    jdbcTemplate.update("UPDATE manifests SET dest_hub_id = ? WHERE dest_hub_id = ?", replacementHub, oldHub);
+                    jdbcTemplate.update("UPDATE shipment_legs SET hub_id = ? WHERE hub_id = ?", replacementHub, oldHub);
+                    jdbcTemplate.update("DELETE FROM hubs WHERE id = ?", oldHub);
+                }
+            }
         }
         return hubRepository.findAll();
     }
 
     private void seedPricingAndSurcharges() {
-        if (pricingRuleRepository.count() == 0) {
-            Object[][] rules = {
-                    {"pr-01", "PR-01", "ZONE_WEIGHT", "INTRA_PROVINCE", "MOTORBIKE", 0.0, 2.0, 18000, 0.5, 3000},
-                    {"pr-02", "PR-02", "ZONE_WEIGHT", "INTRA_PROVINCE", "VAN", 0.0, 50.0, 45000, 1.0, 4500},
-                    {"pr-03", "PR-03", "ZONE_WEIGHT", "INTRA_REGION", "TRUCK_2T", 0.0, 5.0, 42000, 1.0, 6000},
-                    {"pr-04", "PR-04", "ZONE_WEIGHT", "INTER_REGION", "TRUCK_2T", 0.0, 5.0, 65000, 1.0, 8500},
-                    {"pr-05", "PR-05", "ZONE_WEIGHT", "INTER_REGION", "TRUCK_5T", 0.0, 5.0, 75000, 1.0, 9500},
-                    {"pr-06", "PR-06", "DISTANCE_TIER", "INTER_REGION", "TRUCK_2T", 0.0, 2000.0, 220000, 1.0, 13500},
-                    {"pr-07", "PR-07", "TRUCK_CHARTER", "INTER_REGION", "TRUCK_5T", 0.0, 2000.0, 680000, 1.0, 18500}
-            };
-            for (Object[] r : rules) {
+        List<PricingRuleEntity> existingRules = pricingRuleRepository.findAll();
+        java.util.Map<String, PricingRuleEntity> existingByTuple = new java.util.HashMap<>();
+        java.util.Set<String> existingRuleCodes = new java.util.HashSet<>();
+        for (PricingRuleEntity r : existingRules) {
+            existingByTuple.put(
+                    r.getPricingModel() + "|" + r.getZoneType() + "|" + r.getVehicleType() + "|" + (r.getMinUnit() == 0.0 ? "BASE" : "HEAVY"),
+                    r
+            );
+            existingByTuple.putIfAbsent(r.getPricingModel() + "|" + r.getZoneType() + "|" + r.getVehicleType(), r);
+            existingRuleCodes.add(r.getCode());
+        }
+
+        // Legacy pre-Spec-24 default prices eligible for idempotent upgrade to Vận Tải Lưu Lê schedule
+        Map<String, long[]> legacyUpgradeMap = Map.of(
+                "DISTANCE_TIER|INTRA_PROVINCE|VAN", new long[]{85000L, 9000L},
+                "DISTANCE_TIER|INTRA_REGION|VAN", new long[]{140000L, 11500L},
+                "DISTANCE_TIER|INTER_REGION|TRUCK_2T", new long[]{220000L, 13500L},
+                "TRUCK_CHARTER|INTRA_REGION|TRUCK_2T", new long[]{450000L, 14500L},
+                "TRUCK_CHARTER|INTER_REGION|TRUCK_5T", new long[]{680000L, 18500L},
+                "TRUCK_CHARTER|INTER_REGION|TRUCK_CONTAINER", new long[]{1200000L, 26000L}
+        );
+
+        // Legacy pre-Spec-25 ZONE_WEIGHT prices eligible for idempotent upgrade to GHN Light (<20kg, /5000)
+        Map<String, long[]> legacyPreGhnUpgradeMap = Map.of(
+                "ZONE_WEIGHT|INTRA_PROVINCE|MOTORBIKE", new long[]{18000L, 3000L},
+                "ZONE_WEIGHT|INTRA_PROVINCE|VAN", new long[]{45000L, 4500L},
+                "ZONE_WEIGHT|INTRA_REGION|TRUCK_2T", new long[]{42000L, 6000L},
+                "ZONE_WEIGHT|INTER_REGION|TRUCK_2T", new long[]{65000L, 8500L},
+                "ZONE_WEIGHT|INTER_REGION|TRUCK_5T", new long[]{75000L, 9500L},
+                "ZONE_WEIGHT|REMOTE|TRUCK_5T", new long[]{85000L, 11000L},
+                "ZONE_WEIGHT|INTER_REGION|VAN", new long[]{55000L, 7500L}
+        );
+
+        Object[][] rules = {
+                // GHN Hàng nhẹ (< 20 kg, đồng giá theo vùng từ 15.500 ₫, quy đổi / 5.000)
+                {"pr-01", "PR-01", "ZONE_WEIGHT", "INTRA_PROVINCE", "MOTORBIKE", 0.0, 20.0, 15500, 1.0, 0, 5000},
+                {"pr-02", "PR-02", "ZONE_WEIGHT", "INTRA_PROVINCE", "VAN", 0.0, 20.0, 15500, 1.0, 0, 5000},
+                {"pr-03", "PR-03", "ZONE_WEIGHT", "INTRA_REGION", "TRUCK_2T", 0.0, 20.0, 22000, 1.0, 0, 5000},
+                {"pr-04", "PR-04", "ZONE_WEIGHT", "INTER_REGION", "TRUCK_2T", 0.0, 20.0, 29000, 1.0, 0, 5000},
+                {"pr-05", "PR-05", "ZONE_WEIGHT", "INTER_REGION", "TRUCK_5T", 0.0, 20.0, 35000, 1.0, 0, 5000},
+                {"pr-06", "PR-06", "DISTANCE_TIER", "INTER_REGION", "TRUCK_2T", 0.0, 2000.0, 250000, 1.0, 8000, 4000},
+                {"pr-07", "PR-07", "TRUCK_CHARTER", "INTER_REGION", "TRUCK_5T", 0.0, 2000.0, 14000000, 1.0, 2000000, 4000},
+                {"pr-08", "PR-08", "ZONE_WEIGHT", "REMOTE", "TRUCK_5T", 0.0, 20.0, 39000, 1.0, 0, 5000},
+                {"pr-09", "PR-09", "ZONE_WEIGHT", "INTER_REGION", "VAN", 0.0, 20.0, 26000, 1.0, 0, 5000},
+                {"pr-10", "PR-10", "DISTANCE_TIER", "INTRA_PROVINCE", "VAN", 0.0, 100.0, 200000, 1.0, 17000, 4000},
+                {"pr-11", "PR-11", "DISTANCE_TIER", "INTRA_REGION", "VAN", 0.0, 400.0, 200000, 1.0, 11000, 4000},
+                {"pr-12", "PR-12", "TRUCK_CHARTER", "INTRA_REGION", "TRUCK_2T", 0.0, 500.0, 3500000, 1.0, 0, 4000},
+                {"pr-13", "PR-13", "TRUCK_CHARTER", "INTER_REGION", "TRUCK_CONTAINER", 0.0, 2000.0, 30000000, 1.0, 6000000, 4000},
+                {"pr-14", "PR-14", "DISTANCE_TIER", "INTER_REGION", "TRUCK_5T", 0.0, 2000.0, 500000, 1.0, 9000, 4000},
+                {"pr-15", "PR-15", "DISTANCE_TIER", "INTER_REGION", "TRUCK_CONTAINER", 0.0, 2000.0, 1000000, 1.0, 13500, 4000},
+                {"pr-16", "PR-16", "TRUCK_CHARTER", "INTER_REGION", "TRUCK_2T", 0.0, 2000.0, 11000000, 1.0, 4000000, 4000},
+                {"pr-17", "PR-17", "TRUCK_CHARTER", "INTER_REGION", "VAN", 0.0, 2000.0, 10000000, 1.0, 4000000, 4000},
+                // GHN Hàng nặng (≥ 20 kg: 4.000 ₫/kg cho 20 kg đầu = 80.000 ₫, +3.500 ₫/kg từ kg 21)
+                {"pr-18", "PR-18", "ZONE_WEIGHT", "INTRA_PROVINCE", "MOTORBIKE", 20.0, 50.0, 80000, 1.0, 3500, 5000},
+                {"pr-19", "PR-19", "ZONE_WEIGHT", "INTRA_PROVINCE", "VAN", 20.0, 800.0, 80000, 1.0, 3500, 5000},
+                {"pr-20", "PR-20", "ZONE_WEIGHT", "INTRA_REGION", "TRUCK_2T", 20.0, 2000.0, 80000, 1.0, 3500, 5000},
+                {"pr-21", "PR-21", "ZONE_WEIGHT", "INTER_REGION", "VAN", 20.0, 800.0, 80000, 1.0, 3500, 5000},
+                {"pr-22", "PR-22", "ZONE_WEIGHT", "INTER_REGION", "TRUCK_2T", 20.0, 2000.0, 80000, 1.0, 3500, 5000},
+                {"pr-23", "PR-23", "ZONE_WEIGHT", "INTER_REGION", "TRUCK_5T", 20.0, 10000.0, 80000, 1.0, 3500, 5000},
+                {"pr-24", "PR-24", "ZONE_WEIGHT", "REMOTE", "TRUCK_5T", 20.0, 10000.0, 95000, 1.0, 4000, 5000}
+        };
+        for (Object[] r : rules) {
+            String id = (String) r[0];
+            String code = (String) r[1];
+            double minUnit = (double) r[5];
+            double maxUnit = (double) r[6];
+            int divisor = (int) r[10];
+            String tuple = r[2] + "|" + r[3] + "|" + r[4] + "|" + (minUnit == 0.0 ? "BASE" : "HEAVY");
+            PricingRuleEntity existing = existingByTuple.get(tuple);
+            if (existing == null && minUnit == 0.0) {
+                existing = existingByTuple.get(r[2] + "|" + r[3] + "|" + r[4]);
+            }
+            if (existing != null) {
+                long[] legacy = legacyUpgradeMap.get(r[2] + "|" + r[3] + "|" + r[4]);
+                long[] legacyGhn = legacyPreGhnUpgradeMap.get(r[2] + "|" + r[3] + "|" + r[4]);
+                if (legacy != null
+                        && existing.getBasePrice() != null
+                        && existing.getStepPrice() != null
+                        && existing.getBasePrice().longValue() == legacy[0]
+                        && existing.getStepPrice().longValue() == legacy[1]) {
+                    existing.setBasePrice(BigDecimal.valueOf((int) r[7]));
+                    existing.setStepPrice(BigDecimal.valueOf((int) r[9]));
+                    pricingRuleRepository.save(existing);
+                } else if (legacyGhn != null
+                        && existing.getBasePrice() != null
+                        && existing.getStepPrice() != null
+                        && existing.getBasePrice().longValue() == legacyGhn[0]
+                        && existing.getStepPrice().longValue() == legacyGhn[1]) {
+                    existing.setMinUnit(minUnit);
+                    existing.setMaxUnit(maxUnit);
+                    existing.setBasePrice(BigDecimal.valueOf((int) r[7]));
+                    existing.setStepUnit((double) r[8]);
+                    existing.setStepPrice(BigDecimal.valueOf((int) r[9]));
+                    existing.setVolumetricDivisor(divisor);
+                    pricingRuleRepository.save(existing);
+                }
+                continue;
+            }
+            if (!existingRuleCodes.contains(code) && !pricingRuleRepository.existsById(id)) {
                 PricingRuleEntity e = new PricingRuleEntity();
-                e.setId((String) r[0]);
-                e.setCode((String) r[1]);
+                e.setId(id);
+                e.setCode(code);
                 e.setPricingModel((String) r[2]);
                 e.setZoneType((String) r[3]);
                 e.setVehicleType((String) r[4]);
-                e.setMinUnit((double) r[5]);
-                e.setMaxUnit((double) r[6]);
+                e.setMinUnit(minUnit);
+                e.setMaxUnit(maxUnit);
                 e.setBasePrice(BigDecimal.valueOf((int) r[7]));
                 e.setStepUnit((double) r[8]);
                 e.setStepPrice(BigDecimal.valueOf((int) r[9]));
-                e.setVolumetricDivisor(4000);
+                e.setVolumetricDivisor(divisor);
                 e.setActive(true);
                 pricingRuleRepository.save(e);
+                existingByTuple.put(tuple, e);
+                existingRuleCodes.add(code);
             }
         }
-        if (surchargeConfigRepository.count() == 0) {
-            Object[][] cfgs = {
-                    {"sc-1", "SPEED_EXPRESS", "Hệ số Hỏa tốc (Express)", "SPEED", 1.8, null, "MULTIPLIER"},
-                    {"sc-2", "SPEED_FAST", "Hệ số Nhanh (Fast)", "SPEED", 1.3, null, "MULTIPLIER"},
-                    {"sc-3", "SPEED_STANDARD", "Hệ số Chuẩn (Standard)", "SPEED", 1.0, null, "MULTIPLIER"},
-                    {"sc-4", "SPEED_ECONOMY", "Hệ số Tiết kiệm (Economy)", "SPEED", 0.8, null, "MULTIPLIER"},
-                    {"sc-5", "FUEL_PCT", "Phụ phí nhiên liệu xăng/dầu", "FUEL", 5.0, null, "PERCENT"}
-            };
-            for (Object[] c : cfgs) {
+
+        java.util.Set<String> existingConfigKeys = new java.util.HashSet<>();
+        for (SurchargeConfigEntity sc : surchargeConfigRepository.findAll()) {
+            existingConfigKeys.add(sc.getConfigKey());
+        }
+
+        Object[][] cfgs = {
+                {"sc-1", "SPEED_EXPRESS", "Hệ số Hỏa tốc (Express)", "SPEED", 1.8, null, "MULTIPLIER"},
+                {"sc-2", "SPEED_FAST", "Hệ số Nhanh (Fast)", "SPEED", 1.3, null, "MULTIPLIER"},
+                {"sc-3", "SPEED_STANDARD", "Hệ số Chuẩn (Standard)", "SPEED", 1.0, null, "MULTIPLIER"},
+                {"sc-4", "SPEED_ECONOMY", "Hệ số Tiết kiệm (Economy)", "SPEED", 0.8, null, "MULTIPLIER"},
+                {"sc-5", "FUEL_PCT", "Phụ phí nhiên liệu xăng/dầu", "FUEL", 5.0, null, "PERCENT"},
+                {"sc-cargo-normal", "CARGO_NORMAL", "Phụ phí Hàng thường / Tài liệu", "CARGO", 0.0, null, "VND"},
+                {"sc-cargo-fragile", "CARGO_FRAGILE", "Phụ phí Hàng dễ vỡ", "CARGO", 20000.0, null, "VND"},
+                {"sc-cargo-high-value", "CARGO_HIGH_VALUE", "Phụ phí Hàng giá trị cao", "CARGO", 35000.0, null, "VND"},
+                {"sc-cargo-cold-chain", "CARGO_COLD_CHAIN", "Phụ phí Chuỗi lạnh", "CARGO", 65000.0, null, "VND"},
+                {"sc-cargo-bulky", "CARGO_BULKY", "Phụ phí Hàng cồng kềnh", "CARGO", 80000.0, null, "VND"},
+                {"sc-cargo-special", "CARGO_SPECIAL", "Phụ phí Chất lỏng / Đặc thù", "CARGO", 50000.0, null, "VND"},
+                {"sc-disc-individual", "DISCOUNT_INDIVIDUAL", "Chiết khấu Hạng Cá nhân B2C", "DISCOUNT", 0.0, null, "PERCENT"},
+                {"sc-disc-shop", "DISCOUNT_SHOP", "Chiết khấu Hạng Chủ Shop", "DISCOUNT", 8.0, null, "PERCENT"},
+                {"sc-disc-enterprise", "DISCOUNT_ENTERPRISE", "Chiết khấu Doanh nghiệp B2B", "DISCOUNT", 15.0, null, "PERCENT"},
+                {"sc-ins-pct", "INSURANCE_PCT", "Tỷ lệ Bảo hiểm khai giá (>1tr)", "INSURANCE", 0.5, 15000, "PERCENT"},
+                {"sc-cod-pct", "COD_PCT", "Tỷ lệ Phí thu hộ COD", "COD", 1.0, 10000, "PERCENT"}
+        };
+        for (Object[] c : cfgs) {
+            String key = (String) c[1];
+            if (!existingConfigKeys.contains(key)) {
                 SurchargeConfigEntity e = new SurchargeConfigEntity();
                 e.setId((String) c[0]);
-                e.setConfigKey((String) c[1]);
+                e.setConfigKey(key);
                 e.setLabel((String) c[2]);
                 e.setCategory((String) c[3]);
                 e.setConfigValue((double) c[4]);
-                e.setMinFee(null);
+                e.setMinFee(c[5] != null ? BigDecimal.valueOf(((Number) c[5]).longValue()) : null);
                 e.setUnit((String) c[6]);
                 surchargeConfigRepository.save(e);
+                existingConfigKeys.add(key);
+            } else if ("INSURANCE_PCT".equals(key)) {
+                surchargeConfigRepository.findAll().stream()
+                        .filter(sc -> "INSURANCE_PCT".equals(sc.getConfigKey()) && sc.getLabel() != null && sc.getLabel().contains(">3tr"))
+                        .forEach(sc -> {
+                            sc.setLabel("Tỷ lệ Bảo hiểm khai giá (>1tr)");
+                            surchargeConfigRepository.save(sc);
+                        });
             }
         }
     }
@@ -719,8 +913,8 @@ public class DataSeeder implements ApplicationRunner {
             l2.setFromProvinceId("prov-hn");
             l2.setToProvinceId("prov-hn");
             l2.setFromLabel("Kho tổng Long Biên — Hà Nội");
-            l2.setToLabel("144 Xuân Thủy, Dịch Vọng Hậu, Cầu Giấy, Hà Nội");
-            l2.setDistrict("Quận Cầu Giấy");
+            l2.setToLabel("144 Xuân Thủy, Phường Dịch Vọng Hậu, Hà Nội");
+            l2.setDistrict("Phường Dịch Vọng Hậu");
             l2.setHubId("hub-hn-01");
             l2.setStatus("IN_PROGRESS");
             l2.setSelectedRouteName("Đường Cầu Giấy – Xuân Thủy");
@@ -732,7 +926,7 @@ public class DataSeeder implements ApplicationRunner {
                     {"hist-90124-1", "CREATED", "Đơn hàng được khởi tạo (CREATED)", "Khách hàng tạo vận đơn nội thành Hà Nội gói Nhanh (Fast).", "Shop Thời Trang Minh Anh", "Hoàn Kiếm, Hà Nội", 130L},
                     {"hist-90124-2", "PICKED_UP", "Đã lấy hàng tại Hoàn Kiếm (PICKED_UP)", "Nhân viên lấy hàng đã nhận kiện hàng dễ vỡ từ Shop Thời Trang Minh Anh.", "Trần Đức Thắng", "45 Hàng Bông, Hoàn Kiếm, Hà Nội", 95L},
                     {"hist-90124-3", "IN_ORIGIN_HUB", "Đã phân loại tại Kho tổng Long Biên (IN_ORIGIN_HUB)", "Quét mã vạch nhập kho nội thành Hà Nội & gán xe van giao nhanh.", "Phạm Minh Tuấn", "Kho tổng Long Biên — Hà Nội", 50L},
-                    {"hist-90124-4", "OUT_FOR_DELIVERY", "Đang giao hàng chặng cuối (OUT_FOR_DELIVERY)", "Tài xế Trần Đức Thắng (Xe van 29D-412.09) đang đi theo tuyến Đường Cầu Giấy – Xuân Thủy.", "Trần Đức Thắng", "Quận Cầu Giấy, Hà Nội", 5L}
+                    {"hist-90124-4", "OUT_FOR_DELIVERY", "Đang giao hàng chặng cuối (OUT_FOR_DELIVERY)", "Tài xế Trần Đức Thắng (Xe van 29D-412.09) đang đi theo tuyến Đường Cầu Giấy – Xuân Thủy.", "Trần Đức Thắng", "Phường Dịch Vọng Hậu, Hà Nội", 5L}
             };
             for (Object[] hr : histRows) {
                 OrderStatusHistoryEntity h = new OrderStatusHistoryEntity();
@@ -986,7 +1180,7 @@ public class DataSeeder implements ApplicationRunner {
             l6.setToProvinceId("prov-dn");
             l6.setFromLabel("Kho tổng Đà Nẵng — Hải Châu");
             l6.setToLabel("48 Bạch Đằng, Hải Châu, Đà Nẵng");
-            l6.setDistrict("Quận Hải Châu");
+            l6.setDistrict("Phường Hải Châu");
             l6.setStatus("IN_PROGRESS");
             l6.setSelectedRouteName("Trục Nguyễn Văn Linh – Bạch Đằng");
             l6.setSelectedDistanceKm(9.0);
@@ -1057,11 +1251,18 @@ public class DataSeeder implements ApplicationRunner {
     }
 
     private void seedHeroBannersAndNews() {
+        heroBannerRepository.findById("bnr-seed-01").ifPresent(b1 -> {
+            if (b1.getSubtitle() != null && b1.getSubtitle().contains("63")) {
+                b1.setSubtitle("Kết nối 34 Tỉnh/Thành phố (25 Tỉnh, 9 TP trực thuộc TW) bằng mạng lưới cao tốc Bắc – Nam, cước phí tự động theo mốc Tỉnh và theo dõi thời gian thực từng chặng.");
+                heroBannerRepository.save(b1);
+            }
+        });
+
         if (heroBannerRepository.count() == 0) {
             HeroBannerEntity b1 = new HeroBannerEntity();
             b1.setId("bnr-seed-01");
             b1.setTitle("Vận tải Đường bộ Toàn quốc — Siêu Tốc & Minh Bạch");
-            b1.setSubtitle("Kết nối 63 Tỉnh/Thành phố bằng mạng lưới cao tốc Bắc – Nam, cước phí tự động theo mốc Tỉnh và theo dõi thời gian thực từng chặng.");
+            b1.setSubtitle("Kết nối 34 Tỉnh/Thành phố (25 Tỉnh, 9 TP trực thuộc TW) bằng mạng lưới cao tốc Bắc – Nam, cước phí tự động theo mốc Tỉnh và theo dõi thời gian thực từng chặng.");
             b1.setImageUrl("/banners/banner-highway-express.jpg");
             b1.setOccasionTag("Mặc định");
             b1.setCtaLabel("Tạo đơn ngay");
@@ -1129,7 +1330,7 @@ public class DataSeeder implements ApplicationRunner {
                 """
                         Kính gửi Quý Khách hàng, Chủ Shop TMĐT và Đối tác B2B,
 
-                        Nhằm bảo đảm chuỗi cung ứng và lưu thông hàng hóa xuyên suốt dịp Tết Dương lịch 2027, Super Fast Delivery trân trọng thông báo kế hoạch vận hành đường bộ toàn quốc 63 Tỉnh/Thành phố:
+                        Nhằm bảo đảm chuỗi cung ứng và lưu thông hàng hóa xuyên suốt dịp Tết Dương lịch 2027, Super Fast Delivery trân trọng thông báo kế hoạch vận hành đường bộ toàn quốc 34 Tỉnh/Thành phố (25 Tỉnh, 9 TP trực thuộc Trung ương):
 
                         1. Thời gian lấy hàng và nhận gửi tại Bưu cục:
                         Các bưu cục trung tâm tại Hà Nội, Đà Nẵng, TP. Hồ Chí Minh và Cần Thơ vẫn mở cửa tiếp nhận đơn hàng từ 08:00 đến 18:00 hằng ngày trong kỳ nghỉ lễ.

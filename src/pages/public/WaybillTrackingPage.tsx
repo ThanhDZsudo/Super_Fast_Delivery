@@ -38,13 +38,14 @@ import {
   formatLiveClockVi,
   formatRelativeSyncVi,
 } from '../../domain/trackingTelemetry';
-import { buildVietnamCorridorPolyline } from '../../data/vietnamMapGeo';
 import { OrderStatusBadge, ToneBadge } from '../../components/ui/StatusBadge';
+import { buildVietnamCorridorPolyline } from '../../data/vietnamMapGeo';
 import { VietnamCorridorMap } from '../../components/maps/VietnamCorridorMap';
 import { useRealRoadPolyline } from '../../hooks/useRealRoadRoutes';
 import { useCaptchaChallenge } from '../../hooks/useCaptchaChallenge';
 import { CaptchaChallengeBox } from '../../components/ui/CaptchaChallengeBox';
 import { FieldError } from '../../components/ui/FieldError';
+import { RequiredMark } from '../../components/ui/FormLabel';
 import {
   errorInputClass,
   trackingVerifySchema,
@@ -485,6 +486,7 @@ export function WaybillTrackingPage() {
                 className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
               >
                 Mã vận đơn
+                <RequiredMark />
               </label>
               <div className="relative">
                 <Search className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4 text-[#64748B]" />
@@ -510,6 +512,7 @@ export function WaybillTrackingPage() {
                 className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
               >
                 4 số cuối SĐT (Người gửi hoặc Nhận)
+                <RequiredMark />
               </label>
               <input
                 id="tracking-phone-last4"

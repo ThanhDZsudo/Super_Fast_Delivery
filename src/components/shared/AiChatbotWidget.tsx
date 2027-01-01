@@ -42,6 +42,8 @@ const DEFAULT_PROMPTS = [
   'Giao gấp 3kg dễ vỡ từ Hà Nội vào 123 Lê Duẩn Đà Nẵng cho anh Nam 0987654321 COD 1tr2',
 ];
 
+import { isOptimizationCookieAllowed } from '../../utils/cookieConsentStorage';
+
 const CHAT_GUEST_SESSION_KEY = 'sfd_ai_guest_session_v1';
 const CHAT_HISTORY_PREFIX = 'sfd_ai_chat_history_v1_';
 const DYNAMIC_KEY_STORAGE = 'sfd_ai_dynamic_gemini_key_v1';
@@ -63,10 +65,18 @@ function formatIsoTime(iso?: string): string {
 
 function getOrCreateGuestSessionId(): string {
   try {
-    const existing = window.localStorage.getItem(CHAT_GUEST_SESSION_KEY);
+    const allowOpt = isOptimizationCookieAllowed();
+    const existing = allowOpt
+      ? window.localStorage.getItem(CHAT_GUEST_SESSION_KEY) ??
+        window.sessionStorage.getItem(CHAT_GUEST_SESSION_KEY)
+      : window.sessionStorage.getItem(CHAT_GUEST_SESSION_KEY);
     if (existing) return existing;
     const generated = `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    window.localStorage.setItem(CHAT_GUEST_SESSION_KEY, generated);
+    if (allowOpt) {
+      window.localStorage.setItem(CHAT_GUEST_SESSION_KEY, generated);
+    } else {
+      window.sessionStorage.setItem(CHAT_GUEST_SESSION_KEY, generated);
+    }
     return generated;
   } catch {
     return 'guest-default';
@@ -77,7 +87,7 @@ function createWelcomeMessage(): ChatMessage {
   return {
     id: 'welcome-1',
     role: 'assistant',
-    text: 'Xin chào! Mình là Trợ lý AI Super Fast Delivery. Mình lưu toàn bộ lịch sử trò chuyện để hỗ trợ bạn tra cứu vận đơn, xem tuyến & cước đường bộ 63 Tỉnh/TP, tìm bưu cục và bóc tách tạo đơn nhanh.',
+    text: 'Xin chào! Mình là Trợ lý AI Super Fast Delivery. Mình lưu toàn bộ lịch sử trò chuyện để hỗ trợ bạn tra cứu vận đơn, xem tuyến & cước đường bộ 34 Tỉnh/TP, tìm bưu cục thực tế và bóc tách tạo đơn nhanh.',
     timestamp: formatNowTime(),
     toolsInvoked: ['Tra vận đơn', 'Tuyến & cước', 'Tìm bưu cục'],
   };
@@ -85,7 +95,10 @@ function createWelcomeMessage(): ChatMessage {
 
 function loadHistoryFromStorage(storageKey: string): ChatMessage[] {
   try {
-    const raw = window.localStorage.getItem(storageKey);
+    const raw = isOptimizationCookieAllowed()
+      ? window.localStorage.getItem(storageKey) ??
+        window.sessionStorage.getItem(storageKey)
+      : window.sessionStorage.getItem(storageKey);
     if (!raw) return [createWelcomeMessage()];
     const parsed = JSON.parse(raw) as ChatMessage[];
     if (!Array.isArray(parsed) || parsed.length === 0) {
@@ -172,11 +185,18 @@ export function AiChatbotWidget() {
     };
   }, [storageKey, currentUser, guestSessionId]);
 
-  // Persist history continuously to localStorage
+  // Persist history continuously (to localStorage when optimization accepted, or tab sessionStorage otherwise)
   useEffect(() => {
     try {
       const trimmed = messages.slice(-MAX_STORED_MESSAGES);
-      window.localStorage.setItem(storageKey, JSON.stringify(trimmed));
+      const serialized = JSON.stringify(trimmed);
+      if (isOptimizationCookieAllowed()) {
+        window.localStorage.setItem(storageKey, serialized);
+        window.sessionStorage.removeItem(storageKey);
+      } else {
+        window.sessionStorage.setItem(storageKey, serialized);
+        window.localStorage.removeItem(storageKey);
+      }
     } catch {
       // Ignore quota errors cleanly
     }

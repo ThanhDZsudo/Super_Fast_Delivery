@@ -5,7 +5,7 @@ import { Minus, Plus } from 'lucide-react';
 import type { RouteOption, RoutePoint } from '../../types/domain';
 import { useTheme } from '../../store/ThemeContext';
 import { useRealRoadPolyline } from '../../hooks/useRealRoadRoutes';
-import { PageLoadingScreen } from '../ui/PageLoadingScreen';
+import { getMapStyle } from './mapStyles';
 import {
   buildVietnamCorridorPolyline,
   HOANG_SA_ISLANDS,
@@ -19,11 +19,6 @@ import {
   VietnamSovereigntyLayer,
   type MapViewportBox,
 } from './VietnamSvgBase';
-
-const CARTO_VOYAGER_STYLE =
-  'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json';
-const CARTO_DARK_MATTER_STYLE =
-  'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 
 interface VietnamCorridorMapProps {
   originName: string;
@@ -123,6 +118,7 @@ function VietnamCorridorMapInner({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const mapReadyRef = useRef(false);
   const lastCameraSigRef = useRef<string>('');
+  const cameraViewRef = useRef<{ center: [number, number]; zoom: number } | null>(null);
   const dynamicMarkersRef = useRef<maplibregl.Marker[]>([]);
   const truckMarkerRef = useRef<maplibregl.Marker | null>(null);
   const truckLabelRef = useRef<HTMLSpanElement | null>(null);
@@ -190,10 +186,12 @@ function VietnamCorridorMapInner({
     return `${originPoint[0].toFixed(4)},${originPoint[1].toFixed(4)}->${destPoint[0].toFixed(4)},${destPoint[1].toFixed(4)}:${routeSig}`;
   }, [originPoint, destPoint, routes]);
 
-  // Initialize MapLibre GL base map once when WebGL is supported
+  // Initialize MapLibre GL base map with inline Light/Dark raster style
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+
+    setWebglReady(true);
 
     try {
       const canvas = document.createElement('canvas');
@@ -212,20 +210,26 @@ function VietnamCorridorMapInner({
 
     let cancelled = false;
     mapReadyRef.current = false;
-    lastCameraSigRef.current = '';
+    if (!cameraViewRef.current) {
+      lastCameraSigRef.current = '';
+    } else {
+      lastCameraSigRef.current = '';
+    }
     setMapReady(false);
 
     try {
+      const savedCam = cameraViewRef.current;
       const map = new maplibregl.Map({
         container: el,
-        style: isDark ? CARTO_DARK_MATTER_STYLE : CARTO_VOYAGER_STYLE,
-        center: [107.6, 15.8],
-        zoom: 4.5,
+        style: getMapStyle(isDark),
+        center: savedCam?.center ?? [107.6, 15.8],
+        zoom: savedCam?.zoom ?? 4.5,
         minZoom: 3.2,
-        maxZoom: 15,
+        maxZoom: 16,
         fadeDuration: 0,
         renderWorldCopies: false,
-        maxTileCacheSize: 50,
+        maxTileCacheSize: 180,
+        cancelPendingTileRequestsWhileZooming: false,
         scrollZoom,
         maxBounds: [
           [85.0, 2.0],
@@ -234,9 +238,22 @@ function VietnamCorridorMapInner({
         attributionControl: false,
       });
 
-      map.on('error', () => {
-        // Only fall back to SVG if the initial base style failed before loading
-        if (!cancelled && !mapReadyRef.current) {
+      map.on('moveend', () => {
+        if (cancelled) return;
+        const c = map.getCenter();
+        cameraViewRef.current = {
+          center: [c.lng, c.lat],
+          zoom: map.getZoom(),
+        };
+      });
+
+      map.on('error', (ev) => {
+        const msg = String((ev as { error?: { message?: string } })?.error?.message || '');
+        if (
+          !cancelled &&
+          !mapReadyRef.current &&
+          !/abort|tile|glyph|font|network|failed to fetch/i.test(msg)
+        ) {
           setWebglReady(false);
         }
       });
@@ -307,10 +324,10 @@ function VietnamCorridorMapInner({
           filter: ['==', ['get', 'selected'], 0],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
-            'line-color': '#64748B',
+            'line-color': isDark ? '#94A3B8' : '#64748B',
             'line-width': 3,
             'line-dasharray': [2, 1.5],
-            'line-opacity': 0.8,
+            'line-opacity': 0.85,
           },
         });
 
@@ -321,7 +338,7 @@ function VietnamCorridorMapInner({
           filter: ['==', ['get', 'selected'], 1],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
-            'line-color': '#FFFFFF',
+            'line-color': isDark ? '#0F172A' : '#FFFFFF',
             'line-width': 6.5,
             'line-opacity': 0.95,
           },
@@ -447,10 +464,12 @@ function VietnamCorridorMapInner({
         const pill = document.createElement('button');
         pill.type = 'button';
         pill.style.cssText = `padding:3px 9px;border-radius:999px;font-family:Inter,sans-serif;font-size:10.5px;font-weight:700;white-space:nowrap;border:1.5px solid ${
-          isSelected ? '#EA580C' : '#CBD5E1'
-        };background:${isSelected ? '#F97316' : '#FFFFFF'};color:${
-          isSelected ? '#FFFFFF' : '#0F172A'
-        };box-shadow:0 2px 6px rgba(15,23,42,0.16);cursor:pointer;`;
+          isSelected ? '#EA580C' : isDark ? '#475569' : '#CBD5E1'
+        };background:${
+          isSelected ? '#F97316' : isDark ? '#1E293B' : '#FFFFFF'
+        };color:${
+          isSelected || isDark ? '#F8FAFC' : '#0F172A'
+        };box-shadow:0 2px 6px rgba(15,23,42,0.22);cursor:pointer;`;
         pill.textContent = `${rt.name.replace(/^Tuyến \d+:\s*/, '')} • ${rt.distanceKm} km`;
         pill.onclick = (e) => {
           e.stopPropagation();
@@ -534,6 +553,7 @@ function VietnamCorridorMapInner({
     destPoint,
     originName,
     destName,
+    isDark,
   ]);
 
   // Smooth real-time GPS truck marker update without rebuilding routes or resetting camera
@@ -587,20 +607,14 @@ function VietnamCorridorMapInner({
 
   return (
     <div
-      className={`relative w-full overflow-hidden rounded-xl border border-[#E2E8F0] dark:border-slate-700 ${isDark ? 'bg-[#0B192C]' : 'bg-[#DCEEFB]'} ${heightClass}`}
+      className={`relative w-full overflow-hidden rounded-xl border border-[#E2E8F0] dark:border-slate-700 ${isDark ? 'bg-[#0B192C]' : 'bg-[#E8F4FA]'} ${heightClass}`}
       data-testid="vietnam-corridor-map"
+      data-map-theme={isDark ? 'dark' : 'light'}
     >
       <div
         ref={containerRef}
         className={`h-full w-full ${webglReady ? 'block' : 'hidden'}`}
       />
-
-      {webglReady && !mapReady && (
-        <PageLoadingScreen
-          variant="overlay"
-          label="Đang tải bản đồ tuyến vận chuyển..."
-        />
-      )}
 
       {webglReady && (
         <div className="absolute top-2.5 right-2.5 z-10 flex flex-col overflow-hidden rounded-lg border border-[#E2E8F0] bg-white/95 shadow-xs dark:border-slate-700 dark:bg-[#111827]/95">
@@ -695,13 +709,13 @@ function VietnamCorridorMapInner({
                     width={156}
                     height={24}
                     rx={12}
-                    fill={isSelected ? '#F97316' : '#FFFFFF'}
-                    stroke={isSelected ? '#EA580C' : '#CBD5E1'}
+                    fill={isSelected ? '#F97316' : isDark ? '#1E293B' : '#FFFFFF'}
+                    stroke={isSelected ? '#EA580C' : isDark ? '#475569' : '#CBD5E1'}
                   />
                   <text
                     y={3}
                     textAnchor="middle"
-                    fill={isSelected ? '#FFFFFF' : '#0F172A'}
+                    fill={isSelected || isDark ? '#F8FAFC' : '#0F172A'}
                     fontSize="10"
                     fontWeight="700"
                   >

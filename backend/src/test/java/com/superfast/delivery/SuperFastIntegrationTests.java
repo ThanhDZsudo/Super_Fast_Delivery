@@ -47,16 +47,18 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:superfast_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+        "app.super-admin.email=" + SuperFastIntegrationTests.TEST_SUPER_ADMIN_EMAIL,
+        "app.super-admin.password=" + SuperFastIntegrationTests.TEST_SUPER_ADMIN_PASSWORD
+})
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
-@TestPropertySource(properties = {
-        "spring.datasource.url=jdbc:h2:mem:superfast_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
-        "app.super-admin.email=thanhadmink6@gmail.com",
-        "app.super-admin.password=Thanh29062@6"
-})
 class SuperFastIntegrationTests {
+
+    static final String TEST_SUPER_ADMIN_EMAIL = "test-superadmin@superfast.vn";
+    static final String TEST_SUPER_ADMIN_PASSWORD = "TestSuperAdmin@2026!";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
@@ -83,7 +85,7 @@ class SuperFastIntegrationTests {
         // Re-running DataSeeder multiple times must NOT duplicate rows or throw
         dataSeeder.run(null);
 
-        assertThat(provinceRepository.count()).isEqualTo(63);
+        assertThat(provinceRepository.count()).isEqualTo(34);
         assertThat(userRepository.count()).isEqualTo(usersBefore);
         assertThat(orderRepository.count()).isEqualTo(ordersBefore);
         assertThat(userRepository.findAllByRole("ADMIN")).hasSize(4); // 1 Super Admin + 3 Sub-Admins
@@ -96,7 +98,7 @@ class SuperFastIntegrationTests {
     @Test
     @Order(2)
     void superAdminLogsInAndCreatesSubAdminWhileBlockingSelfLockAndEscalation() throws Exception {
-        String superToken = loginAndGetToken("thanhadmink6@gmail.com", "Thanh29062@6");
+        String superToken = loginAndGetToken(TEST_SUPER_ADMIN_EMAIL, TEST_SUPER_ADMIN_PASSWORD);
         assertThat(superToken).isNotBlank();
 
         // Sub-Admin North login (has MANAGE_DRIVERS + MANAGE_STAFF, region NORTH)
@@ -240,7 +242,7 @@ class SuperFastIntegrationTests {
     @Test
     @Order(5)
     void superAdminAndFinanceCanViewAndLockCustomersWhileNorthSubAdminIsForbidden() throws Exception {
-        String superToken = loginAndGetToken("thanhadmink6@gmail.com", "Thanh29062@6");
+        String superToken = loginAndGetToken(TEST_SUPER_ADMIN_EMAIL, TEST_SUPER_ADMIN_PASSWORD);
         String subNorthToken = loginAndGetToken("subadmin.north@superfast.vn", "SfdSubAdmin@2026!");
 
         // Super Admin can list all seeded customers (>= 18) with orderCount & tier
@@ -259,7 +261,7 @@ class SuperFastIntegrationTests {
     @Test
     @Order(6)
     void superAdminManagesEncryptedAiKeyAndCacheTelemetryWhileMcpAndChatbotServeGroundedTools() throws Exception {
-        String superToken = loginAndGetToken("thanhadmink6@gmail.com", "Thanh29062@6");
+        String superToken = loginAndGetToken(TEST_SUPER_ADMIN_EMAIL, TEST_SUPER_ADMIN_PASSWORD);
         String subNorthToken = loginAndGetToken("subadmin.north@superfast.vn", "SfdSubAdmin@2026!");
 
         // Sub-Admin MUST NOT access /api/admin/ai-config
@@ -310,7 +312,8 @@ class SuperFastIntegrationTests {
         // Populate L1 RAM & L2 Redis caches via public endpoints
         mockMvc.perform(get("/api/public/bootstrap"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.provinces.length()").value(63));
+                .andExpect(jsonPath("$.provinces.length()").value(34))
+                .andExpect(jsonPath("$.hubs.length()").value(197));
         mockMvc.perform(get("/api/public/tracking/SFD-2612-80005")
                         .header("Authorization", "Bearer " + superToken))
                 .andExpect(status().isOk())
@@ -416,7 +419,7 @@ class SuperFastIntegrationTests {
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.extractedOrder.originProvinceName").value("Hà Nội"))
-                .andExpect(jsonPath("$.extractedOrder.destProvinceName").value("Bình Thuận"))
+                .andExpect(jsonPath("$.extractedOrder.destProvinceName").value("Lâm Đồng"))
                 .andExpect(jsonPath("$.extractedOrder.receiverPhone").value("0827523505"))
                 .andExpect(jsonPath("$.extractedOrder.actualWeightKg").value(200.0))
                 .andExpect(jsonPath("$.extractedOrder.cargoType").value("NORMAL"))
@@ -424,7 +427,7 @@ class SuperFastIntegrationTests {
                 .andExpect(jsonPath("$.extractedOrder.vehicleType").value("VAN"))
                 .andExpect(jsonPath("$.extractedOrder.depositAmount").value(2000000))
                 .andExpect(jsonPath("$.toolsInvoked", org.hamcrest.Matchers.hasItem("Bóc tách tạo đơn")))
-                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Bình Thuận")))
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Lâm Đồng")))
                 .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("0 điểm phù hợp"))));
 
         // Follow-up correction "Phan thiết cơ mà" updates prior HCM order to Binh Thuan seamlessly
@@ -445,9 +448,9 @@ class SuperFastIntegrationTests {
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.extractedOrder.originProvinceName").value("Hà Nội"))
-                .andExpect(jsonPath("$.extractedOrder.destProvinceName").value("Bình Thuận"))
+                .andExpect(jsonPath("$.extractedOrder.destProvinceName").value("Lâm Đồng"))
                 .andExpect(jsonPath("$.extractedOrder.actualWeightKg").value(200.0))
-                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Bình Thuận")));
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Lâm Đồng")));
 
         // Hub lookup by city name "Tìm bưu cục Phan Thiết" returns Bình Thuận L1 RAM hubs
         mockMvc.perform(post("/api/ai/chat")
@@ -458,7 +461,7 @@ class SuperFastIntegrationTests {
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.toolsInvoked", org.hamcrest.Matchers.hasItem("Tìm bưu cục")))
-                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Bình Thuận")))
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Lâm Đồng")))
                 .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("0 điểm phù hợp"))));
 
         // MCP JSON-RPC 2.0 protocol endpoints (now exposes 8 logistics tools/skills)
@@ -503,7 +506,7 @@ class SuperFastIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(32));
 
-        String adminToken = loginAndGetToken("thanhadmink6@gmail.com", "Thanh29062@6");
+        String adminToken = loginAndGetToken(TEST_SUPER_ADMIN_EMAIL, TEST_SUPER_ADMIN_PASSWORD);
         String custToken = loginAndGetToken("khachhang01@superfast.vn", "SfdCustomer@2026!");
 
         // Customer blocked 403 from Admin CMS
@@ -672,7 +675,7 @@ class SuperFastIntegrationTests {
     @Test
     @Order(9)
     void slaLifecycleAutoAdvancesShortAndLongOrdersAcrossElapsedDays() throws Exception {
-        String adminToken = loginAndGetToken("thanhadmink6@gmail.com", "Thanh29062@6");
+        String adminToken = loginAndGetToken(TEST_SUPER_ADMIN_EMAIL, TEST_SUPER_ADMIN_PASSWORD);
         // Long overdue order SFD-2612-88390 (created 4 days ago) must be auto-promoted to DELIVERED
         mockMvc.perform(get("/api/public/tracking/SFD-2612-88390")
                         .header("Authorization", "Bearer " + adminToken))
@@ -885,7 +888,7 @@ class SuperFastIntegrationTests {
                 .andExpect(jsonPath("$.distanceKm").value(org.hamcrest.Matchers.lessThan(145.0)));
 
         // Verify road_routes_ram L1 cache populated
-        String superToken = loginAndGetToken("thanhadmink6@gmail.com", "Thanh29062@6");
+        String superToken = loginAndGetToken(TEST_SUPER_ADMIN_EMAIL, TEST_SUPER_ADMIN_PASSWORD);
         mockMvc.perform(get("/api/admin/cache/telemetry")
                         .header("Authorization", "Bearer " + superToken))
                 .andExpect(status().isOk())
@@ -990,7 +993,7 @@ class SuperFastIntegrationTests {
                 .andExpect(jsonPath("$.verified").value(true));
 
         // 7. Admin customer summary masks bankAccountNumber & taxCode
-        String superToken = loginAndGetToken("thanhadmink6@gmail.com", "Thanh29062@6");
+        String superToken = loginAndGetToken(TEST_SUPER_ADMIN_EMAIL, TEST_SUPER_ADMIN_PASSWORD);
         MvcResult custRes = mockMvc.perform(get("/api/admin/customers")
                         .header("Authorization", "Bearer " + superToken))
                 .andExpect(status().isOk())

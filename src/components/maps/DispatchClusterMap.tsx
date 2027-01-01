@@ -21,16 +21,18 @@ export function DispatchClusterMap({
   const { isDark } = useTheme();
   const buckets = new Map<string, string[]>();
   for (const leg of pendingLegs) {
-    const key = leg.district || 'Quận Cầu Giấy';
+    const key = leg.district || 'Phường Cầu Giấy';
     buckets.set(key, [...(buckets.get(key) ?? []), leg.id]);
   }
 
   const presetPositions: Record<string, { x: number; y: number }> = {
-    'Quận Cầu Giấy': { x: 135, y: 95 },
-    'Quận Đống Đa': { x: 330, y: 120 },
-    'Quận Hải Châu': { x: 475, y: 115 },
-    'Quận Thanh Xuân': { x: 220, y: 215 },
-    'Quận Long Biên': { x: 465, y: 220 },
+    'Phường Cầu Giấy': { x: 135, y: 95 },
+    'Phường Đống Đa': { x: 330, y: 120 },
+    'Phường Hải Châu': { x: 475, y: 115 },
+    'Phường Thanh Xuân': { x: 220, y: 215 },
+    'Phường Long Biên': { x: 465, y: 220 },
+    'Phường Dịch Vọng Hậu': { x: 135, y: 95 },
+    'Phường Gia Thụy': { x: 465, y: 220 },
   };
 
   const clusters: ClusterGroup[] = Array.from(buckets.entries()).map(
@@ -50,7 +52,11 @@ export function DispatchClusterMap({
   );
 
   return (
-    <div className="relative h-72 w-full overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] dark:border-slate-700 dark:bg-[#0B192C]">
+    <div
+      className="relative h-72 w-full overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] dark:border-slate-700 dark:bg-[#0B192C]"
+      data-testid="dispatch-cluster-map"
+      data-map-theme={isDark ? 'dark' : 'light'}
+    >
       <svg viewBox="0 0 600 300" className="h-full w-full">
         <rect width="600" height="300" fill={isDark ? '#0F172A' : '#EFF6FF'} />
         {/* Clean Hanoi district urban blocks */}
@@ -68,10 +74,10 @@ export function DispatchClusterMap({
           strokeWidth="6"
         />
         <text x="115" y="25" fontSize="11" fontWeight="700" fill={isDark ? '#94A3B8' : '#64748B'}>
-          Q. CẦU GIẤY
+          P. CẦU GIẤY
         </text>
         <text x="440" y="25" fontSize="11" fontWeight="700" fill={isDark ? '#94A3B8' : '#64748B'}>
-          Q. ĐỐNG ĐA
+          P. ĐỐNG ĐA
         </text>
         <text x="275" y="178" fontSize="9.5" fill={isDark ? '#94A3B8' : '#64748B'}>
           Đường Láng
@@ -133,7 +139,7 @@ export function DispatchClusterMap({
           );
         })}
       </svg>
-      <div className="absolute bottom-3 left-3 flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-white/95 px-3 py-1.5 text-xs font-medium text-[#334155] shadow-xs">
+      <div className="absolute bottom-3 left-3 flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-white/95 px-3 py-1.5 text-xs font-medium text-[#334155] shadow-xs dark:border-slate-700 dark:bg-[#111827]/95 dark:text-slate-200">
         <span className="h-2.5 w-2.5 rounded-full bg-[#F97316]" />
         Chọn cụm đơn trên bản đồ để lọc nhanh
       </div>

@@ -5,7 +5,7 @@ import Supercluster from 'supercluster';
 import { Navigation, Plus, Minus, X } from 'lucide-react';
 import type { Hub } from '../../types/domain';
 import { useTheme } from '../../store/ThemeContext';
-import { PageLoadingScreen } from '../ui/PageLoadingScreen';
+import { getMapStyle } from './mapStyles';
 import {
   HOANG_SA_ISLANDS,
   TRUONG_SA_ISLANDS,
@@ -22,11 +22,6 @@ const VN_VIEW_BOUNDS: [[number, number], [number, number]] = [
   [102.1, 8.4],
   [114.6, 23.4],
 ];
-
-const CARTO_VOYAGER_STYLE =
-  'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json';
-const CARTO_DARK_MATTER_STYLE =
-  'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 
 interface HubPointProps {
   hubId: string;
@@ -120,6 +115,7 @@ function VietnamHubMapInner({
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
   const styleLoadedRef = useRef(false);
   const wasFilteringRef = useRef(false);
+  const cameraViewRef = useRef<{ center: [number, number]; zoom: number } | null>(null);
   const onSelectHubRef = useRef(onSelectHub);
   onSelectHubRef.current = onSelectHub;
 
@@ -174,10 +170,12 @@ function VietnamHubMapInner({
   const hubGeoJsonRef = useRef(hubGeoJson);
   hubGeoJsonRef.current = hubGeoJson;
 
-  // Initialize MapLibre GL + CARTO Voyager GL + GPU-clustered hub layers once
+  // Initialize MapLibre GL + inline Light/Dark raster styles + GPU-clustered hub layers
   useEffect(() => {
     const el = mapContainerRef.current;
     if (!el) return;
+
+    setWebglReady(true);
 
     try {
       const canvas = document.createElement('canvas');
@@ -199,16 +197,18 @@ function VietnamHubMapInner({
     setStyleLoaded(false);
 
     try {
+      const savedCamera = cameraViewRef.current;
       const map = new maplibregl.Map({
         container: el,
-        style: isDark ? CARTO_DARK_MATTER_STYLE : CARTO_VOYAGER_STYLE,
-        center: [107.6, 15.8],
-        zoom: 4.5,
+        style: getMapStyle(isDark),
+        center: savedCamera?.center ?? [107.6, 15.8],
+        zoom: savedCamera?.zoom ?? 4.5,
         minZoom: 3.5,
         maxZoom: 17,
         fadeDuration: 0,
         renderWorldCopies: false,
-        maxTileCacheSize: 80,
+        maxTileCacheSize: 220,
+        cancelPendingTileRequestsWhileZooming: false,
         scrollZoom,
         maxBounds: [
           [85.0, 2.0],
@@ -217,9 +217,23 @@ function VietnamHubMapInner({
         attributionControl: false,
       });
 
-      map.on('error', () => {
-        // Only fall back to SVG if base style fails before first load completes
-        if (!cancelled && !styleLoadedRef.current) {
+      map.on('moveend', () => {
+        if (cancelled) return;
+        const c = map.getCenter();
+        cameraViewRef.current = {
+          center: [c.lng, c.lat],
+          zoom: map.getZoom(),
+        };
+      });
+
+      map.on('error', (ev) => {
+        // Only fall back to SVG on non-transient fatal style init failures
+        const msg = String((ev as { error?: { message?: string } })?.error?.message || '');
+        if (
+          !cancelled &&
+          !styleLoadedRef.current &&
+          !/abort|tile|glyph|font|network|failed to fetch/i.test(msg)
+        ) {
           setWebglReady(false);
         }
       });
@@ -423,16 +437,18 @@ function VietnamHubMapInner({
             .addTo(map);
         });
 
-        // Frame all of Vietnam + Hoang Sa + Truong Sa cleanly clear of any left search overlay
-        map.fitBounds(VN_VIEW_BOUNDS, {
-          padding: {
-            left: effectiveLeftPadding > 0 ? Math.min(effectiveLeftPadding + 16, 408) : 24,
-            top: 20,
-            bottom: 20,
-            right: 20,
-          },
-          duration: 0,
-        });
+        // Frame all of Vietnam + Hoang Sa + Truong Sa only when no saved camera state exists
+        if (!cameraViewRef.current) {
+          map.fitBounds(VN_VIEW_BOUNDS, {
+            padding: {
+              left: effectiveLeftPadding > 0 ? Math.min(effectiveLeftPadding + 16, 408) : 24,
+              top: 20,
+              bottom: 20,
+              right: 20,
+            },
+            duration: 0,
+          });
+        }
       });
 
       mapRef.current = map;
@@ -622,21 +638,15 @@ function VietnamHubMapInner({
 
   return (
     <div
-      className={`relative h-full w-full overflow-hidden ${isDark ? 'bg-[#0B192C]' : 'bg-[#E5E3DF]'}`}
+      className={`relative h-full w-full overflow-hidden ${isDark ? 'bg-[#0B192C]' : 'bg-[#E8F4FA]'}`}
       data-testid="vietnam-hub-map"
+      data-map-theme={isDark ? 'dark' : 'light'}
     >
       {/* MapLibre container (active when WebGL is available) */}
       <div
         ref={mapContainerRef}
         className={`h-full w-full ${webglReady ? 'block' : 'hidden'}`}
       />
-
-      {webglReady && !styleLoaded && (
-        <PageLoadingScreen
-          variant="overlay"
-          label="Đang tải bản đồ mạng lưới bưu cục..."
-        />
-      )}
 
       {/* Offline / No-WebGL SVG GeoJSON Fallback preserving identical GHN UX */}
       {!webglReady && (
@@ -763,12 +773,12 @@ function VietnamHubMapInner({
       )}
 
       {/* Top-Right Zoom Controls ONLY (strictly matching GHN) */}
-      <div className="absolute top-4 right-4 z-10 flex flex-col overflow-hidden rounded-lg border border-[#E4E4E7] bg-white shadow-md">
+      <div className="absolute top-4 right-4 z-10 flex flex-col overflow-hidden rounded-lg border border-[#E4E4E7] bg-white shadow-md dark:border-slate-700 dark:bg-[#111827]">
         <button
           type="button"
           onClick={handleZoomIn}
           aria-label="Phóng to bản đồ"
-          className="flex h-9 w-9 items-center justify-center border-b border-[#E4E4E7] text-[#18181B] hover:bg-slate-50"
+          className="flex h-9 w-9 items-center justify-center border-b border-[#E4E4E7] text-[#18181B] hover:bg-slate-50 dark:border-slate-700 dark:text-slate-100 dark:hover:bg-slate-800"
         >
           <Plus className="h-4 w-4" />
         </button>
@@ -776,16 +786,16 @@ function VietnamHubMapInner({
           type="button"
           onClick={handleZoomOut}
           aria-label="Thu nhỏ bản đồ"
-          className="flex h-9 w-9 items-center justify-center text-[#18181B] hover:bg-slate-50"
+          className="flex h-9 w-9 items-center justify-center text-[#18181B] hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-slate-800"
         >
           <Minus className="h-4 w-4" />
         </button>
       </div>
 
-      {/* Minimal White Detail Popup when a Hub is active (GHN spec) */}
+      {/* Detail Popup when a Hub is active */}
       {selectedHub && (
         <div
-          className="absolute right-16 top-20 z-20 w-[290px] rounded-xl border border-[#E4E4E7] bg-white p-4 shadow-xl"
+          className="absolute right-16 top-20 z-20 w-[290px] rounded-xl border border-[#E4E4E7] bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-[#111827]"
           role="dialog"
           aria-label={selectedHub.name}
         >
@@ -793,24 +803,24 @@ function VietnamHubMapInner({
             type="button"
             onClick={() => onSelectHub(null)}
             aria-label="Đóng thông tin bưu cục"
-            className="absolute top-2.5 right-2.5 rounded-md p-1 text-[#71717A] hover:bg-slate-100 hover:text-[#18181B]"
+            className="absolute top-2.5 right-2.5 rounded-md p-1 text-[#71717A] hover:bg-slate-100 hover:text-[#18181B] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
           >
             <X className="h-4 w-4" />
           </button>
-          <h4 className="pr-6 text-sm font-bold text-[#18181B]">
+          <h4 className="pr-6 text-sm font-bold text-[#18181B] dark:text-slate-100">
             {selectedHub.name}
           </h4>
-          <p className="mt-1.5 text-xs leading-relaxed text-[#52525B]">
+          <p className="mt-1.5 text-xs leading-relaxed text-[#52525B] dark:text-slate-300">
             {selectedHub.address}
           </p>
-          <p className="mt-1 text-xs text-[#52525B]">
+          <p className="mt-1 text-xs text-[#52525B] dark:text-slate-300">
             Giờ làm việc: {selectedHub.workingHours}
           </p>
           <a
             href={googleMapsDirectionUrl(selectedHub)}
             target="_blank"
             rel="noreferrer"
-            className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#C2410C] hover:underline"
+            className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#C2410C] hover:underline dark:text-orange-400"
           >
             <Navigation className="h-3.5 w-3.5" />
             Chỉ đường

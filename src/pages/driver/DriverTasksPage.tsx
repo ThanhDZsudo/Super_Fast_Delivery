@@ -13,6 +13,7 @@ import {
 import { DriverDesktopLayout } from '../../layouts/DriverDesktopLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import { FieldError } from '../../components/ui/FieldError';
+import { RequiredMark } from '../../components/ui/FormLabel';
 import { errorInputClass } from '../../validation/schemas';
 import type { LegStatus } from '../../types/domain';
 import { SAMPLE_EPOD_SVG, SAMPLE_FAILED_PHOTO_SVG } from '../../data/seed';
@@ -518,6 +519,7 @@ export function DriverTasksPage() {
                 className="mb-1 block text-xs font-semibold text-[#0F172A]"
               >
                 Lý do thất bại
+                <RequiredMark />
               </label>
               <select
                 id="fail-reason"
@@ -537,6 +539,7 @@ export function DriverTasksPage() {
                 className="mb-1 block text-xs font-semibold text-[#0F172A]"
               >
                 Ghi chú chi tiết hiện trường
+                <RequiredMark />
               </label>
               <textarea
                 id="fail-note"

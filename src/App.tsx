@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { OmniLogiXStoreProvider } from './store/OmniLogiXContext';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { AiChatbotWidget } from './components/shared/AiChatbotWidget';
+import { CookieConsentBanner } from './components/shared/CookieConsentBanner';
 import { PageLoadingScreen } from './components/ui/PageLoadingScreen';
 
 // Lazy-loaded pages per portal for faster initial bundle load
@@ -30,6 +31,11 @@ const NewsListPage = lazy(() =>
 const NewsDetailPage = lazy(() =>
   import('./pages/public/NewsDetailPage').then((m) => ({
     default: m.NewsDetailPage,
+  })),
+);
+const CookiePolicyPage = lazy(() =>
+  import('./pages/public/CookiePolicyPage').then((m) => ({
+    default: m.CookiePolicyPage,
   })),
 );
 
@@ -180,6 +186,7 @@ export function AppRoutes({
         <Route path="/uoc-tinh-cuoc" element={<QuoteEstimatorPage />} />
         <Route path="/tin-tuc" element={<NewsListPage />} />
         <Route path="/tin-tuc/:slug" element={<NewsDetailPage />} />
+        <Route path="/chinh-sach-cookie" element={<CookiePolicyPage />} />
 
         {/* Auth */}
         <Route path="/login" element={<LoginPage />} />
@@ -429,6 +436,7 @@ export function App() {
           onReady={handleInitialRouteReady}
         />
         <AiChatbotWidget />
+        <CookieConsentBanner />
       </BrowserRouter>
     </OmniLogiXStoreProvider>
   );

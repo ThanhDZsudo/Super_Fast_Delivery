@@ -28,8 +28,16 @@ const VEHICLE_ORDER: RoadVehicleType[] = [
 ];
 
 export function AdminDashboardPage() {
-  const { state } = useOmniLogiXStore();
+  const { state, currentUser, hasPermission } = useOmniLogiXStore();
   const { isDark } = useTheme();
+  const canManagePricing =
+    Boolean(currentUser?.isSuperAdmin) || hasPermission('MANAGE_PRICING');
+  const canManageFleet =
+    Boolean(currentUser?.isSuperAdmin) ||
+    hasPermission('MANAGE_DRIVERS') ||
+    hasPermission('MANAGE_STAFF') ||
+    hasPermission('MANAGE_COD') ||
+    hasPermission('VIEW_REPORTS');
 
   const totalRevenue = useMemo(
     () =>
@@ -121,7 +129,7 @@ export function AdminDashboardPage() {
               Tổng quan Điều hành Mạng lưới Vận tải Đường bộ Toàn quốc
             </h1>
             <p className="mt-0.5 text-xs text-[#64748B]">
-              Số liệu thời gian thực trên 63 Mốc Tỉnh/Thành phố, {state.hubs.length} Kho &amp; Bưu cục, 5 loại phương tiện đường bộ.
+              Số liệu thời gian thực trên 34 Mốc Tỉnh/Thành phố (25 Tỉnh, 9 TP TW), {state.hubs.length} Kho &amp; Bưu cục thực tế, 5 loại phương tiện đường bộ.
             </p>
           </div>
           <div className="flex items-center gap-2.5">
@@ -307,20 +315,26 @@ export function AdminDashboardPage() {
             </div>
 
             <div className="mt-6 grid grid-cols-2 gap-2.5 border-t border-[#E2E8F0] pt-4">
-              <Link
-                to="/admin/pricing"
-                className="flex items-center gap-2 rounded-xl border border-[#CBD5E1] p-3 text-xs font-bold text-[#0F4C81] hover:bg-[#EFF6FF]"
-              >
-                <BadgeDollarSign className="h-4 w-4 text-[#F97316]" />
-                Cấu hình Ma trận Giá
-              </Link>
-              <Link
-                to="/admin/fleet-drivers"
-                className="flex items-center gap-2 rounded-xl border border-[#CBD5E1] p-3 text-xs font-bold text-[#0F4C81] hover:bg-[#EFF6FF]"
-              >
-                <Truck className="h-4 w-4 text-emerald-600" />
-                Duyệt Hồ sơ Tài xế
-              </Link>
+              {canManagePricing && (
+                <Link
+                  to="/admin/pricing"
+                  className="flex items-center gap-2 rounded-xl border border-[#CBD5E1] p-3 text-xs font-bold text-[#0F4C81] hover:bg-[#EFF6FF]"
+                >
+                  <BadgeDollarSign className="h-4 w-4 text-[#F97316]" />
+                  Cấu hình Ma trận Giá
+                </Link>
+              )}
+              {canManageFleet && (
+                <Link
+                  to="/admin/fleet-drivers"
+                  className="flex items-center gap-2 rounded-xl border border-[#CBD5E1] p-3 text-xs font-bold text-[#0F4C81] hover:bg-[#EFF6FF]"
+                >
+                  <Truck className="h-4 w-4 text-emerald-600" />
+                  {hasPermission('MANAGE_COD') && !hasPermission('MANAGE_DRIVERS') && !currentUser?.isSuperAdmin
+                    ? 'Quản trị Khách hàng'
+                    : 'Duyệt Hồ sơ Tài xế'}
+                </Link>
+              )}
             </div>
           </section>
         </div>

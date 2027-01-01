@@ -25,6 +25,7 @@ import {
   type NewsArticleFormValues,
 } from '../../validation/schemas';
 import { FieldError } from '../../components/ui/FieldError';
+import { RequiredMark } from '../../components/ui/FormLabel';
 import { ToneBadge } from '../../components/ui/StatusBadge';
 import { PageLoadingScreen } from '../../components/ui/PageLoadingScreen';
 import { getAuthToken } from '../../services/apiClient';
@@ -441,7 +442,8 @@ export function AdminContentPage() {
               <form noValidate onSubmit={onSaveBanner} className="mt-4 space-y-3.5 text-xs">
                 <div>
                   <label className="mb-1 block font-semibold text-[#334155]">
-                    Tiêu đề hiển thị trên Banner *
+                    Tiêu đề hiển thị trên Banner
+                    <RequiredMark />
                   </label>
                   <input
                     {...bannerForm.register('title')}
@@ -453,7 +455,8 @@ export function AdminContentPage() {
 
                 <div>
                   <label className="mb-1 block font-semibold text-[#334155]">
-                    Mô tả ngắn *
+                    Mô tả ngắn
+                    <RequiredMark />
                   </label>
                   <textarea
                     rows={2}
@@ -467,7 +470,8 @@ export function AdminContentPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="mb-1 block font-semibold text-[#334155]">
-                      Dịp sử dụng / Kho *
+                      Dịp sử dụng / Kho
+                      <RequiredMark />
                     </label>
                     <input
                       list="occasion-presets"
@@ -485,7 +489,8 @@ export function AdminContentPage() {
 
                   <div>
                     <label className="mb-1 block font-semibold text-[#334155]">
-                      Thứ tự trượt *
+                      Thứ tự trượt
+                      <RequiredMark />
                     </label>
                     <input
                       type="number"
@@ -501,7 +506,10 @@ export function AdminContentPage() {
                 {/* Flexible Image Source: Upload from PC or URL or Built-in Gallery */}
                 <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3">
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="font-bold text-[#0F172A]">Ảnh nền Banner (16:9) *</span>
+                    <span className="font-bold text-[#0F172A]">
+                      Ảnh nền Banner (16:9)
+                      <RequiredMark />
+                    </span>
                     <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F4C81] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#0B3A63]">
                       <Upload className="h-3.5 w-3.5" />
                       {uploadingBannerImg ? 'Đang nén ảnh...' : 'Tải ảnh từ máy'}
@@ -550,7 +558,8 @@ export function AdminContentPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="mb-1 block font-semibold text-[#334155]">
-                      Nhãn nút CTA chính *
+                      Nhãn nút CTA chính
+                      <RequiredMark />
                     </label>
                     <input
                       {...bannerForm.register('ctaLabel')}
@@ -559,7 +568,8 @@ export function AdminContentPage() {
                   </div>
                   <div>
                     <label className="mb-1 block font-semibold text-[#334155]">
-                      Link nút CTA chính *
+                      Link nút CTA chính
+                      <RequiredMark />
                     </label>
                     <input
                       {...bannerForm.register('ctaLink')}
@@ -786,7 +796,8 @@ export function AdminContentPage() {
               <form noValidate onSubmit={onSaveNews} className="mt-4 space-y-3.5 text-xs">
                 <div>
                   <label className="mb-1 block font-semibold text-[#334155]">
-                    Tiêu đề bài viết *
+                    Tiêu đề bài viết
+                    <RequiredMark />
                   </label>
                   <input
                     {...newsForm.register('title')}
@@ -798,7 +809,8 @@ export function AdminContentPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="mb-1 block font-semibold text-[#334155]">
-                      Chuyên mục *
+                      Chuyên mục
+                      <RequiredMark />
                     </label>
                     <select
                       {...newsForm.register('category')}
@@ -825,7 +837,8 @@ export function AdminContentPage() {
 
                 <div>
                   <label className="mb-1 block font-semibold text-[#334155]">
-                    Tóm tắt ngắn *
+                    Tóm tắt ngắn
+                    <RequiredMark />
                   </label>
                   <textarea
                     rows={2}
@@ -837,7 +850,8 @@ export function AdminContentPage() {
 
                 <div>
                   <label className="mb-1 block font-semibold text-[#334155]">
-                    Nội dung chi tiết *
+                    Nội dung chi tiết
+                    <RequiredMark />
                   </label>
                   <textarea
                     rows={5}

@@ -114,7 +114,7 @@ describe('Public Portal & GHN-Style Vietnam Map Pages', () => {
     ).toBeInTheDocument();
     expect(screen.getAllByText(/Đơn ngắn/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Kho tổng Long Biên/i).length).toBeGreaterThanOrEqual(2);
-    expect((await screen.findAllByText(/Quận Cầu Giấy/i)).length).toBeGreaterThanOrEqual(1);
+    expect((await screen.findAllByText(/Phường Dịch Vọng Hậu/i)).length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText(/Trần Đức Thắng/)).not.toBeInTheDocument();
     expect(screen.queryByText(/29D-412\.09/)).not.toBeInTheDocument();
   });

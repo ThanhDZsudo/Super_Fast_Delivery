@@ -74,7 +74,7 @@ describe('AiChatbotWidget (Admin-Only API Key, Image-Only Launcher & History)', 
     });
     fireEvent.submit(inputBox.closest('form')!);
     await waitFor(() => {
-      expect(screen.getByText(/Hà Nội → Bình Thuận/i)).toBeInTheDocument();
+      expect(screen.getByText(/Hà Nội → Lâm Đồng/i)).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: /Điền vào form Tạo đơn ngay/i })).toBeInTheDocument();
 

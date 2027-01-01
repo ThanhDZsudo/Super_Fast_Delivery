@@ -74,6 +74,23 @@ describe('Admin Governance, Pricing Matrix, Fleet Approval & COD Workflows', () 
     expect(
       screen.getByText(/Phụ phí nhiên liệu xăng\/dầu: 5 → 7/i),
     ).toBeInTheDocument();
+
+    // Edit existing rule inline via "Sửa giá" button (Sub-Admin with MANAGE_PRICING)
+    fireEvent.click(screen.getByRole('button', { name: /TRUCK_CHARTER/i }));
+    const editButtons = screen.getAllByRole('button', { name: /Sửa giá/i });
+    expect(editButtons.length).toBeGreaterThanOrEqual(4);
+    fireEvent.click(editButtons[1]);
+    fireEvent.change(screen.getByLabelText(/Giá nền \(Base VNĐ\)/i), {
+      target: { value: '14500000' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Lưu quy tắc giá/i }));
+    expect(screen.getAllByText(/UPDATE_PRICING_RULE/i).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText(/14\.500\.000/).length).toBeGreaterThanOrEqual(1);
+
+    // Reference tab displays Vận Tải Lưu Lê fixed inter-provincial truck table
+    fireEvent.click(screen.getByRole('button', { name: /Vận Tải Lưu Lê/i }));
+    expect(screen.getAllByText(/14\.000\.000/).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/36\.000\.000/)).toBeInTheDocument();
   });
 
   it('approves PENDING_APPROVAL driver, supports OPS_STAFF tab, and hides Sub-Admin tab from Sub-Admins', () => {

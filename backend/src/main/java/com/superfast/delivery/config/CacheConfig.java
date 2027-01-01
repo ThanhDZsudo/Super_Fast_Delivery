@@ -14,7 +14,7 @@ import java.time.Duration;
 
 /**
  * L1 In-Memory RAM Cache (Caffeine) for static & low-churn logistics master data:
- * 63 Provinces, 139+ Hubs, Pricing Rules, Surcharge Configs, and AI Runtime Config.
+ * 34 Provinces (25 Provinces + 9 Centrally-Governed Cities), Real Hubs, Pricing Rules, Surcharge Configs, and AI Runtime Config.
  */
 @Configuration
 @EnableCaching

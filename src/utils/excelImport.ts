@@ -194,9 +194,13 @@ export function parseAndValidateOrderRows(
       lengthCm,
       widthCm,
       heightCm,
+      originProvinceId: originProv?.id,
+      destProvinceId: destProv?.id,
+      serviceSpeed,
     });
     if (!vCheck.allowed) {
-      errors.push(`Chặn Xe máy: ${vCheck.reason}`);
+      const prefix = vehicleType === 'MOTORBIKE' ? 'Chặn Xe máy' : 'Không hợp lệ phương tiện';
+      errors.push(`${prefix}: ${vCheck.reason}`);
       errorFields.push('vehicleType');
     }
 

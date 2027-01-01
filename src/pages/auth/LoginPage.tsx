@@ -5,8 +5,10 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowLeft, CheckCircle2, Eye, EyeOff, Info, Lock, Mail } from 'lucide-react';
 import type { UserRole } from '../../types/domain';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
+import { useCookieConsent } from '../../store/CookieConsentContext';
 import { BrandLogo } from '../../components/ui/BrandLogo';
 import { FieldError } from '../../components/ui/FieldError';
+import { RequiredMark } from '../../components/ui/FormLabel';
 import { ThemeToggle } from '../../components/ui/ThemeToggle';
 import { ForgotPasswordModal } from '../../components/auth/ForgotPasswordModal';
 import {
@@ -22,8 +24,18 @@ const ROLE_HOME: Record<UserRole, string> = {
   ADMIN: '/admin/dashboard',
 };
 
+function isRedirectAllowedForRole(redirect: string | null, role: UserRole): redirect is string {
+  if (!redirect || !redirect.startsWith('/') || redirect.startsWith('//')) return false;
+  if (redirect.startsWith('/portal')) return role === 'CUSTOMER';
+  if (redirect.startsWith('/ops')) return role === 'OPERATIONS_STAFF' || role === 'ADMIN';
+  if (redirect.startsWith('/driver')) return role === 'DRIVER';
+  if (redirect.startsWith('/admin')) return role === 'ADMIN';
+  return true;
+}
+
 export function LoginPage() {
   const { loginRemoteOrLocal } = useOmniLogiXStore();
+  const { sessionPersistenceAllowed, openPreferencesModal } = useCookieConsent();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -47,7 +59,7 @@ export function LoginPage() {
     defaultValues: {
       identifier: '',
       password: '',
-      rememberMe: true,
+      rememberMe: sessionPersistenceAllowed,
     },
   });
 
@@ -56,7 +68,11 @@ export function LoginPage() {
   const onSubmit = async (values: LoginFormValues) => {
     setServerError(null);
     setSuccessMessage(null);
-    const res = await loginRemoteOrLocal(values.identifier, values.password);
+    const res = await loginRemoteOrLocal(
+      values.identifier,
+      values.password,
+      Boolean(values.rememberMe),
+    );
     if (!res.ok || !res.data) {
       if (res.fieldErrors) {
         for (const [k, msg] of Object.entries(res.fieldErrors)) {
@@ -69,7 +85,11 @@ export function LoginPage() {
       return;
     }
     const redirect = searchParams.get('redirect');
-    navigate(redirect || ROLE_HOME[res.data.role]);
+    navigate(
+      isRedirectAllowedForRole(redirect, res.data.role)
+        ? redirect
+        : ROLE_HOME[res.data.role],
+    );
   };
 
   return (
@@ -86,7 +106,7 @@ export function LoginPage() {
         <div className="my-10 space-y-6">
           <div>
             <h1 className="text-3xl leading-tight font-extrabold tracking-tight lg:text-4xl">
-              Kết nối 63 Tỉnh/Thành phố — Tối ưu từng chuyến xe đường bộ
+              Kết nối 34 Tỉnh/Thành phố — Tối ưu từng chuyến xe đường bộ
             </h1>
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#CBD5E1]">
               Quản trị vận đơn xuyên suốt từ kho tỉnh, tài xế tự chủ chọn tuyến Google Maps đến đối soát COD tự động.
@@ -170,7 +190,7 @@ export function LoginPage() {
 
           <div className="grid grid-cols-3 gap-3">
             {[
-              { big: '63 Tỉnh/TP', sub: 'Mốc định tuyến chuẩn' },
+              { big: '34 Tỉnh/TP', sub: '25 Tỉnh • 9 TP trực thuộc TW' },
               { big: '5 loại xe', sub: 'Xe máy đến Container' },
               { big: '99,5% SLA', sub: 'Minh bạch e-POD & COD' },
             ].map((item) => (
@@ -239,6 +259,7 @@ export function LoginPage() {
                 className="mb-1.5 block text-xs font-semibold text-[#0F172A]"
               >
                 Email hoặc Số điện thoại
+                <RequiredMark />
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4 text-[#64748B]" />
@@ -260,6 +281,7 @@ export function LoginPage() {
                 className="mb-1.5 block text-xs font-semibold text-[#0F172A]"
               >
                 Mật khẩu
+                <RequiredMark />
               </label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4 text-[#64748B]" />
@@ -283,22 +305,37 @@ export function LoginPage() {
               <FieldError message={errors.password?.message} />
             </div>
 
-            <div className="flex items-center justify-between text-xs">
-              <label className="inline-flex items-center gap-2 text-[#475569]">
-                <input
-                  type="checkbox"
-                  {...register('rememberMe')}
-                  className="rounded border-[#CBD5E1] text-[#0F4C81]"
-                />
-                Ghi nhớ đăng nhập
-              </label>
-              <button
-                type="button"
-                onClick={() => setForgotOpen(true)}
-                className="font-semibold text-[#0F4C81] hover:underline"
-              >
-                Quên mật khẩu?
-              </button>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <label className="inline-flex items-center gap-2 text-[#475569] dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    {...register('rememberMe')}
+                    disabled={!sessionPersistenceAllowed}
+                    className="rounded border-[#CBD5E1] text-[#0F4C81] disabled:cursor-not-allowed disabled:opacity-50"
+                  />
+                  Ghi nhớ đăng nhập
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setForgotOpen(true)}
+                  className="font-semibold text-[#0F4C81] hover:underline dark:text-sky-400"
+                >
+                  Quên mật khẩu?
+                </button>
+              </div>
+              {!sessionPersistenceAllowed && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
+                  Chế độ Cookie thiết yếu đang bật: đăng nhập chỉ giữ trong tab hiện tại (tắt trang sẽ phải đăng nhập lại).{' '}
+                  <button
+                    type="button"
+                    onClick={openPreferencesModal}
+                    className="font-bold underline hover:text-[#F97316]"
+                  >
+                    Cấp quyền lưu phiên
+                  </button>
+                </p>
+              )}
             </div>
 
             <button

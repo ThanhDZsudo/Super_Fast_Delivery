@@ -4,10 +4,10 @@ public final class ValidationRules {
     private ValidationRules() {}
 
     public static final String PASSWORD_REGEX =
-            "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9]).{8,72}$";
+            "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9\\s])\\S{8,72}$";
 
     public static final String PASSWORD_MESSAGE =
-            "Mật khẩu phải dài 8–72 ký tự, gồm chữ in hoa, chữ thường, chữ số và ký tự đặc biệt";
+            "Mật khẩu phải dài 8–72 ký tự, không chứa khoảng trắng, gồm chữ in hoa, chữ thường, chữ số và ký tự đặc biệt";
 
     public static final String VN_PHONE_REGEX = "^0\\d{9}$";
 

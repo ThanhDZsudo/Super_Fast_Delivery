@@ -5,9 +5,14 @@ import type { OrderStatus } from '../../types/domain';
 import { CustomerLayout } from '../../layouts/CustomerLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import { FieldError } from '../../components/ui/FieldError';
+import { RequiredMark } from '../../components/ui/FormLabel';
 import { VN_PHONE_REGEX, VN_PHONE_MESSAGE, errorInputClass } from '../../validation/schemas';
 import { canEditOrCancelOrder } from '../../domain/stateMachine';
-import { formatVnd, matchesPhoneLast4, matchesSearchWithPhoneLast4 } from '../../utils/format';
+import { formatVnd, matchesPhoneLast4, matchesSearchWithPhoneLast4, removeAccents } from '../../utils/format';
+import {
+  parseLocationSlashQuery,
+  resolveSlashProvinceIds,
+} from '../../utils/locationSlashSearch';
 import { OrderStatusBadge, ToneBadge } from '../../components/ui/StatusBadge';
 import { computeOrderArrivalAssessment } from '../../domain/trackingTelemetry';
 import { WaybillLabelCard } from '../../components/portal/WaybillLabelCard';
@@ -47,6 +52,7 @@ export function OrdersManagePage() {
 
   const filteredOrders = useMemo(() => {
     const last4 = phoneLast4Filter.trim();
+    const slash = parseLocationSlashQuery(query);
     return scopedOrders.filter((o) => {
       if (statusFilter !== 'ALL' && o.status !== statusFilter) return false;
       if (last4.length > 0) {
@@ -59,13 +65,33 @@ export function OrdersManagePage() {
           return false;
         }
       }
+      if (slash.hasSlash) {
+        const provIds = slash.rawProvinceQuery
+          ? new Set(resolveSlashProvinceIds(state.provinces, slash.rawProvinceQuery))
+          : null;
+        if (
+          provIds &&
+          !provIds.has(o.originProvinceId) &&
+          !provIds.has(o.destProvinceId)
+        ) {
+          return false;
+        }
+        if (slash.rawWardQuery) {
+          const wNorm = removeAccents(slash.rawWardQuery);
+          const addrHay = removeAccents(
+            `${o.senderAddress} ${o.receiverAddress}`,
+          );
+          if (!addrHay.includes(wNorm)) return false;
+        }
+        return true;
+      }
       return matchesSearchWithPhoneLast4(
         query,
         [o.receiverPhone, o.senderPhone],
-        [o.waybillCode, o.receiverName, o.senderName],
+        [o.waybillCode, o.receiverName, o.senderName, o.senderAddress, o.receiverAddress],
       );
     });
-  }, [scopedOrders, query, phoneLast4Filter, statusFilter]);
+  }, [scopedOrders, state.provinces, query, phoneLast4Filter, statusFilter]);
 
   const activeOrder =
     scopedOrders.find((o) => o.id === selectedOrderId) ??
@@ -152,7 +178,7 @@ export function OrdersManagePage() {
                   name="query"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Tìm mã vận đơn, SĐT, người nhận..."
+                  placeholder="Tìm mã vận đơn, SĐT hoặc Tỉnh/TP / Phường/Xã..."
                   className="h-9 w-full rounded-xl border border-[#CBD5E1] pr-3 pl-9 text-xs"
                 />
               </div>
@@ -403,7 +429,10 @@ export function OrdersManagePage() {
       >
         <form noValidate onSubmit={handleSaveEdit} className="space-y-3">
           <div>
-            <label className="mb-1 block text-xs font-medium">Tên người nhận</label>
+            <label className="mb-1 block text-xs font-medium">
+              Tên người nhận
+              <RequiredMark />
+            </label>
             <input
               id="edit-receiverName"
               value={editName}
@@ -424,7 +453,10 @@ export function OrdersManagePage() {
             <FieldError message={editFieldErrors.receiverName || undefined} />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium">Số điện thoại</label>
+            <label className="mb-1 block text-xs font-medium">
+              Số điện thoại
+              <RequiredMark />
+            </label>
             <input
               id="edit-receiverPhone"
               value={editPhone}
@@ -445,7 +477,10 @@ export function OrdersManagePage() {
             <FieldError message={editFieldErrors.receiverPhone || undefined} />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium">Địa chỉ nhận hàng</label>
+            <label className="mb-1 block text-xs font-medium">
+              Địa chỉ nhận hàng
+              <RequiredMark />
+            </label>
             <input
               id="edit-receiverAddress"
               value={editAddr}

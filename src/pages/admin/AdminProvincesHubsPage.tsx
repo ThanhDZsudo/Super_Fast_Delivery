@@ -7,7 +7,13 @@ import { VietnamHubMap } from '../../components/maps/VietnamHubMap';
 import { ToneBadge } from '../../components/ui/StatusBadge';
 import { Modal } from '../../components/ui/Modal';
 import { FieldError } from '../../components/ui/FieldError';
+import { RequiredMark } from '../../components/ui/FormLabel';
 import { errorInputClass } from '../../validation/schemas';
+import {
+  parseLocationSlashQuery,
+  resolveSlashProvinceIds,
+} from '../../utils/locationSlashSearch';
+import { removeAccents } from '../../utils/format';
 
 export function AdminProvincesHubsPage() {
   const { state, upsertHub, updateProvince } = useOmniLogiXStore();
@@ -25,18 +31,24 @@ export function AdminProvincesHubsPage() {
   const [newHubName, setNewHubName] = useState('Bưu cục Mới Tây Hồ');
   const [newHubType, setNewHubType] = useState<HubType>('POST_OFFICE');
   const [newHubProvId, setNewHubProvId] = useState('prov-hn');
-  const [newHubDistrict, setNewHubDistrict] = useState('Quận Tây Hồ');
-  const [newHubAddress, setNewHubAddress] = useState('210 Lạc Long Quân, Tây Hồ, Hà Nội');
+  const [newHubDistrict, setNewHubDistrict] = useState('Phường Tây Hồ');
+  const [newHubAddress, setNewHubAddress] = useState('210 Lạc Long Quân, Phường Tây Hồ, Hà Nội');
   const [hubErrors, setHubErrors] = useState<Record<string, string>>({});
 
   const filteredProvinces = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const parsed = parseLocationSlashQuery(search);
+    const provQuery = parsed.hasSlash ? parsed.rawProvinceQuery : search.trim();
+    const matchedIds = provQuery
+      ? new Set(resolveSlashProvinceIds(state.provinces, provQuery))
+      : null;
+    const normQ = removeAccents(provQuery);
     return state.provinces.filter((p) => {
       if (regionFilter !== 'ALL' && p.region !== regionFilter) return false;
       if (
-        q &&
-        !p.name.toLowerCase().includes(q) &&
-        !p.code.toLowerCase().includes(q)
+        normQ &&
+        !removeAccents(p.name).includes(normQ) &&
+        !removeAccents(p.code).includes(normQ) &&
+        !(matchedIds && matchedIds.has(p.id))
       ) {
         return false;
       }
@@ -45,7 +57,13 @@ export function AdminProvincesHubsPage() {
   }, [state.provinces, regionFilter, search]);
 
   const filteredHubs = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const parsed = parseLocationSlashQuery(search);
+    const slashProvIds =
+      parsed.hasSlash && parsed.rawProvinceQuery
+        ? new Set(resolveSlashProvinceIds(state.provinces, parsed.rawProvinceQuery))
+        : null;
+    const slashWard = removeAccents(parsed.rawWardQuery);
+    const q = removeAccents(search);
     const provIdsInRegion = new Set(
       state.provinces
         .filter((p) => regionFilter === 'ALL' || p.region === regionFilter)
@@ -53,11 +71,17 @@ export function AdminProvincesHubsPage() {
     );
     return state.hubs.filter((h) => {
       if (!provIdsInRegion.has(h.provinceId)) return false;
+      if (parsed.hasSlash) {
+        if (slashProvIds && !slashProvIds.has(h.provinceId)) return false;
+        if (slashWard) {
+          const wardHay = removeAccents(`${h.district} ${h.address} ${h.name} ${h.hubCode}`);
+          if (!wardHay.includes(slashWard)) return false;
+        }
+        return true;
+      }
       if (
         q &&
-        !h.name.toLowerCase().includes(q) &&
-        !h.hubCode.toLowerCase().includes(q) &&
-        !h.provinceName.toLowerCase().includes(q)
+        !removeAccents(`${h.name} ${h.hubCode} ${h.provinceName} ${h.district} ${h.address}`).includes(q)
       ) {
         return false;
       }
@@ -107,7 +131,7 @@ export function AdminProvincesHubsPage() {
         <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E2E8F0] bg-white px-6 py-4 shadow-xs">
           <div>
             <h1 className="text-xl font-extrabold text-[#0F172A]">
-              Quản trị 63 Mốc Tỉnh/Thành phố &amp; Mạng lưới Kho – Bưu cục Toàn quốc
+              Quản trị 34 Mốc Tỉnh/Thành phố (25 Tỉnh, 9 TP TW) &amp; Mạng lưới Kho – Bưu cục Thực tế
             </h1>
             <p className="mt-0.5 text-xs text-[#64748B]">
               Đồng bộ tọa độ Kho tổng, Bưu cục &amp; Vùng Hải đảo (Hoàng Sa / Trường Sa — Việt Nam) với công cụ tính cước và Bản đồ công khai.
@@ -135,7 +159,7 @@ export function AdminProvincesHubsPage() {
                   : 'bg-slate-100 text-[#475569]'
               }`}
             >
-              63 Mốc Tỉnh/Thành phố
+              34 Mốc Tỉnh/Thành phố (2026)
             </button>
             <button
               type="button"
@@ -176,8 +200,8 @@ export function AdminProvincesHubsPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Lọc Tỉnh hoặc tên Bưu cục..."
-              className="h-8 rounded-lg border border-[#CBD5E1] px-3 text-xs"
+              placeholder="Lọc Tỉnh/TP / Phường/Xã hoặc Bưu cục..."
+              className="h-8 w-56 rounded-lg border border-[#CBD5E1] px-3 text-xs"
             />
           </div>
         </div>
@@ -338,7 +362,10 @@ export function AdminProvincesHubsPage() {
           <form noValidate onSubmit={handleSaveHub} className="space-y-3 text-xs">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block font-semibold">Mã Bưu cục</label>
+                <label className="mb-1 block font-semibold">
+                  Mã Bưu cục
+                  <RequiredMark />
+                </label>
                 <input
                   id="hub-new-code"
                   value={newHubCode}
@@ -348,7 +375,10 @@ export function AdminProvincesHubsPage() {
                 <FieldError message={hubErrors.code} />
               </div>
               <div>
-                <label className="mb-1 block font-semibold">Loại điểm</label>
+                <label className="mb-1 block font-semibold">
+                  Loại điểm
+                  <RequiredMark />
+                </label>
                 <select
                   value={newHubType}
                   onChange={(e) => setNewHubType(e.target.value as HubType)}
@@ -360,7 +390,10 @@ export function AdminProvincesHubsPage() {
               </div>
             </div>
             <div>
-              <label className="mb-1 block font-semibold">Tên Kho / Bưu cục</label>
+              <label className="mb-1 block font-semibold">
+                Tên Kho / Bưu cục
+                <RequiredMark />
+              </label>
               <input
                 id="hub-new-name"
                 value={newHubName}
@@ -371,7 +404,10 @@ export function AdminProvincesHubsPage() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block font-semibold">Mốc Tỉnh/TP</label>
+                <label className="mb-1 block font-semibold">
+                  Mốc Tỉnh/TP
+                  <RequiredMark />
+                </label>
                 <select
                   value={newHubProvId}
                   onChange={(e) => setNewHubProvId(e.target.value)}
@@ -385,7 +421,7 @@ export function AdminProvincesHubsPage() {
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-semibold">Quận / Huyện</label>
+                <label className="mb-1 block font-semibold">Phường / Xã / Khu vực</label>
                 <input
                   value={newHubDistrict}
                   onChange={(e) => setNewHubDistrict(e.target.value)}
@@ -394,7 +430,10 @@ export function AdminProvincesHubsPage() {
               </div>
             </div>
             <div>
-              <label className="mb-1 block font-semibold">Địa chỉ chi tiết</label>
+              <label className="mb-1 block font-semibold">
+                Địa chỉ chi tiết
+                <RequiredMark />
+              </label>
               <input
                 id="hub-new-address"
                 value={newHubAddress}

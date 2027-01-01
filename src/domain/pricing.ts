@@ -12,6 +12,225 @@ import type {
 } from '../types/domain';
 import { haversineKm } from '../utils/format';
 
+export const MOTORBIKE_MAX_DISTANCE_KM = 20;
+
+export const MOTORBIKE_ALLOWED_SPEEDS: readonly ServiceSpeed[] = [
+  'STANDARD',
+  'FAST',
+  'EXPRESS',
+] as const;
+
+export const LUU_LE_SOURCE_URL =
+  'https://vantailuule.vn/blogs/gia-cuoc-xe-tai-cho-hang';
+
+export const GHN_SOURCE_URL =
+  'https://ghn.vn/blogs/thong-tin-giao-hang/gia-dich-vu-van-chuyen-hang-nhe-hang-nang';
+
+export const GHN_INSURANCE_FREE_THRESHOLD_VND = 1_000_000;
+
+export const GHN_PARCEL_TARIFF = {
+  volumetricDivisor: 5000,
+  maxParcelWeightKg: 50,
+  maxSingleDimensionCm: 200,
+  lightThresholdKg: 20,
+  lightTiers: [
+    {
+      code: 'PR-01 / PR-02',
+      zoneLabel: 'Nội tỉnh (Xe máy ≤ 20 km / Xe van)',
+      basePrice: 15_500,
+    },
+    {
+      code: 'PR-03',
+      zoneLabel: 'Nội miền (cùng Bắc / Trung / Nam)',
+      basePrice: 22_000,
+    },
+    {
+      code: 'PR-09',
+      zoneLabel: 'Liên miền (Xe van)',
+      basePrice: 26_000,
+    },
+    {
+      code: 'PR-04',
+      zoneLabel: 'Liên miền (Xe tải 2T)',
+      basePrice: 29_000,
+    },
+    {
+      code: 'PR-05',
+      zoneLabel: 'Liên miền (Xe tải 5T)',
+      basePrice: 35_000,
+    },
+    {
+      code: 'PR-08',
+      zoneLabel: 'Vùng xa / Hải đảo',
+      basePrice: 39_000,
+    },
+  ],
+  heavyFirst20KgPerKg: 4_000,
+  heavyFirst20KgTotal: 80_000,
+  heavyStepPerKg: 3_500,
+  heavyRemoteFirst20KgTotal: 95_000,
+  heavyRemoteStepPerKg: 4_000,
+  insuranceFreeLimitVnd: 1_000_000,
+} as const;
+
+export interface LuuLeShortDistanceRow {
+  vehicleType: Exclude<RoadVehicleType, 'MOTORBIKE'>;
+  vehicleLabel: string;
+  capacityLabel: string;
+  openFee: number;
+  under10Km: number;
+  km11To25: number;
+  km26To50: number;
+  km51To100: number;
+  km101To150: number;
+  km151To200: number;
+  km201To300: number;
+}
+
+export interface LuuLeLongCorridorRow {
+  vehicleType: Exclude<RoadVehicleType, 'MOTORBIKE'>;
+  vehicleLabel: string;
+  weightRange: string;
+  charterPrice: number;
+  consolidatedPerKg: number;
+  consolidatedPerCbm: number;
+}
+
+/**
+ * Bảng giá tham khảo cự ly ngắn (≤ 300 km) tham chiếu từ Vận Tải Lưu Lê (vantailuule.vn).
+ */
+export const LUU_LE_SHORT_DISTANCE_TARIFF: readonly LuuLeShortDistanceRow[] = [
+  {
+    vehicleType: 'VAN',
+    vehicleLabel: 'Xe van / tải < 1 Tấn',
+    capacityLabel: '≤ 1 tấn • 3 m³',
+    openFee: 200_000,
+    under10Km: 20_000,
+    km11To25: 17_000,
+    km26To50: 14_000,
+    km51To100: 11_000,
+    km101To150: 9_000,
+    km151To200: 8_000,
+    km201To300: 7_000,
+  },
+  {
+    vehicleType: 'TRUCK_2T',
+    vehicleLabel: 'Xe tải 2 – 2.5 Tấn',
+    capacityLabel: '2 – 2.5 tấn • 8 m³',
+    openFee: 250_000,
+    under10Km: 30_000,
+    km11To25: 20_000,
+    km26To50: 17_000,
+    km51To100: 13_000,
+    km101To150: 10_000,
+    km151To200: 9_000,
+    km201To300: 8_000,
+  },
+  {
+    vehicleType: 'TRUCK_5T',
+    vehicleLabel: 'Xe tải 5 Tấn',
+    capacityLabel: '5 tấn • 16 m³',
+    openFee: 500_000,
+    under10Km: 50_000,
+    km11To25: 45_000,
+    km26To50: 35_000,
+    km51To100: 20_000,
+    km101To150: 15_000,
+    km151To200: 10_000,
+    km201To300: 9_000,
+  },
+  {
+    vehicleType: 'TRUCK_CONTAINER',
+    vehicleLabel: 'Xe tải nặng / Container 18T',
+    capacityLabel: '18 – 30 tấn • 54 m³',
+    openFee: 1_000_000,
+    under10Km: 75_000,
+    km11To25: 67_500,
+    km26To50: 52_500,
+    km51To100: 30_000,
+    km101To150: 22_500,
+    km151To200: 15_000,
+    km201To300: 13_500,
+  },
+] as const;
+
+/**
+ * Bảng giá cố định tuyến đường liên tỉnh Bắc ↔ Nam tham chiếu Vận Tải Lưu Lê (vantailuule.vn).
+ */
+export const LUU_LE_LONG_CORRIDOR_TARIFF: {
+  northToSouth: readonly LuuLeLongCorridorRow[];
+  southToNorth: readonly LuuLeLongCorridorRow[];
+} = {
+  northToSouth: [
+    {
+      vehicleType: 'VAN',
+      vehicleLabel: 'Xe van / tải ≤ 1 Tấn',
+      weightRange: '501 kg – 1 tấn',
+      charterPrice: 10_000_000,
+      consolidatedPerKg: 1_500,
+      consolidatedPerCbm: 400_000,
+    },
+    {
+      vehicleType: 'TRUCK_2T',
+      vehicleLabel: 'Xe tải 1.1 – 2.5 Tấn',
+      weightRange: '1.1 – 2.5 tấn',
+      charterPrice: 11_000_000,
+      consolidatedPerKg: 1_400,
+      consolidatedPerCbm: 350_000,
+    },
+    {
+      vehicleType: 'TRUCK_5T',
+      vehicleLabel: 'Xe tải 2.6 – 5 Tấn',
+      weightRange: '2.6 – 5 tấn',
+      charterPrice: 14_000_000,
+      consolidatedPerKg: 1_300,
+      consolidatedPerCbm: 330_000,
+    },
+    {
+      vehicleType: 'TRUCK_CONTAINER',
+      vehicleLabel: 'Container 18 – 30 Tấn',
+      weightRange: '18 – 30 tấn',
+      charterPrice: 30_000_000,
+      consolidatedPerKg: 900,
+      consolidatedPerCbm: 260_000,
+    },
+  ],
+  southToNorth: [
+    {
+      vehicleType: 'VAN',
+      vehicleLabel: 'Xe van / tải ≤ 1 Tấn',
+      weightRange: '501 kg – 1 tấn',
+      charterPrice: 14_000_000,
+      consolidatedPerKg: 2_000,
+      consolidatedPerCbm: 500_000,
+    },
+    {
+      vehicleType: 'TRUCK_2T',
+      vehicleLabel: 'Xe tải 1.1 – 2.5 Tấn',
+      weightRange: '1.1 – 2.5 tấn',
+      charterPrice: 15_000_000,
+      consolidatedPerKg: 1_800,
+      consolidatedPerCbm: 450_000,
+    },
+    {
+      vehicleType: 'TRUCK_5T',
+      vehicleLabel: 'Xe tải 2.6 – 5 Tấn',
+      weightRange: '2.6 – 5 tấn',
+      charterPrice: 16_000_000,
+      consolidatedPerKg: 1_700,
+      consolidatedPerCbm: 400_000,
+    },
+    {
+      vehicleType: 'TRUCK_CONTAINER',
+      vehicleLabel: 'Container 18 – 30 Tấn',
+      weightRange: '18 – 30 tấn',
+      charterPrice: 36_000_000,
+      consolidatedPerKg: 1_200,
+      consolidatedPerCbm: 350_000,
+    },
+  ],
+};
+
 export const VEHICLE_LABELS: Record<RoadVehicleType, string> = {
   MOTORBIKE: 'Xe máy',
   VAN: 'Xe van',
@@ -55,7 +274,7 @@ export function computeStandardDistanceKm(
   dest: Province,
 ): number {
   if (origin.id === dest.id) return 18;
-  // Road winding multiplier ~1.28 over straight-line Haversine mirrors Google Routes corridor distances
+  // Road winding multiplier ~1.28 over straight-line Haversine mirrors standard corridor distances
   const straight = haversineKm(
     origin.centerLat,
     origin.centerLng,
@@ -63,6 +282,20 @@ export function computeStandardDistanceKm(
     dest.centerLng,
   );
   return Math.max(25, Math.round(straight * 1.28));
+}
+
+export function isSpeedAllowedForVehicle(
+  vehicle: RoadVehicleType,
+  speed: ServiceSpeed,
+): { allowed: boolean; reason?: string } {
+  if (vehicle === 'MOTORBIKE' && speed === 'ECONOMY') {
+    return {
+      allowed: false,
+      reason:
+        'Xe máy chỉ áp dụng 3 gói: Chuẩn (Standard), Nhanh (Fast) và Hỏa tốc (Express).',
+    };
+  }
+  return { allowed: true };
 }
 
 export function isVehicleAllowed(
@@ -73,13 +306,32 @@ export function isVehicleAllowed(
     lengthCm: number;
     widthCm: number;
     heightCm: number;
+    originProvinceId?: string;
+    destProvinceId?: string;
+    distanceKm?: number;
+    serviceSpeed?: ServiceSpeed;
+    pricingModel?: QuoteInput['pricingModel'];
+    volumetricDivisor?: number;
   },
 ): { allowed: boolean; reason?: string } {
   const maxDim = Math.max(spec.lengthCm, spec.widthCm, spec.heightCm);
-  const volumetric = (spec.lengthCm * spec.widthCm * spec.heightCm) / 4000;
+  const divisor =
+    spec.volumetricDivisor && spec.volumetricDivisor > 0
+      ? spec.volumetricDivisor
+      : spec.pricingModel === 'DISTANCE_TIER' ||
+          spec.pricingModel === 'TRUCK_CHARTER'
+        ? 4000
+        : GHN_PARCEL_TARIFF.volumetricDivisor;
+  const volumetric = (spec.lengthCm * spec.widthCm * spec.heightCm) / divisor;
   const effWeight = Math.max(spec.actualWeightKg, volumetric);
 
   if (vehicle === 'MOTORBIKE') {
+    if (spec.pricingModel === 'TRUCK_CHARTER') {
+      return {
+        allowed: false,
+        reason: 'Xe máy không hỗ trợ gói thuê xe tải nguyên chuyến (TRUCK_CHARTER)',
+      };
+    }
     if (spec.cargoType === 'BULKY') {
       return { allowed: false, reason: 'Chặn xe máy với hàng cồng kềnh' };
     }
@@ -88,6 +340,32 @@ export function isVehicleAllowed(
     }
     if (effWeight > 50 || maxDim > 80) {
       return { allowed: false, reason: 'Vượt tải/kích thước xe máy (>50kg)' };
+    }
+    if (
+      spec.originProvinceId &&
+      spec.destProvinceId &&
+      spec.originProvinceId !== spec.destProvinceId
+    ) {
+      return {
+        allowed: false,
+        reason: `Xe máy chỉ áp dụng nội tỉnh trong bán kính ≤ ${MOTORBIKE_MAX_DISTANCE_KM} km`,
+      };
+    }
+    if (
+      typeof spec.distanceKm === 'number' &&
+      Number.isFinite(spec.distanceKm) &&
+      spec.distanceKm > MOTORBIKE_MAX_DISTANCE_KM
+    ) {
+      return {
+        allowed: false,
+        reason: `Xe máy chỉ áp dụng trong bán kính ≤ ${MOTORBIKE_MAX_DISTANCE_KM} km từ điểm lấy đến điểm giao/bưu cục`,
+      };
+    }
+    if (spec.serviceSpeed) {
+      const speedCheck = isSpeedAllowedForVehicle('MOTORBIKE', spec.serviceSpeed);
+      if (!speedCheck.allowed) {
+        return speedCheck;
+      }
     }
   }
 
@@ -142,6 +420,127 @@ function getEtaLabel(zone: ZoneType, speed: ServiceSpeed): string {
   return table[zone][speed];
 }
 
+function findMatchingRule(
+  rules: PricingRule[],
+  pricingModel: QuoteInput['pricingModel'],
+  zoneType: ZoneType,
+  vehicleType: RoadVehicleType,
+  chargeableWeightKg?: number,
+): PricingRule | undefined {
+  const active = rules.filter((r) => r.active);
+  const pickByWeight = (candidates: PricingRule[]): PricingRule | undefined => {
+    if (candidates.length === 0) return undefined;
+    if (typeof chargeableWeightKg !== 'number' || pricingModel !== 'ZONE_WEIGHT') {
+      return candidates[0];
+    }
+    const inBracket = candidates.find(
+      (r) => chargeableWeightKg >= r.minUnit && chargeableWeightKg < r.maxUnit,
+    );
+    if (inBracket) return inBracket;
+    const sorted = [...candidates].sort((a, b) => b.maxUnit - a.maxUnit);
+    if (chargeableWeightKg >= sorted[0].maxUnit) {
+      return sorted[0];
+    }
+    return [...candidates].sort((a, b) => a.minUnit - b.minUnit)[0];
+  };
+
+  const exactMatches = active.filter(
+    (r) =>
+      r.pricingModel === pricingModel &&
+      r.zoneType === zoneType &&
+      r.vehicleType === vehicleType,
+  );
+  const exact = pickByWeight(exactMatches);
+  if (exact) return exact;
+
+  if (pricingModel === 'TRUCK_CHARTER' || pricingModel === 'DISTANCE_TIER') {
+    return (
+      pickByWeight(
+        active.filter(
+          (r) =>
+            r.pricingModel === pricingModel &&
+            r.zoneType === 'INTER_REGION' &&
+            r.vehicleType === vehicleType,
+        ),
+      ) ??
+      pickByWeight(
+        active.filter(
+          (r) => r.pricingModel === pricingModel && r.vehicleType === vehicleType,
+        ),
+      ) ??
+      pickByWeight(
+        active.filter(
+          (r) => r.pricingModel === pricingModel && r.zoneType === zoneType,
+        ),
+      ) ??
+      pickByWeight(active.filter((r) => r.pricingModel === pricingModel)) ??
+      rules[0]
+    );
+  }
+
+  return (
+    pickByWeight(
+      active.filter(
+        (r) => r.pricingModel === pricingModel && r.zoneType === zoneType,
+      ),
+    ) ??
+    pickByWeight(
+      active.filter(
+        (r) => r.pricingModel === pricingModel && r.vehicleType === vehicleType,
+      ),
+    ) ??
+    pickByWeight(active.filter((r) => r.pricingModel === pricingModel)) ??
+    rules[0]
+  );
+}
+
+function resolveDefaultTollFee(rule: PricingRule | undefined): number {
+  if (!rule) return 120_000;
+  if (rule.zoneType === 'INTRA_PROVINCE') return 0;
+  if (rule.zoneType === 'INTRA_REGION' && rule.vehicleType === 'VAN') return 80_000;
+  if (rule.zoneType === 'INTER_REGION' && rule.vehicleType === 'TRUCK_2T') return 250_000;
+  if (rule.zoneType === 'INTER_REGION' && rule.vehicleType === 'TRUCK_5T') return 350_000;
+  if (rule.zoneType === 'INTER_REGION' && rule.vehicleType === 'TRUCK_CONTAINER') return 550_000;
+  return 120_000;
+}
+
+function computeTruckCharterBaseFreight(
+  origin: Province,
+  dest: Province,
+  zoneType: ZoneType,
+  matchingRule: PricingRule | undefined,
+  trips: number,
+): number {
+  const basePrice = matchingRule?.basePrice ?? 14_000_000;
+  const reverseDelta = matchingRule?.stepPrice ?? 0;
+
+  const isNorthbound =
+    (origin.region === 'SOUTH' &&
+      (dest.region === 'NORTH' || dest.region === 'CENTRAL')) ||
+    (origin.region === 'CENTRAL' && dest.region === 'NORTH');
+
+  const fullCorridorRate = isNorthbound ? basePrice + reverseDelta : basePrice;
+
+  let singleTripFee: number;
+  if (zoneType === 'INTRA_PROVINCE') {
+    singleTripFee = Math.round(basePrice * 0.25);
+  } else if (zoneType === 'INTRA_REGION') {
+    singleTripFee =
+      matchingRule?.zoneType === 'INTRA_REGION'
+        ? basePrice
+        : Math.round(basePrice * 0.35);
+  } else {
+    const isFullNorthSouth =
+      (origin.region === 'NORTH' && dest.region === 'SOUTH') ||
+      (origin.region === 'SOUTH' && dest.region === 'NORTH');
+    const corridorRatio = isFullNorthSouth ? 1.0 : 0.6;
+    const remoteFactor = zoneType === 'REMOTE' ? 1.1 : 1.0;
+    singleTripFee = Math.round(fullCorridorRate * corridorRatio * remoteFactor);
+  }
+
+  return Math.max(1, trips) * singleTripFee;
+}
+
 export function calculatePricingQuote(
   input: QuoteInput,
   provinces: Province[],
@@ -154,31 +553,31 @@ export function calculatePricingQuote(
     provinces.find((p) => p.id === input.destProvinceId) ?? provinces[0];
 
   const zoneType = resolveZoneType(origin, dest);
-  const standardDistanceKm = computeStandardDistanceKm(origin, dest);
+  const standardDistanceKm =
+    zoneType === 'INTRA_PROVINCE' &&
+    typeof input.deliveryDistanceKm === 'number' &&
+    Number.isFinite(input.deliveryDistanceKm) &&
+    input.deliveryDistanceKm > 0
+      ? Number(input.deliveryDistanceKm.toFixed(1))
+      : computeStandardDistanceKm(origin, dest);
 
   const safeL = Math.max(1, Number(input.lengthCm) || 1);
   const safeW = Math.max(1, Number(input.widthCm) || 1);
   const safeH = Math.max(1, Number(input.heightCm) || 1);
   const safeActual = Math.max(0.1, Number(input.actualWeightKg) || 0.1);
 
-  const matchingRule =
-    rules.find(
-      (r) =>
-        r.active &&
-        r.pricingModel === input.pricingModel &&
-        r.zoneType === zoneType &&
-        r.vehicleType === input.vehicleType,
-    ) ??
-    rules.find(
-      (r) =>
-        r.active &&
-        r.pricingModel === input.pricingModel &&
-        r.zoneType === zoneType,
-    ) ??
-    rules.find((r) => r.active && r.pricingModel === input.pricingModel) ??
-    rules[0];
+  const prelimRule = findMatchingRule(
+    rules,
+    input.pricingModel,
+    zoneType,
+    input.vehicleType,
+  );
 
-  const divisor = matchingRule?.volumetricDivisor || 4000;
+  const divisor =
+    prelimRule?.volumetricDivisor ||
+    (input.pricingModel === 'ZONE_WEIGHT'
+      ? GHN_PARCEL_TARIFF.volumetricDivisor
+      : 4000);
   const volumetricWeightKg = Number(
     ((safeL * safeW * safeH) / divisor).toFixed(2),
   );
@@ -186,33 +585,48 @@ export function calculatePricingQuote(
     Math.max(safeActual, volumetricWeightKg).toFixed(2),
   );
 
+  const matchingRule = findMatchingRule(
+    rules,
+    input.pricingModel,
+    zoneType,
+    input.vehicleType,
+    chargeableWeightKg,
+  );
+
   let baseFreightFee = 0;
   if (input.pricingModel === 'ZONE_WEIGHT') {
-    const firstLimit = matchingRule?.maxUnit ?? 2;
+    const includedWeight =
+      matchingRule && matchingRule.minUnit > 0
+        ? matchingRule.minUnit
+        : (matchingRule?.maxUnit ?? GHN_PARCEL_TARIFF.lightThresholdKg);
     const stepUnit = Math.max(0.1, matchingRule?.stepUnit ?? 1);
-    const stepPrice = matchingRule?.stepPrice ?? 5000;
-    const basePrice = matchingRule?.basePrice ?? 35000;
+    const stepPrice = matchingRule?.stepPrice ?? GHN_PARCEL_TARIFF.heavyStepPerKg;
+    const basePrice = matchingRule?.basePrice ?? 15_500;
     const extraUnits = Math.ceil(
-      Math.max(0, chargeableWeightKg - firstLimit) / stepUnit,
+      Math.max(0, chargeableWeightKg - includedWeight) / stepUnit,
     );
     baseFreightFee = basePrice + extraUnits * stepPrice;
   } else if (input.pricingModel === 'DISTANCE_TIER') {
-    const openFee = matchingRule?.basePrice ?? 85000;
-    const perKm = matchingRule?.stepPrice ?? 12000;
+    const openFee = matchingRule?.basePrice ?? 250_000;
+    const perKm = matchingRule?.stepPrice ?? 8_000;
     const extraStops = Math.max(0, input.extraStops ?? 0);
-    const stopFee = matchingRule?.stopFee ?? 35000;
+    const stopFee = matchingRule?.stopFee ?? 35_000;
     const tollFee =
-      zoneType === 'INTRA_PROVINCE' ? 0 : (matchingRule?.tollFee ?? 120000);
-    baseFreightFee =
-      openFee + standardDistanceKm * perKm + extraStops * stopFee + tollFee;
+      zoneType === 'INTRA_PROVINCE'
+        ? 0
+        : (matchingRule?.tollFee ?? resolveDefaultTollFee(matchingRule));
+    baseFreightFee = Math.round(
+      openFee + standardDistanceKm * perKm + extraStops * stopFee + tollFee,
+    );
   } else {
-    // TRUCK_CHARTER - FTL
-    const trips = Math.max(1, input.charterTrips ?? 1);
-    const openTruckFee = matchingRule?.basePrice ?? 550000;
-    const perKm = matchingRule?.stepPrice ?? 16500;
-    const twoEndHandling = matchingRule?.twoEndHandlingFee ?? 350000;
-    baseFreightFee =
-      trips * (openTruckFee + standardDistanceKm * perKm) + twoEndHandling;
+    // TRUCK_CHARTER - Fixed Inter-Provincial Corridor Tariff (Vận Tải Lưu Lê)
+    baseFreightFee = computeTruckCharterBaseFreight(
+      origin,
+      dest,
+      zoneType,
+      matchingRule,
+      input.charterTrips ?? 1,
+    );
   }
 
   const speedKey = `SPEED_${input.serviceSpeed}`;
@@ -269,7 +683,7 @@ export function calculatePricingQuote(
   const declared = Math.max(0, Number(input.declaredValue) || 0);
   const insPct = getSurchargeValue(surcharges, 'INSURANCE_PCT', 0.5);
   const insuranceFee =
-    declared > 3_000_000 || input.cargoType === 'HIGH_VALUE'
+    declared > GHN_INSURANCE_FREE_THRESHOLD_VND || input.cargoType === 'HIGH_VALUE'
       ? Math.max(15000, Math.round((declared * insPct) / 100))
       : 0;
 
@@ -289,13 +703,35 @@ export function calculatePricingQuote(
     lengthCm: safeL,
     widthCm: safeW,
     heightCm: safeH,
+    originProvinceId: origin.id,
+    destProvinceId: dest.id,
+    distanceKm: standardDistanceKm,
+    serviceSpeed: input.serviceSpeed,
+    pricingModel: input.pricingModel,
+    volumetricDivisor: divisor,
   });
+
+  const parcelTier =
+    input.pricingModel === 'ZONE_WEIGHT'
+      ? chargeableWeightKg < GHN_PARCEL_TARIFF.lightThresholdKg
+        ? 'LIGHT'
+        : 'HEAVY'
+      : undefined;
+  const parcelTierLabel =
+    parcelTier === 'LIGHT'
+      ? 'Hàng nhẹ (< 20 kg)'
+      : parcelTier === 'HEAVY'
+        ? 'Hàng nặng (≥ 20 kg)'
+        : undefined;
 
   return {
     zoneType,
     standardDistanceKm,
     chargeableWeightKg,
     volumetricWeightKg,
+    volumetricDivisor: divisor,
+    parcelTier,
+    parcelTierLabel,
     baseFreightFee,
     speedMultiplier,
     speedSurcharge,

@@ -72,6 +72,11 @@ import {
   recommendNearestOriginHub,
 } from '../domain/b2b2c';
 
+import {
+  TAB_SESSION_USER_KEY,
+  isSessionPersistenceAllowed,
+} from '../utils/cookieConsentStorage';
+
 const STORAGE_KEY = 'sfd_state_v4';
 const SYNC_CHANNEL_NAME = 'sfd_tracking_sync_v1';
 
@@ -105,6 +110,7 @@ export interface CreateOrderInput {
   pricingModel: PricingModel;
   declaredValue: number;
   codAmount: number;
+  deliveryDistanceKm?: number;
   note?: string;
 }
 
@@ -114,10 +120,15 @@ interface OmniLogiXContextValue {
   currentCustomerProfile: CustomerProfile | null;
   currentDriverProfile: DriverProfile | null;
   hasPermission: (perm: AdminPermission) => boolean;
-  loginWithCredentials: (identifier: string, password: string) => ActionResult<User>;
+  loginWithCredentials: (
+    identifier: string,
+    password: string,
+    rememberMe?: boolean,
+  ) => ActionResult<User>;
   loginRemoteOrLocal: (
     identifier: string,
     password: string,
+    rememberMe?: boolean,
   ) => Promise<ActionResult<User>>;
   logout: () => void;
   changePasswordAsync: (
@@ -293,10 +304,16 @@ interface OmniLogiXContextValue {
     maxVolumeCbm?: number;
   }) => Promise<ActionResult<User>>;
   syncAdminGovernanceFromBackend: () => Promise<Record<string, number>>;
+  syncAdminPricingFromBackend: () => Promise<{ ok: boolean; error?: string }>;
   upsertPricingRule: (
     rule: Omit<PricingRule, 'id'> & { id?: string },
+    onBackendResult?: (err: string | null) => void,
   ) => ActionResult<PricingRule>;
-  updateSurchargeConfig: (id: string, value: number) => void;
+  updateSurchargeConfig: (
+    id: string,
+    value: number,
+    onBackendResult?: (err: string | null) => void,
+  ) => void;
   upsertHub: (hub: Omit<Hub, 'id'> & { id?: string }) => void;
   updateProvince: (provinceId: string, patch: Partial<Province>) => void;
   confirmCodSettlement: (
@@ -322,12 +339,32 @@ interface OmniLogiXContextValue {
 const OmniLogiXContext = createContext<OmniLogiXContextValue | null>(null);
 
 function loadStateFromStorage(): OmniLogiXState {
+  const allowPersist = isSessionPersistenceAllowed();
+  let tabUserId: string | null = null;
+  try {
+    tabUserId = window.sessionStorage.getItem(TAB_SESSION_USER_KEY) || null;
+  } catch {
+    tabUserId = null;
+  }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialSeedState();
+    if (!raw) {
+      const fresh = createInitialSeedState();
+      return !allowPersist && tabUserId && fresh.users.some((u) => u.id === tabUserId)
+        ? { ...fresh, currentUserId: tabUserId }
+        : fresh;
+    }
     const parsed = JSON.parse(raw) as OmniLogiXState;
-    if (!parsed || !Array.isArray(parsed.provinces) || parsed.provinces.length < 63) {
-      return createInitialSeedState();
+    if (
+      !parsed ||
+      !Array.isArray(parsed.provinces) ||
+      parsed.provinces.length !== 34 ||
+      parsed.hubs?.some((h) => h.address?.includes('Đường Trung tâm'))
+    ) {
+      const fresh = createInitialSeedState();
+      return !allowPersist && tabUserId && fresh.users.some((u) => u.id === tabUserId)
+        ? { ...fresh, currentUserId: tabUserId }
+        : fresh;
     }
     const hasLegacyStaticDates = parsed.orders?.some(
       (o) =>
@@ -470,7 +507,14 @@ function loadStateFromStorage(): OmniLogiXState {
       })(),
     };
 
-    return reconcileAllOrdersLifecycle(baseState).nextState;
+    const effectiveUserId = allowPersist
+      ? (baseState.currentUserId ?? null)
+      : tabUserId;
+
+    return reconcileAllOrdersLifecycle({
+      ...baseState,
+      currentUserId: effectiveUserId,
+    }).nextState;
   } catch {
     return createInitialSeedState();
   }
@@ -550,6 +594,7 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<OmniLogiXState>(loadStateFromStorage);
   const stateRef = useRef<OmniLogiXState>(state);
   stateRef.current = state;
+  const rememberLoginRef = useRef<boolean>(true);
   const tabIdRef = useRef(
     `tab-${Math.random().toString(36).slice(2, 9)}`,
   );
@@ -567,7 +612,17 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const allowPersistUser =
+        isSessionPersistenceAllowed() && rememberLoginRef.current;
+      if (state.currentUserId) {
+        window.sessionStorage.setItem(TAB_SESSION_USER_KEY, state.currentUserId);
+      } else {
+        window.sessionStorage.removeItem(TAB_SESSION_USER_KEY);
+      }
+      const snapshot = allowPersistUser
+        ? state
+        : { ...state, currentUserId: null };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
       if (!skipNextBroadcastRef.current) {
         syncChannelRef.current?.postMessage({
           type: 'STATE_SYNC',
@@ -579,6 +634,27 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
       // Ignore quota errors in restricted environments
     }
   }, [state]);
+
+  useEffect(() => {
+    const syncConsentSnapshot = () => {
+      try {
+        const cur = stateRef.current;
+        const allowPersistUser =
+          isSessionPersistenceAllowed() && rememberLoginRef.current;
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify(
+            allowPersistUser ? cur : { ...cur, currentUserId: null },
+          ),
+        );
+      } catch {
+        // ignore storage errors
+      }
+    };
+    window.addEventListener('sfd-cookie-consent-change', syncConsentSnapshot);
+    return () =>
+      window.removeEventListener('sfd-cookie-consent-change', syncConsentSnapshot);
+  }, []);
 
   // Real-time cross-tab synchronization via BroadcastChannel + window storage events
   useEffect(() => {
@@ -670,6 +746,47 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
             hubs: bootRes.value.hubs.map((h) => ({
               ...h,
               stockCount: h.stockCount ?? prevStocks.get(h.id) ?? 0,
+            })),
+          };
+        }
+        if (
+          bootRes.status === 'fulfilled' &&
+          Array.isArray(bootRes.value?.pricingRules) &&
+          bootRes.value.pricingRules.length > 0
+        ) {
+          next = {
+            ...next,
+            pricingRules: bootRes.value.pricingRules.map((r) => ({
+              id: r.id,
+              code: r.code,
+              pricingModel: r.pricingModel,
+              zoneType: r.zoneType,
+              vehicleType: r.vehicleType,
+              minUnit: Number(r.minUnit),
+              maxUnit: Number(r.maxUnit),
+              basePrice: Number(r.basePrice),
+              stepUnit: Number(r.stepUnit),
+              stepPrice: Number(r.stepPrice),
+              volumetricDivisor: Number(r.volumetricDivisor) || 4000,
+              active: Boolean(r.active),
+            })),
+          };
+        }
+        if (
+          bootRes.status === 'fulfilled' &&
+          Array.isArray(bootRes.value?.surchargeConfigs) &&
+          bootRes.value.surchargeConfigs.length > 0
+        ) {
+          next = {
+            ...next,
+            surchargeConfigs: bootRes.value.surchargeConfigs.map((sc) => ({
+              id: sc.id,
+              key: sc.configKey,
+              label: sc.label,
+              category: sc.category,
+              value: Number(sc.configValue),
+              minFee: sc.minFee != null ? Number(sc.minFee) : undefined,
+              unit: sc.unit,
             })),
           };
         }
@@ -910,7 +1027,11 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
   };
 
   const loginWithCredentials = useCallback(
-    (identifier: string, password: string): ActionResult<User> => {
+    (
+      identifier: string,
+      password: string,
+      rememberMe = true,
+    ): ActionResult<User> => {
       const cleanId = identifier.trim().toLowerCase();
       const rawPhone = identifier.trim();
       const found = stateRef.current.users.find(
@@ -952,6 +1073,7 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
               : 'Tài khoản đã bị khóa (LOCKED). Liên hệ Admin hệ thống.',
         };
       }
+      rememberLoginRef.current = rememberMe;
       commitState((prev) => ({ ...prev, currentUserId: found.id }));
       return { ok: true, data: found };
     },
@@ -959,10 +1081,15 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const loginRemoteOrLocal = useCallback(
-    async (identifier: string, password: string): Promise<ActionResult<User>> => {
+    async (
+      identifier: string,
+      password: string,
+      rememberMe = true,
+    ): Promise<ActionResult<User>> => {
       try {
         const res = await backendApi.login(identifier.trim(), password);
-        setAuthToken(res.token);
+        rememberLoginRef.current = rememberMe;
+        setAuthToken(res.token, rememberMe);
         const syncedUser: User = {
           id: res.user.id,
           email: res.user.email,
@@ -1057,7 +1184,7 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
             error: 'Không kết nối được tới máy chủ Backend. Vui lòng thử lại sau ít giây.',
           };
         }
-        return loginWithCredentials(identifier, password);
+        return loginWithCredentials(identifier, password, rememberMe);
       }
     },
     [commitState, loginWithCredentials, syncOrdersFromBackend],
@@ -1065,6 +1192,11 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => {
     setAuthToken(null);
+    try {
+      window.sessionStorage.removeItem(TAB_SESSION_USER_KEY);
+    } catch {
+      // ignore
+    }
     commitState((prev) => ({ ...prev, currentUserId: null }));
   }, [commitState]);
 
@@ -1511,6 +1643,7 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
         customerTier: tier,
         declaredValue: input.declaredValue,
         codAmount: input.codAmount,
+        deliveryDistanceKm: input.deliveryDistanceKm,
       },
       prev.provinces,
       prev.pricingRules,
@@ -1651,6 +1784,7 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
           customerTier: tier,
           declaredValue: input.declaredValue,
           codAmount: input.codAmount,
+          deliveryDistanceKm: input.deliveryDistanceKm,
         },
         state.provinces,
         state.pricingRules,
@@ -1743,6 +1877,7 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
             declaredValue: input.declaredValue,
             codAmount: input.codAmount,
             waybillCode: built.order.waybillCode,
+            deliveryDistanceKm: input.deliveryDistanceKm ?? null,
           })
           .catch(() => undefined);
       }
@@ -3716,17 +3851,119 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
     return remoteOrderCounts;
   }, [commitState]);
 
+  const syncAdminPricingFromBackend = useCallback(async (): Promise<{
+    ok: boolean;
+    error?: string;
+  }> => {
+    if (!getAuthToken()) return { ok: true };
+    const cur = stateRef.current;
+    const actor = cur.users.find((u) => u.id === cur.currentUserId);
+    if (
+      !actor ||
+      actor.role !== 'ADMIN' ||
+      (!actor.isSuperAdmin && !actor.permissions?.includes('MANAGE_PRICING'))
+    ) {
+      return { ok: true };
+    }
+
+    const [rulesRes, surchargesRes, logsRes] = await Promise.allSettled([
+      backendApi.listAdminPricingRules(),
+      backendApi.listAdminSurcharges(),
+      backendApi.listAdminAuditLogs(),
+    ]);
+
+    let syncError: string | undefined;
+    commitState((prev) => {
+      let next = prev;
+      if (rulesRes.status === 'fulfilled' && Array.isArray(rulesRes.value)) {
+        next = {
+          ...next,
+          pricingRules: rulesRes.value.map((r) => ({
+            id: r.id,
+            code: r.code,
+            pricingModel: r.pricingModel,
+            zoneType: r.zoneType,
+            vehicleType: r.vehicleType,
+            minUnit: Number(r.minUnit),
+            maxUnit: Number(r.maxUnit),
+            basePrice: Number(r.basePrice),
+            stepUnit: Number(r.stepUnit),
+            stepPrice: Number(r.stepPrice),
+            volumetricDivisor: Number(r.volumetricDivisor) || 4000,
+            active: Boolean(r.active),
+          })),
+        };
+      } else if (rulesRes.status === 'rejected') {
+        syncError =
+          rulesRes.reason instanceof Error
+            ? rulesRes.reason.message
+            : 'Không tải được quy tắc giá từ máy chủ.';
+      }
+      if (surchargesRes.status === 'fulfilled' && Array.isArray(surchargesRes.value)) {
+        next = {
+          ...next,
+          surchargeConfigs: surchargesRes.value.map((sc) => ({
+            id: sc.id,
+            key: sc.configKey,
+            label: sc.label,
+            category: sc.category,
+            value: Number(sc.configValue),
+            minFee: sc.minFee != null ? Number(sc.minFee) : undefined,
+            unit: sc.unit,
+          })),
+        };
+      } else if (!syncError && surchargesRes.status === 'rejected') {
+        syncError =
+          surchargesRes.reason instanceof Error
+            ? surchargesRes.reason.message
+            : 'Không tải được cấu hình phụ phí từ máy chủ.';
+      }
+      if (logsRes.status === 'fulfilled' && Array.isArray(logsRes.value)) {
+        next = {
+          ...next,
+          auditLogs: logsRes.value,
+        };
+      }
+      return next;
+    });
+
+    return syncError ? { ok: false, error: syncError } : { ok: true };
+  }, [commitState]);
+
   const upsertPricingRule = useCallback(
-    (rule: Omit<PricingRule, 'id'> & { id?: string }): ActionResult<PricingRule> => {
+    (
+      rule: Omit<PricingRule, 'id'> & { id?: string },
+      onBackendResult?: (err: string | null) => void,
+    ): ActionResult<PricingRule> => {
+      const actor = stateRef.current.users.find(
+        (u) => u.id === stateRef.current.currentUserId,
+      );
+      const allowedToEditPricing =
+        actor?.role === 'ADMIN' &&
+        (Boolean(actor.isSuperAdmin) ||
+          Boolean(actor.permissions?.includes('MANAGE_PRICING')));
+      if (!allowedToEditPricing) {
+        return {
+          ok: false,
+          error:
+            'Chỉ Admin tổng hoặc Admin phụ có quyền Quản lý Bảng giá (MANAGE_PRICING) mới được chỉnh sửa bảng giá.',
+        };
+      }
+      const isEdit = Boolean(
+        rule.id && stateRef.current.pricingRules.some((r) => r.id === rule.id),
+      );
       const candidate: PricingRule = {
         ...rule,
         id: rule.id || `pr-${Date.now()}`,
       };
-      const overlap = validatePricingRuleOverlap(candidate, state.pricingRules);
+      const overlap = validatePricingRuleOverlap(
+        candidate,
+        stateRef.current.pricingRules,
+      );
       if (!overlap.valid) {
         return { ok: false, error: overlap.message };
       }
-      setState((prev) => {
+      commitState((prev) => {
         const exists = prev.pricingRules.some((r) => r.id === candidate.id);
         return {
           ...prev,
@@ -3737,39 +3974,127 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
             appendAudit(prev, {
               action: exists ? 'UPDATE_PRICING_RULE' : 'CREATE_PRICING_RULE',
               entity: `pricing_rules #${candidate.code}`,
-              detail: `${candidate.pricingModel} ${candidate.zoneType} ${candidate.vehicleType}: ${candidate.basePrice.toLocaleString('vi-VN')} ₫`,
+              detail: `${candidate.pricingModel} ${candidate.zoneType} ${candidate.vehicleType}: ${candidate.basePrice.toLocaleString('vi-VN')} ₫ (step ${candidate.stepPrice.toLocaleString('vi-VN')} ₫)`,
               category: 'PRICING',
             }),
             ...prev.auditLogs,
           ],
         };
       });
+
+      const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+      if (getAuthToken() && mode !== 'test') {
+        const payload = {
+          code: candidate.code,
+          pricingModel: candidate.pricingModel,
+          zoneType: candidate.zoneType,
+          vehicleType: candidate.vehicleType,
+          minUnit: candidate.minUnit,
+          maxUnit: candidate.maxUnit,
+          basePrice: candidate.basePrice,
+          stepUnit: candidate.stepUnit,
+          stepPrice: candidate.stepPrice,
+          volumetricDivisor: candidate.volumetricDivisor,
+          active: candidate.active,
+        };
+        const req = isEdit
+          ? backendApi.updateAdminPricingRule(candidate.id, payload)
+          : backendApi.createAdminPricingRule(payload);
+        void req
+          .then((saved) => {
+            commitState((prev) => ({
+              ...prev,
+              pricingRules: prev.pricingRules.map((r) =>
+                r.id === candidate.id
+                  ? {
+                      ...r,
+                      id: saved.id,
+                      code: saved.code,
+                      basePrice: Number(saved.basePrice),
+                      stepPrice: Number(saved.stepPrice),
+                    }
+                  : r,
+              ),
+            }));
+            void syncAdminPricingFromBackend();
+            onBackendResult?.(null);
+          })
+          .catch((err) => {
+            void syncAdminPricingFromBackend();
+            onBackendResult?.(
+              err instanceof Error
+                ? err.message
+                : 'Không thể lưu quy tắc giá lên máy chủ.',
+            );
+          });
+      }
+
       return { ok: true, data: candidate };
     },
-    [state.pricingRules],
+    [commitState, syncAdminPricingFromBackend],
   );
 
-  const updateSurchargeConfig = useCallback((id: string, value: number) => {
-    setState((prev) => {
-      const old = prev.surchargeConfigs.find((c) => c.id === id);
-      if (!old) return prev;
-      return {
-        ...prev,
-        surchargeConfigs: prev.surchargeConfigs.map((c) =>
-          c.id === id ? { ...c, value } : c,
-        ),
-        auditLogs: [
-          appendAudit(prev, {
-            action: 'UPDATE_SURCHARGE',
-            entity: `surcharge_configs #${old.key}`,
-            detail: `${old.label}: ${old.value} → ${value}`,
-            category: 'SURCHARGE',
-          }),
-          ...prev.auditLogs,
-        ],
-      };
-    });
-  }, []);
+  const updateSurchargeConfig = useCallback(
+    (
+      id: string,
+      value: number,
+      onBackendResult?: (err: string | null) => void,
+    ) => {
+      const actor = stateRef.current.users.find(
+        (u) => u.id === stateRef.current.currentUserId,
+      );
+      const allowedToEditPricing =
+        actor?.role === 'ADMIN' &&
+        (Boolean(actor.isSuperAdmin) ||
+          Boolean(actor.permissions?.includes('MANAGE_PRICING')));
+      if (!allowedToEditPricing) {
+        return;
+      }
+      const existing = stateRef.current.surchargeConfigs.find((c) => c.id === id);
+      if (!existing) return;
+      commitState((prev) => {
+        const old = prev.surchargeConfigs.find((c) => c.id === id);
+        if (!old) return prev;
+        return {
+          ...prev,
+          surchargeConfigs: prev.surchargeConfigs.map((c) =>
+            c.id === id ? { ...c, value } : c,
+          ),
+          auditLogs: [
+            appendAudit(prev, {
+              action: 'UPDATE_SURCHARGE',
+              entity: `surcharge_configs #${old.key}`,
+              detail: `${old.label}: ${old.value} → ${value}`,
+              category: 'SURCHARGE',
+            }),
+            ...prev.auditLogs,
+          ],
+        };
+      });
+
+      const mode = (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE;
+      if (getAuthToken() && mode !== 'test') {
+        void backendApi
+          .updateAdminSurcharge(id, {
+            configValue: value,
+            minFee: existing.minFee ?? null,
+          })
+          .then(() => {
+            void syncAdminPricingFromBackend();
+            onBackendResult?.(null);
+          })
+          .catch((err) => {
+            void syncAdminPricingFromBackend();
+            onBackendResult?.(
+              err instanceof Error
+                ? err.message
+                : 'Không thể cập nhật phụ phí lên máy chủ.',
+            );
+          });
+      }
+    },
+    [commitState, syncAdminPricingFromBackend],
+  );
 
   const upsertHub = useCallback((hub: Omit<Hub, 'id'> & { id?: string }) => {
     setState((prev) => {
@@ -4218,6 +4543,7 @@ export function OmniLogiXStoreProvider({ children }: { children: ReactNode }) {
     updateSubAdmin,
     createInternalAccount,
     syncAdminGovernanceFromBackend,
+    syncAdminPricingFromBackend,
     upsertPricingRule,
     updateSurchargeConfig,
     upsertHub,

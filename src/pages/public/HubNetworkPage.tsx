@@ -1,5 +1,5 @@
 import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
-import { Clock, LocateFixed, MapPin, Navigation, Search, X } from 'lucide-react';
+import { Clock, LocateFixed, MapPin, Navigation } from 'lucide-react';
 import { PublicLayout } from '../../layouts/PublicLayout';
 import { useOmniLogiXStore } from '../../store/OmniLogiXContext';
 import {
@@ -9,6 +9,7 @@ import {
   sortHubsByDistance,
 } from '../../components/maps/hubFilter';
 import { VietnamHubMap } from '../../components/maps/VietnamHubMap';
+import { ProvinceWardSlashInput } from '../../components/shared/ProvinceWardSlashInput';
 import type { Hub } from '../../types/domain';
 
 const PAGE_SIZE = 24;
@@ -98,11 +99,15 @@ export function HubNetworkPage() {
   );
 
   const filteredHubs = useMemo(() => {
-    const list = filterHubs(state.hubs, {
-      query: deferredQuery,
-      provinceId,
-      district,
-    });
+    const list = filterHubs(
+      state.hubs,
+      {
+        query: deferredQuery,
+        provinceId,
+        district,
+      },
+      state.provinces,
+    );
     if (userLocation) {
       const sorted = sortHubsByDistance(
         list,
@@ -113,7 +118,7 @@ export function HubNetworkPage() {
       return sorted.map((s) => s.hub);
     }
     return list;
-  }, [state.hubs, deferredQuery, provinceId, district, userLocation]);
+  }, [state.hubs, state.provinces, deferredQuery, provinceId, district, userLocation]);
 
   const filterKey = `${deferredQuery}|${provinceId}|${district}|${userLocation?.lat ?? ''}`;
   const visibleCount = listWindow.key === filterKey ? listWindow.limit : PAGE_SIZE;
@@ -203,26 +208,31 @@ export function HubNetworkPage() {
               Tra cứu bưu cục
             </h1>
 
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[#71717A]" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Tìm theo tên, địa chỉ bưu cục"
-                className="h-10 w-full rounded-lg border border-[#E4E4E7] bg-white pr-8 pl-9 text-sm text-[#18181B] placeholder:text-[#71717A] focus:border-[#0F4C81] focus:outline-hidden"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  aria-label="Xóa từ khóa"
-                  className="absolute top-2.5 right-2.5 rounded p-0.5 text-[#71717A] hover:bg-slate-100"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-            </div>
+            <ProvinceWardSlashInput
+              provinces={state.provinces}
+              hubs={state.hubs}
+              value={query}
+              onChange={(nextVal) => {
+                setQuery(nextVal);
+                if (nextVal.includes('/')) {
+                  setProvinceId('ALL');
+                  setDistrict('ALL');
+                }
+                setSelectedHubId(null);
+              }}
+              onSelectSuggestion={(sug) => {
+                setProvinceId(sug.provinceId);
+                setDistrict(sug.ward ?? 'ALL');
+                setSelectedHubId(null);
+              }}
+              onClear={() => {
+                setProvinceId('ALL');
+                setDistrict('ALL');
+                setSelectedHubId(null);
+              }}
+              placeholder="Tìm theo tên, địa chỉ bưu cục hoặc Tỉnh/TP / Phường/Xã (VD: Hà Nội / Gia Thụy)..."
+              inputClassName="text-sm"
+            />
 
             <div className="grid grid-cols-2 gap-2">
               <select
@@ -245,7 +255,7 @@ export function HubNetworkPage() {
               </select>
 
               <select
-                aria-label="Quận/Huyện"
+                aria-label="Phường/Xã / Khu vực"
                 disabled={provinceId === 'ALL'}
                 value={district}
                 onChange={(e) => {
@@ -254,7 +264,7 @@ export function HubNetworkPage() {
                 }}
                 className="h-10 rounded-lg border border-[#E4E4E7] bg-white px-2.5 text-xs font-medium text-[#18181B] disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-[#A1A1AA]"
               >
-                <option value="ALL">Tất cả quận/huyện</option>
+                <option value="ALL">Tất cả phường/xã / khu vực</option>
                 {districts.map((d) => (
                   <option key={d} value={d}>
                     {d}

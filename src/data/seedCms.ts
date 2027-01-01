@@ -8,7 +8,7 @@ export const INITIAL_HERO_BANNERS: HeroBanner[] = [
     id: 'bnr-seed-01',
     title: 'Vận tải Đường bộ Toàn quốc — Siêu Tốc & Minh Bạch',
     subtitle:
-      'Kết nối 63 Tỉnh/Thành phố bằng mạng lưới cao tốc Bắc – Nam, cước phí tự động theo mốc Tỉnh và theo dõi thời gian thực từng chặng.',
+      'Kết nối 34 Tỉnh/Thành phố (25 Tỉnh, 9 TP trực thuộc TW) bằng mạng lưới cao tốc Bắc – Nam, cước phí tự động theo mốc Tỉnh và theo dõi thời gian thực từng chặng.',
     imageUrl: '/banners/banner-highway-express.jpg',
     occasionTag: 'Mặc định',
     ctaLabel: 'Tạo đơn ngay',
@@ -76,7 +76,7 @@ export const INTERNAL_SEED_NEWS: NewsArticle[] = [
       'Nhằm giúp Quý Khách an tâm gửi hàng, duy trì hoạt động kinh doanh thuận lợi dịp Tết Dương lịch 2027, Super Fast Delivery duy trì tiếp nhận & luân chuyển xuyên lễ.',
     content: `Kính gửi Quý Khách hàng, Chủ Shop TMĐT và Đối tác B2B,
 
-Nhằm bảo đảm chuỗi cung ứng và lưu thông hàng hóa xuyên suốt dịp Tết Dương lịch 2027, Super Fast Delivery trân trọng thông báo kế hoạch vận hành đường bộ toàn quốc 63 Tỉnh/Thành phố:
+Nhằm bảo đảm chuỗi cung ứng và lưu thông hàng hóa xuyên suốt dịp Tết Dương lịch 2027, Super Fast Delivery trân trọng thông báo kế hoạch vận hành đường bộ toàn quốc 34 Tỉnh/Thành phố (25 Tỉnh, 9 TP trực thuộc TW):
 
 1. Thời gian lấy hàng và nhận gửi tại Bưu cục:
 Các bưu cục trung tâm tại Hà Nội, Đà Nẵng, TP. Hồ Chí Minh và Cần Thơ vẫn mở cửa tiếp nhận đơn hàng từ 08:00 đến 18:00 hằng ngày trong kỳ nghỉ lễ.
